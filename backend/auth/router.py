@@ -47,6 +47,20 @@ def _set_no_store(response: Response) -> None:
     response.headers["Pragma"] = "no-cache"
 
 
+def _cookie_options() -> tuple[str, bool]:
+    samesite = os.getenv("ROOTTRACE_COOKIE_SAMESITE", "lax").strip().lower()
+    if samesite not in {"lax", "strict", "none"}:
+        samesite = "lax"
+    secure_env = os.getenv("ROOTTRACE_COOKIE_SECURE")
+    if secure_env is not None and secure_env.strip():
+        secure = secure_env.strip().lower() in {"1", "true", "yes", "on"}
+    else:
+        secure = os.getenv("ENV", "development").lower() == "production"
+    if samesite == "none":
+        secure = True
+    return samesite, secure
+
+
 def _issue_session_cookie(response: Response, user_id: str) -> str:
     session_id = generate_session_id()
     now = datetime.now(timezone.utc)
@@ -57,13 +71,13 @@ def _issue_session_cookie(response: Response, user_id: str) -> str:
             (session_id, user_id, now.isoformat(), expires_at),
         )
 
-    is_prod = os.getenv("ENV", "development").lower() == "production"
+    samesite, secure = _cookie_options()
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=session_id,
         httponly=True,
-        samesite="lax",
-        secure=is_prod,
+        samesite=samesite,
+        secure=secure,
         path="/",
         max_age=SESSION_MAX_AGE_SECONDS,
     )
@@ -169,13 +183,13 @@ def logout(
         with get_connection() as conn:
             conn.execute("DELETE FROM sessions WHERE session_id = %s", (roottrace_session,))
 
-    is_prod = os.getenv("ENV", "development").lower() == "production"
+    samesite, secure = _cookie_options()
     response.delete_cookie(
         key=SESSION_COOKIE_NAME,
         path="/",
         httponly=True,
-        samesite="lax",
-        secure=is_prod,
+        samesite=samesite,
+        secure=secure,
     )
     response.status_code = status.HTTP_204_NO_CONTENT
     return response

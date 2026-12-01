@@ -14,14 +14,62 @@ import pandas as pd
 from backend.analysis.baselines import get_baseline
 from backend.analysis.change_detection import K_MADS, MAD_SCALE, POST_WINDOW_DAYS
 from backend.analysis.experiments import progress, window
+from backend.analysis.patterns import find_patterns
 from backend.analysis.series import OPS, days, iso, load_series, to_date
 from backend.analysis.state import branch_patterns
 from backend.data.db import loads
 from backend.data.metrics import METRICS, num
 
 CHART_DAYS = 28                      # days shown on the sleep chart and the scatter plot
+MAX_SHIFT_CHART_DAYS = 60            # cap chart extension when showing an older sleep shift
+SHIFT_PRE_BASELINE_DAYS = 14         # pre-shift baseline days shown when extending for an older shift
+AUTO_HYPOTHESIS_DAYS = 60            # lookback window for candidate headache drivers when branches is empty
 METRIC_SERIES_LIMIT = 30             # latest recorded points per metric for adaptive Insights charts
 CHART_METRICS = ("sleep_min", "water_ml", "screen_late_min", "headache")
+AUTO_HEADACHE_BRANCH = {
+    "id": "auto_headache",
+    "title": "Imported headache patterns",
+    "outcome_metric": "headache",
+    "outcome_op": "==",
+    "outcome_threshold": 1,
+    "outcome_text": "headache days",
+    "control_text": "headache-free days",
+}
+AUTO_HEADACHE_CANDIDATES = (
+    {
+        "id": "auto_hy_sleep",
+        "label": "Short sleep",
+        "metric": "sleep_min",
+        "op": "<",
+        "threshold": 360,
+        "lag_days": 0,
+        "exposure_text": "a night under 6 hours",
+        "claim_template": "{k} of {n} headache days followed nights under 6 hours",
+        "control_template": "{j} of {m} headache-free days also followed nights under 6 hours",
+    },
+    {
+        "id": "auto_hy_water",
+        "label": "Low water intake",
+        "metric": "water_ml",
+        "op": "<",
+        "threshold": 1500,
+        "lag_days": 0,
+        "exposure_text": "water below 1.5 L",
+        "claim_template": "{k} of {n} headache days had water below 1.5 L",
+        "control_template": "{j} of {m} headache-free days also had water below 1.5 L",
+    },
+    {
+        "id": "auto_hy_caffeine",
+        "label": "Late caffeine",
+        "metric": "caffeine_pm",
+        "op": ">=",
+        "threshold": 1,
+        "lag_days": 1,
+        "exposure_text": "caffeine after 4 PM the day before",
+        "claim_template": "{k} of {n} headache days followed caffeine after 4 PM",
+        "control_template": "{j} of {m} headache-free days also followed caffeine after 4 PM",
+    },
+)
 METRIC_SERIES_ORDER = (
     "sleep_min", "steps", "active_energy_kcal", "resting_hr_bpm", "hrv_ms", "heart_rate_bpm",
     "exercise_min", "distance_km", "water_ml", "screen_late_min", "lights_out",
@@ -110,7 +158,7 @@ def _screen_weeks(conn: Connection, start: date, clock: date, change_date: str |
     return out
 
 
-def _hypotheses(conn: Connection, clock: date) -> list[dict]:
+def _hypotheses(conn: Connection, clock: date, range_start: date | None = None) -> list[dict]:
     out = []
     rows = {r["id"]: r for r in conn.execute("SELECT * FROM hypotheses")}
     for branch in conn.execute("SELECT * FROM branches WHERE start_date <= %s ORDER BY start_date", (iso(clock),)):
@@ -132,6 +180,36 @@ def _hypotheses(conn: Connection, clock: date) -> list[dict]:
                 "claim": first["text"] if first else "Not enough data yet",
                 "record_ids": (first["record_ids"] if first else [])[:6],
             })
+    if out:
+        return out
+
+    # Real imported accounts have no seeded `branches` rows: test candidate headache drivers directly.
+    window_start = clock - days(AUTO_HYPOTHESIS_DAYS - 1)
+    if range_start is not None:
+        window_start = max(range_start, window_start)
+    candidates = {c["id"]: c for c in AUTO_HEADACHE_CANDIDATES}
+    patterns = find_patterns(conn, AUTO_HEADACHE_BRANCH, list(AUTO_HEADACHE_CANDIDATES), window_start, clock)
+    rank = 1
+    for p in patterns:
+        if not p["claims"] or p.get("not_enough_data"):
+            continue
+        first = p["claims"][0]
+        h = candidates[p["hypothesis_id"]]
+        out.append({
+            "branch_id": AUTO_HEADACHE_BRANCH["id"],
+            "branch_title": AUTO_HEADACHE_BRANCH["title"],
+            "rank": rank,
+            "label": p["label"],
+            "metric": h["metric"],
+            "op": h["op"],
+            "threshold": num(h["threshold"]),
+            "exposure_text": h["exposure_text"],
+            "confidence": p["confidence"],
+            "k": p.get("k"), "n": p.get("n"), "j": p.get("j"), "m": p.get("m"),
+            "claim": first["text"],
+            "record_ids": first["record_ids"][:6],
+        })
+        rank += 1
     return out
 
 
@@ -312,6 +390,17 @@ def _metric_series(conn: Connection, clock: date) -> list[dict]:
     return out
 
 
+def _days_start(range_start: date, clock: date, ce) -> date:
+    """Default to the last CHART_DAYS; extend up to MAX_SHIFT_CHART_DAYS when an older shift sits before that window."""
+    default_start = max(range_start, clock - days(CHART_DAYS - 1))
+    if ce is not None:
+        shift_date = to_date(ce["date"])
+        earliest_cap = clock - days(MAX_SHIFT_CHART_DAYS - 1)
+        if earliest_cap <= shift_date < default_start:
+            return max(range_start, earliest_cap, shift_date - days(SHIFT_PRE_BASELINE_DAYS))
+    return default_start
+
+
 def build_insights(conn: Connection, clock, range_start) -> dict:
     clock, range_start = to_date(clock), to_date(range_start)
     ce = _change_event(conn, clock)
@@ -321,9 +410,9 @@ def build_insights(conn: Connection, clock, range_start) -> dict:
     return {
         "as_of": iso(clock),
         "sleep_shift": _sleep_shift(conn, ce, clock),
-        "days": _days(conn, max(range_start, clock - days(CHART_DAYS - 1)), clock),
+        "days": _days(conn, _days_start(range_start, clock, ce), clock),
         "screen": _screen_weeks(conn, range_start, clock, ce["date"] if ce else None),
-        "hypotheses": _hypotheses(conn, clock),
+        "hypotheses": _hypotheses(conn, clock, range_start),
         "experiment": _experiment(conn, clock),
         "knowledge_count": int(knowledge),
         "coverage": _coverage(conn, range_start, clock),

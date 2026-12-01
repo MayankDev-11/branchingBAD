@@ -1124,6 +1124,15 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
           </section>
         )}
 
+        {workspace && !USE_MOCK && !guidance && branch.branch_type === 'habit' && (
+          <HabitPanel
+            key={branch.id}
+            branchId={branch.id}
+            branchTitle={branch.title}
+            onBranchStatusChange={onHabitChanged}
+          />
+        )}
+
         {workspace && draftContext && ((!guidance && draftContext.can_generate) || draftContext.sent_to_ai) && (
           <section className="space-y-2 rounded-xl border border-border p-3.5">
             <h3 className="text-[12px] font-semibold text-t1">{draftContext.provider === 'bedrock' ? 'Claude drafts' : 'Gemini drafts'}</h3>
@@ -1164,7 +1173,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
             ))}
           </section>
         )}
-        {workspace && !guidance && !branch.hypotheses.length && !draftContext?.can_generate && (
+        {workspace && !guidance && branch.branch_type !== 'habit' && !branch.hypotheses.length && !draftContext?.can_generate && (
           <p className="text-[12px] text-t2">There is no supported comparison for this question. Try naming an outcome and a factor, for example, “Does late caffeine affect my sleep?”</p>
         )}
 
@@ -1190,7 +1199,9 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
         {!guidance && branch.hypotheses.length > 0 && <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-[9.5px] uppercase tracking-wider text-t3">
-              {branch.hypotheses.length} Competing Hypotheses
+              {branch.branch_type === 'habit'
+                ? 'Linked Baseline Readings'
+                : `${branch.hypotheses.length} Competing Hypotheses`}
             </span>
             <div className="flex items-center gap-2">
               <VoiceControl
@@ -1279,15 +1290,6 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
             </section>
           )}
         </div>}
-
-        {workspace && !USE_MOCK && !guidance && branch.branch_type === 'habit' && (
-          <HabitPanel
-            key={branch.id}
-            branchId={branch.id}
-            branchTitle={branch.title}
-            onBranchStatusChange={onHabitChanged}
-          />
-        )}
 
         {!guidance && branch.branch_type !== 'habit' && onPromoteToHabit && (
           <div

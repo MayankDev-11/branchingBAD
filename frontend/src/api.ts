@@ -632,6 +632,17 @@ export const api = {
     });
   },
 
+  async deleteAccountData(): Promise<void> {
+    if (USE_MOCK) return;
+    const res = await fetch(`${API_BASE}/api/account/data`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      throw new Error(await errorDetail(res, `Could not delete health data (${res.status})`));
+    }
+  },
+
   getDefaultAskSample(): AskResponse {
     return sampleAsk as AskResponse;
   },

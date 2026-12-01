@@ -403,6 +403,7 @@ export interface TranscribeVoiceResult {
   text: string;
   language_code: string;
   english_text: string;
+  red_flag?: boolean;
 }
 
 export interface SynthesizeVoiceOptions {
@@ -415,7 +416,7 @@ export type HabitScheduleDay = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | '
 export type HabitTargetOp = '>=' | '<=' | '==';
 export type HabitChannel = 'telegram' | 'whatsapp' | 'email' | 'none';
 export type HabitStatus = 'active' | 'paused' | 'completed' | 'discontinued';
-export type HabitCheckInStatus = 'done' | 'auto_verified' | 'skipped' | 'pending' | 'unscheduled';
+export type HabitCheckInStatus = 'done' | 'auto_verified' | 'skipped' | 'pending' | 'unscheduled' | 'before_start';
 
 export interface HabitMetricOption {
   key: string;

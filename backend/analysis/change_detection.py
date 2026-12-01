@@ -59,7 +59,17 @@ def detect_changes(values: pd.Series) -> list[dict]:
         lo = t - days(WINDOW_DAYS)
         if reset_from is not None and reset_from > lo:
             lo = reset_from
-        hist = values[(dates >= lo) & (dates < t)]
+        in_window = (dates >= lo) & (dates < t)
+        # Exclude active run-flagged days (2+ same-direction flags in the last RUN_DAYS)
+        # from the rolling reference window so post-change nights don't inflate MAD mid-run.
+        prev_recent = in_window & (dates > t - days(RUN_DAYS))
+        exclude = pd.Series(False, index=dates)
+        for sign in (-1, 1):
+            same = prev_recent & (flags == sign)
+            if int(same.sum()) >= 2:
+                exclude |= same
+        clean_hist = values[in_window & ~exclude]
+        hist = clean_hist if len(clean_hist) >= 2 * MIN_OBSERVATIONS else values[in_window]
         if len(hist) < MIN_OBSERVATIONS:
             continue
         med = float(hist.median())
