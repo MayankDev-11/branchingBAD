@@ -60,7 +60,7 @@ def generate_workspace_drafts(payload, clock):
     lunch_context = outcome == "afternoon_energy" and around_lunch(payload["title"])
     topic = f"Plan tests for {TOPICS[outcome].label.lower()} in the fictional demo."
     if lunch_context:
-        topic = "Plan tests for low energy after lunch. The fictional demo has no lunch records or afternoon energy ratings."
+        topic = "Plan tests for low energy after lunch. The fictional demo has afternoon energy ratings but no lunch records."
     elif outcome not in METRICS:
         topic += " The outcome is missing from the demo records. Suggest prospective tracking."
     named = set(mentioned_metrics(payload["title"]))
@@ -75,7 +75,9 @@ def generate_workspace_drafts(payload, clock):
         }
         by_label = {FACTOR_LABELS.get(metric, METRICS[metric].title): metric for metric in metrics}
         candidates = []
-        for item in workspace_hypotheses(conn, synthetic_branch, clock, include_context=True):
+        for item in workspace_hypotheses(
+            conn, synthetic_branch, clock, include_context=True, lunch_context=lunch_context,
+        ):
             metric = by_label[item["label"]]
             questions = workspace_test_questions(synthetic_branch, item)
             if not questions:

@@ -33,7 +33,7 @@ const GUIDE = {
   branching: {
     label: 'Understand branching',
     title: 'Your health data connects the dots.',
-    description: 'A branch groups a question or habit with related factors and evidence. Evidence Links shows where branches share a reading.',
+    description: 'A branch groups a question or habit with related factors and evidence. Evidence Links shows where matching comparisons use the same readings.',
   },
   insights: {
     label: 'Explore trends',

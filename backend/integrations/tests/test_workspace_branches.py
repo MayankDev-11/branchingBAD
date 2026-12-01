@@ -134,7 +134,7 @@ def test_workspace_transitions_keep_history_without_fabricating_factors(monkeypa
         first = client.post("/api/branches", json=payload).json()["detail"]
         second = client.post("/api/branches", json={**payload, "title": "A question to review"}).json()["detail"]
         assert first["hypotheses"] == []
-        assert first["evidence"]
+        assert first["evidence"] == []
         history = client.get("/api/branches/history").json()
         assert [entry["lifecycle"] for entry in history] == ["open", "open"]
 
@@ -236,7 +236,7 @@ def test_gemini_drafts_use_synthetic_evidence_and_keep_resolution_memory_local(m
                    for item in detail["hypotheses"])
         context = client.get(f"/api/branches/{detail['id']}/drafts").json()
         assert context["can_generate"]
-        assert "no lunch records or afternoon energy ratings" in context["sent_to_ai"]
+        assert "afternoon energy ratings but no lunch records" in context["sent_to_ai"]
         assert "Private note" not in context["sent_to_ai"]
         assert client.get(f"/api/branches/{detail['id']}").json() == detail
         assert client.post(f"/api/branches/{detail['id']}/drafts").status_code == 200

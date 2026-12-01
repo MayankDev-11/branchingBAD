@@ -159,3 +159,31 @@ def test_paired_evidence_evaluates_60_day_window_and_snapshot_has_no_demo_label(
         assert snap
         assert "logged readings" in snap[0]["text"]
         assert "demo" not in snap[0]["text"].lower()
+
+
+    payload = {**investigation("Can walking affect my mood?"), "start_date": end.isoformat(), "metrics": ["steps"]}
+    from backend.integrations.branches import _detail
+
+    manual = _detail("br_custom_manual", payload, user)
+    assert manual["hypotheses"][0]["confidence"] == 100
+    old_draft = {
+        **payload,
+        "draft_provider": "bedrock",
+        "draft_outcome": "mood",
+        "draft_summary": "No paired readings when created.",
+        "bedrock_hypotheses": [{
+            "rank": 1, "metric": "steps", "factor_direction": "low", "label": "Low daytime activity",
+            "factor_question": "Did you record fewer steps today?",
+            "outcome_question": "Was mood below your usual level?",
+            "claims": [], "paired_days": 0,
+        }],
+    }
+    refreshed = _detail("br_custom_older_draft", old_draft, user)
+    hypothesis, = refreshed["hypotheses"]
+    assert refreshed["outcome_metric"] == "mood"
+    assert hypothesis["confidence"] == 100 and hypothesis["paired_days"] == 10
+    assert hypothesis["comparison"]["k"] == 5 and hypothesis["comparison"]["j"] == 0
+    ids = {rid for claim in hypothesis["claims"] for rid in claim["record_ids"]}
+    assert len(ids) == 20
+    assert {item["metric"] for item in refreshed["evidence"]} == {"steps", "mood"}
+    assert all(item["id"] in ids for item in refreshed["evidence"])

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { CheckCircle2, FileText, GitMerge, Lock, Sparkles, TestTube2 } from 'lucide-react';
+import { CheckCircle2, FileText, GitMerge, Lock, Sparkles, TestTube2, X } from 'lucide-react';
 
 export const AnchorNode: React.FC<NodeProps> = () => (
   <div className="w-2 h-2 relative pointer-events-none">
@@ -265,6 +265,7 @@ export const SubHypothesisNode: React.FC<NodeProps> = ({ data }) => {
     rank: number;
     label: string;
     confidence?: number;
+    factorPercentage?: number;
     detail: string;
     tone: 'emerald' | 'cyan' | 'muted' | 'solved';
     compact?: boolean;
@@ -285,6 +286,7 @@ export const SubHypothesisNode: React.FC<NodeProps> = ({ data }) => {
     <button
       type="button"
       onClick={d.onClick}
+      title={d.label}
       className={`relative flex items-center gap-2 text-left group focus:outline-none ${
         d.animateIn ? 'node-sprout' : ''
       }`}
@@ -306,12 +308,11 @@ export const SubHypothesisNode: React.FC<NodeProps> = ({ data }) => {
           <span className={`${d.compact ? 'text-[11.5px]' : 'text-[12.5px]'} font-semibold text-t1 truncate`}>
             {d.compact ? d.label : `${d.rank}. ${d.label}`}
           </span>
-          <span
-            className="shrink-0 font-mono text-[10.5px]"
-            style={{ color: d.confidence === undefined ? 'var(--t3)' : accent.text }}
-          >
-            {d.confidence === undefined ? 'No score yet' : `${d.confidence}%`}
-          </span>
+          {(d.confidence ?? d.factorPercentage) !== undefined && (
+            <span className="shrink-0 font-mono text-[10.5px]" style={{ color: accent.text }}>
+              {d.confidence ?? d.factorPercentage}%
+            </span>
+          )}
         </div>
         <p className="mt-0.5 font-mono text-[9px] text-t3 truncate">{d.detail}</p>
       </div>
@@ -387,22 +388,27 @@ export const EvidenceDewdropNode: React.FC<NodeProps> = ({ data }) => {
 };
 
 export const TimelineResolutionNode: React.FC<NodeProps> = ({ data }) => {
-  const { title, dateLabel, onClick } = data as { title: string; dateLabel: string; onClick: () => void };
+  const { title, dateLabel, dissolved, onClick } = data as {
+    title: string;
+    dateLabel: string;
+    dissolved?: boolean;
+    onClick: () => void;
+  };
   return (
     <button
       type="button"
       onClick={onClick}
       title={title}
-      className="group relative flex h-7 w-7 items-center justify-center rounded-full border border-branchOpen bg-s1 text-branchOpen"
+      className={`group relative flex h-7 w-7 items-center justify-center rounded-full border bg-s1 ${dissolved ? 'border-border-strong text-t3' : 'border-branchOpen text-branchOpen'}`}
     >
       <Handle type="source" position={Position.Right} className="!opacity-0" />
       <Handle type="target" position={Position.Left} className="!opacity-0" />
-      <GitMerge className="h-4 w-4" />
+      {dissolved ? <X className="h-4 w-4" /> : <GitMerge className="h-4 w-4" />}
       <span
         className="absolute bottom-9 left-1/2 w-[172px] -translate-x-1/2 rounded-xl border border-border bg-s1 px-3 py-2 text-left shadow-lg"
       >
         <span className="block truncate text-[12px] font-semibold text-t1">{title}</span>
-        <span className="block font-mono text-[9px] text-branchOpen">Resolved note · {dateLabel}</span>
+        <span className="block font-mono text-[9px]">{dissolved ? 'Dissolved' : 'Resolved note'} · {dateLabel}</span>
       </span>
     </button>
   );

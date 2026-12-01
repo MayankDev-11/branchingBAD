@@ -108,6 +108,7 @@ class InvestigationCase:
     calls: int = 2
     guidance: str = ""
     partial_data: bool = False
+    expect_prospective: bool = False
 
 
 @pytest.mark.parametrize("case", [
@@ -128,11 +129,16 @@ class InvestigationCase:
     pytest.param(InvestigationCase(
         "Very low energy during classes at 4.", "afternoon_energy",
         factors=(("sleep_min", "low"),), ranked=("sleep_min",), expected=("sleep_min",),
-    ), id="class-energy-unscored"),
+    ), id="demo-class-energy-scored"),
     pytest.param(InvestigationCase(
         "Does skipping lunch go with low energy at 4 PM?", "afternoon_energy",
         calls=1, guidance="No suitable investigation was drafted",
     ), id="untracked-meal-factor"),
+    pytest.param(InvestigationCase(
+        "Does short sleep go with low energy after lunch?", "afternoon_energy",
+        factors=(("sleep_min", "low"),), ranked=("sleep_min",), expected=("sleep_min",),
+        expect_prospective=True,
+    ), id="daily-energy-is-not-a-lunch-reading"),
     pytest.param(InvestigationCase(
         "Why do hiccups happen during lectures?", "untracked",
         factors=(("water_ml", "low"),), ranked=("water_ml",),
@@ -183,6 +189,15 @@ def test_investigation_accuracy_cases(case, monkeypatch, fresh_store):
             }
         else:
             output = {"ranked_metrics": list(case.ranked), "summary_metric": next(iter(case.ranked), None)}
+            if case.partial_data:
+                packet = json.loads(request["messages"][0]["content"][0]["text"])
+                output["ranking_reasons"] = {"sleep_min": "strongest_contrast", "water_ml": "direct_check", "screen_late_min": "best_coverage"}
+                output["review_priorities"] = {metric: {"tier": 3} for metric in case.ranked}
+                median = packet["factor_frequency_options"]["water_ml"]["median"]
+                output["factor_percentages"] = {
+                    "water_ml": {"threshold": "median", "percentage": median["percentage"]},
+                    "screen_late_min": {"threshold": "median", "percentage": 99},
+                }
         return {"stopReason": "tool_use", "output": {"message": {"content": [
             {"toolUse": {"name": name, "input": output}},
         ]}}}
@@ -200,16 +215,36 @@ def test_investigation_accuracy_cases(case, monkeypatch, fresh_store):
         assert "draft_error" not in result
         if case.guidance:
             assert detail["guidance"]["title"] == case.guidance
-        if case.outcome == "afternoon_energy" and hypotheses:
-            assert hypotheses[0]["paired_days"] == 0
-            assert "confidence" not in hypotheses[0]
-            assert "median across" in hypotheses[0]["claims"][0]["text"]
-            assert all(record_id.startswith("sl_") for record_id in hypotheses[0]["claims"][0]["record_ids"])
+        if case.expect_prospective:
+            lifted = client.get(f'/api/branches/{detail["id"]}').raise_for_status().json()["hypotheses"]
+            for factor in (hypotheses[0], lifted[0]):
+                assert factor["paired_days"] == 0
+                assert "confidence" not in factor
+                assert "comparison" not in factor
+                assert all(rid.startswith("sl_") for claim in factor["claims"] for rid in claim["record_ids"])
+        elif case.outcome == "afternoon_energy" and hypotheses:
+            factor = hypotheses[0]
+            assert detail["outcome_metric"] == "afternoon_energy"
+            assert factor["paired_days"] >= 10
+            assert factor["confidence"] > 0
+            cited = {rid for claim in factor["claims"] for rid in claim["record_ids"]}
+            assert {rid.split("_")[0] for rid in cited} == {"en", "sl"}
         if case.partial_data:
             scored, partial, missing = hypotheses
+            assert "largest measured difference" in scored["ranking_reason"]
+            assert "direct factor" in partial["ranking_reason"]
+            assert "ranking_reason" not in missing
+            assert partial["ai_priority"] == {"percentage": 75, "days": 4}
+            assert "ai_priority" not in scored and "ai_priority" not in missing
             assert scored["confidence"] > 0 and scored["comparison"]
             assert "confidence" not in partial and "comparison" not in partial
             assert "4 logged days" in partial["claims"][0]["text"]
+            frequency = partial["factor_frequency"]
+            assert frequency["total"] == 4
+            assert frequency["percentage"] == round(100 * frequency["days"] / frequency["total"])
+            assert partial["frequency_threshold"] == "median"
+            assert "frequency_threshold" not in missing
+            assert "factor_frequency" not in scored
             ids = partial["claims"][0]["record_ids"]
             assert len(ids) == 4
             assert all(client.get(f"/api/records/{rid}").raise_for_status().json()["metric"] == "water_ml" for rid in ids)
@@ -238,3 +273,44 @@ def test_investigation_accuracy_cases(case, monkeypatch, fresh_store):
             assert max(item["days_logged"] for item in first["factor_options"]) <= first["window_days"]
             if case.outcome == "afternoon_energy":
                 assert first["question_time_of_day"] == ("afternoon" if "4 PM" in case.title else None)
+
+
+
+def test_existing_judge_demo_afternoon_branch_gains_score_from_demo_checkins(fresh_store):
+    from contextlib import closing
+
+    from backend.data.db import connect
+
+    saved_branch = {
+        **PAYLOAD, "title": "why do i crash at 3 pm", "start_date": "2026-11-20", "metrics": ["sleep_min"],
+        "draft_provider": "bedrock", "draft_outcome": "afternoon_energy",
+        "bedrock_hypotheses": [{
+            "rank": 1, "metric": "sleep_min", "label": "Short sleep", "metric_label": "Sleep",
+            "factor_direction": "low", "factor_question": "Did you sleep less than usual?",
+            "outcome_question": "Was your afternoon energy lower than usual?", "paired_days": 0, "claims": [],
+        }],
+    }
+    branch_id = "br_custom_legacy_demo_energy"
+    with TestClient(app) as client:
+        user_id = client.post("/api/auth/demo").raise_for_status().json()["user"]["id"]
+        client.get("/api/branches/history").raise_for_status()
+        with closing(connect("workspace")) as conn, conn:
+            conn.execute(
+                "INSERT INTO workspace_branches (id, user_id, payload) VALUES (%s, %s, %s)",
+                (branch_id, user_id, json.dumps(saved_branch)),
+            )
+
+        detail = client.get(f"/api/branches/{branch_id}").raise_for_status().json()
+        factor, = detail["hypotheses"]
+        assert factor["confidence"] > 0
+        comparison = factor["comparison"]
+        assert comparison["n"] + comparison["m"] == factor["paired_days"]
+        demo_record_id = next(rid for claim in factor["claims"] for rid in claim["record_ids"] if rid.startswith("en_"))
+        assert client.get(f"/api/records/{demo_record_id}").raise_for_status().json()["device"] == "Demo check-in"
+
+        client.cookies.clear()
+        client.post("/api/auth/register", json={
+            "full_name": "Personal Account", "email": "no-demo-energy@example.test", "password": "LocalPassword123",
+        }).raise_for_status()
+        assert client.get(f"/api/branches/{branch_id}").status_code == 404
+        assert client.get(f"/api/records/{demo_record_id}").status_code == 404

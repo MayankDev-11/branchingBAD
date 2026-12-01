@@ -77,6 +77,7 @@ METRIC_SERIES_ORDER = (
 )
 COVERAGE_METRICS = (
     "sleep_min", "steps", "screen_late_min", "water_ml", "headache", "caffeine_pm", "lights_out", "mood",
+    "afternoon_energy",
     "active_energy_kcal", "basal_energy_kcal", "distance_km", "exercise_min", "stand_min",
     "flights_climbed", "heart_rate_bpm", "resting_hr_bpm", "hrv_ms", "audio_db", "vo2_max", "body_mass_kg",
 )

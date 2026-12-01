@@ -198,6 +198,47 @@ def latest_completed_test(conn: Connection, user_id: str, branch_id: str) -> dic
     return {"factor": row["factor"], **result.model_dump()}
 
 
+def check_in_pattern_scores(conn: Connection, user_id: str, branch_id: str) -> dict[tuple[str, str, str], dict]:
+    """Calculate the pattern score from a single locked plan's actual paired answers."""
+    if conn.execute("SELECT to_regclass('workspace_experiment_tests')").fetchone()[0] is None:
+        return {}
+    rows = conn.execute("""
+        SELECT t.id, t.factor, t.factor_question, t.outcome_question,
+               COUNT(*) FILTER (WHERE c.outcome = 1 AND c.exposed = 1) AS k,
+               COUNT(*) FILTER (WHERE c.outcome = 1) AS n,
+               COUNT(*) FILTER (WHERE c.outcome = 0 AND c.exposed = 1) AS j,
+               COUNT(*) FILTER (WHERE c.outcome = 0) AS m
+        FROM workspace_experiment_tests t
+        JOIN workspace_experiment_check_ins c ON c.test_id = t.id
+        WHERE t.user_id = %s AND t.branch_id = %s AND (t.finished_date IS NULL OR t.result IS NOT NULL)
+        GROUP BY t.id
+        HAVING COUNT(*) >= t.minimum_days
+           AND LEAST(COUNT(*) FILTER (WHERE c.outcome = 1), COUNT(*) FILTER (WHERE c.outcome = 0),
+                     COUNT(*) FILTER (WHERE c.exposed = 1), COUNT(*) FILTER (WHERE c.exposed = 0))
+               >= t.minimum_days_per_group
+        ORDER BY t.sequence DESC
+    """, (user_id, branch_id))
+    scores = {}
+    for row in rows:
+        k, n, j, m = (row[key] for key in ("k", "n", "j", "m"))
+        key = (row["factor"], row["factor_question"], row["outcome_question"])
+        if key in scores:
+            continue
+        scores[key] = {
+            "confidence": max(0, round(100 * (Fraction(k, n) - Fraction(j, m)))),
+            "paired_days": n + m,
+            "comparison": {
+                "k": k, "n": n, "j": j, "m": m,
+                "outcome_label": "Days with a yes to the outcome",
+                "control_label": "Days with a no to the outcome",
+                "factor_condition": row["factor_question"],
+                "outcome_condition": row["outcome_question"],
+                "source": "check_ins",
+            },
+        }
+    return scores
+
+
 def _branch_payload(conn: Connection, user_id: str, branch_id: str, *, write: bool = False) -> dict:
     row = conn.execute(
         "SELECT payload FROM workspace_branches WHERE user_id = %s AND id = %s", (user_id, branch_id),

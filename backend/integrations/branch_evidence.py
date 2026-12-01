@@ -1,6 +1,7 @@
 """Build workspace branch evidence using the existing demo analysis."""
 
 from datetime import date, timedelta
+from fractions import Fraction
 
 from backend.ai.knowledge_catalog import (
     CHECK_INS,
@@ -182,10 +183,111 @@ def add_factor_readings(conn, hypothesis: dict, end: date) -> dict:
         text = f"Recorded {metric.label(values.iloc[0])} on {values.index[0].date().isoformat()}."
     else:
         text = f"{metric.label(values.median())} was the median across {len(values)} logged days."
-    return {**hypothesis, "claims": [{"text": text, "record_ids": ids.tolist()}]}
+    direction = hypothesis.get("factor_direction")
+    frequency = {}
+    if direction in {"low", "high", "present"} and len(values) >= 2:
+        options = factor_frequency_options(values, metric.key, direction)
+        choice = hypothesis.get("frequency_threshold")
+        rule = choice if choice in options else "quartile"
+        if direction == "present":
+            explanation = "Count each logged day when the factor was present."
+        elif rule == "median":
+            explanation = "The median splits your readings in half. Count days strictly on the selected side of that cutoff."
+        else:
+            tail = "lowest" if direction == "low" else "highest"
+            explanation = (f"The cutoff selects roughly the {tail} quarter of your readings. "
+                           "Days equal to the cutoff are excluded, so the result can differ from 25%.")
+        frequency["factor_frequency"] = {
+            **options[rule], "rule_description": explanation,
+            "threshold_source": "Claude selection" if choice in options else "RootTrace default",
+        }
+    return {**hypothesis, **frequency, "claims": [{"text": text, "record_ids": ids.tolist()}]}
 
 
-def _paired_evidence(conn, metric: str, outcome: str, end: date) -> tuple[list[dict], dict]:
+def _events(values, direction):
+    if direction == "present":
+        return values == 1, None
+    threshold = float(values.median())
+    if direction == "low":
+        return values < threshold, threshold
+    return values > threshold, threshold
+
+
+def factor_frequency_options(values, metric, direction):
+    options = {}
+    if len(values) < 2:
+        return options
+    values = values.astype(float)
+    for name, quantile in (("quartile", 0.25 if direction == "low" else 0.75), ("median", 0.5)):
+        threshold = None if direction == "present" else round(float(values.quantile(quantile)), 6)
+        matches = values == 1 if direction == "present" else values < threshold if direction == "low" else values > threshold
+        days = int(matches.sum())
+        condition = (METRICS[metric].display(1) if threshold is None else
+                     f"{METRICS[metric].title} {'below' if direction == 'low' else 'above'} {METRICS[metric].display(threshold)}")
+        options[name] = {"percentage": round(100 * days / len(values)), "days": days,
+                         "total": len(values), "condition": condition}
+    return options
+
+
+def pattern_condition(metric, direction, threshold):
+    source = METRICS[metric]
+    if direction == "present":
+        return source.display(1).lower()
+    side = "below" if direction == "low" else "above"
+    if threshold is None:
+        return f"{source.title.lower()} {side} your usual level"
+    return f"{source.title.lower()} {side} the paired-day median of {threshold:g} {source.unit}"
+
+
+def observed_chance(comparison):
+    if not comparison:
+        return None
+    k, n, j, m = (comparison[key] for key in ("k", "n", "j", "m"))
+    with_factor = k + j
+    without_factor = n + m - with_factor
+    if min(with_factor, without_factor) < MIN_COMPARISON_GROUP:
+        return None
+    return {
+        "with_factor": {"events": k, "days": with_factor, "percent": round(100 * k / with_factor)},
+        "without_factor": {"events": n - k, "days": without_factor,
+                           "percent": round(100 * (n - k) / without_factor)},
+    }
+
+
+def score_paired_readings(pairs, metric, factor_direction, outcome, outcome_direction, lag):
+    """Compare observed factor and outcome readings across the same aligned days."""
+    if len(pairs) < 10:
+        return None
+    exposed, factor_threshold = _events(pairs["value_factor"], factor_direction)
+    occurred, outcome_threshold = _events(pairs["value_outcome"], outcome_direction)
+    n, m = int(occurred.sum()), int((~occurred).sum())
+    if min(n, m, int(exposed.sum()), int((~exposed).sum())) < MIN_COMPARISON_GROUP:
+        return None
+    condition = pattern_condition(metric, factor_direction, factor_threshold)
+    outcome_label = "headache days" if outcome == "headache" else "outcome days"
+    control_label = "headache-free days" if outcome == "headache" else "comparison days without the outcome"
+    k, j = int((occurred & exposed).sum()), int((~occurred & exposed).sum())
+    timing = "the prior day" if lag else "the same day"
+    claims = []
+    for group, count, total, group_label in ((occurred, k, n, outcome_label), (~occurred, j, m, control_label)):
+        ids = pairs.loc[group, ["id_factor", "id_outcome"]].to_numpy().ravel()
+        claims.append({
+            "text": f"{count} of {total} {group_label} had {condition} on {timing}.",
+            "record_ids": list(dict.fromkeys(ids)),
+        })
+    return {
+        "confidence": max(0, round(100 * (Fraction(k, n) - Fraction(j, m)))),
+        "comparison": {
+            "k": k, "n": n, "j": j, "m": m,
+            "outcome_label": outcome_label, "control_label": control_label,
+            "factor_condition": condition, "outcome_condition": pattern_condition(outcome, outcome_direction, outcome_threshold),
+            "lag_days": lag,
+        },
+        "claims": claims,
+    }
+
+
+def _paired_evidence(conn, metric: str, outcome: str, end: date, *, include_score=False) -> tuple[list[dict], dict]:
     """Compare two observed groups and attach the cited records for both groups."""
     start = end - timedelta(days=RECENT_DAYS - 1)
     lag = timedelta(days=int(_prior_day(metric, outcome)))
@@ -217,6 +319,12 @@ def _paired_evidence(conn, metric: str, outcome: str, end: date) -> tuple[list[d
     context.update(factor_group_days=len(exposed), comparison_group_days=len(comparison))
     if min(len(exposed), len(comparison)) < MIN_COMPARISON_GROUP:
         return [], context
+
+    if include_score:
+        outcome_check = CHECK_INS.get(outcome)
+        outcome_direction = "present" if METRICS[outcome].binary else "high" if outcome_check and not outcome_check.low else "low"
+        factor_direction = "present" if source.binary else "low" if CHECK_INS[metric].low else "high"
+        context["score"] = score_paired_readings(pairs, metric, factor_direction, outcome, outcome_direction, lag.days)
 
     target = METRICS[outcome]
 
@@ -266,8 +374,11 @@ def bedrock_test_plan(hypothesis: dict) -> str:
     return "Choose an outcome you can log daily."
 
 
-def workspace_hypotheses(conn, payload, clock, *, include_context=False):
+def workspace_hypotheses(
+    conn, payload, clock, *, include_context=False, score_observations=False, lunch_context=False,
+):
     outcome = workspace_outcome(payload)
+    lunch_context = outcome == "afternoon_energy" and (lunch_context or around_lunch(payload["title"]))
     if workspace_question_guidance(payload):
         return []
     if payload.get("draft_provider") == "bedrock":
@@ -315,7 +426,13 @@ def workspace_hypotheses(conn, payload, clock, *, include_context=False):
         metric = metric or _factor_metric(label, metrics)
         result = results.get(metric)
         questions = workspace_test_questions(payload, {"label": label})
-        paired, context = _paired_evidence(conn, metric, outcome, end) if questions and not result else ([], {})
+        paired, context = [], {}
+        if questions and not result:
+            comparison_outcome = "untracked" if lunch_context else outcome
+            paired, context = _paired_evidence(
+                conn, metric, comparison_outcome, end, include_score=score_observations,
+            )
+        comparison_score = context.pop("score", None)
         if result is not None:
             context = {"outcome_tracked": True, "paired_days": result["n"] + result["m"],
                        "factor_group_days": result["k"] + result["j"],
@@ -324,14 +441,16 @@ def workspace_hypotheses(conn, payload, clock, *, include_context=False):
         if payload["branch_type"] == "habit":
             guidance = "Log whether you completed the habit each day."
         elif questions:
-            guidance = prospective_test(
-                outcome, questions[0], lunch_context=around_lunch(payload["title"]),
-            )
+            guidance = prospective_test(outcome, questions[0], lunch_context=lunch_context)
         else:
             guidance = "Choose a factor you can log daily."
         item = {"label": label, "test": guidance, **extra}
+        if metric:
+            item["metric"] = metric
         if result is not None:
             item.update(confidence=result["confidence"], claims=result["claims"])
+        elif comparison_score:
+            item.update(comparison_score, paired_days=context["paired_days"])
         else:
             item["claims"] = paired or (_snapshot(conn, metric, end) if metric else [])
         hypotheses.append(item)

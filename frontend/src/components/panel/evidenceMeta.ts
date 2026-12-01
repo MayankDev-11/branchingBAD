@@ -1,4 +1,4 @@
-import type { BranchHypothesis, ClaimItem, InsightsDay } from '../../types';
+import type { BranchHypothesis, ClaimItem, EvidenceRow, InsightsDay } from '../../types';
 
 export interface MetricPrefixInfo {
   label: string;
@@ -69,6 +69,7 @@ export type ScoreBreakdown =
       factorCondition?: string;
       outcomeCondition?: string;
       timing?: string;
+      source?: 'check_ins';
     }
   | {
       kind: 'numeric_only';
@@ -161,16 +162,23 @@ export function formatMetricSummaryValue(metricKey: MetricPrefixInfo['key'], val
 export function groupClaimRecords(
   recordIds: string[],
   rangeStart = DEFAULT_RANGE_START,
-  insightDays?: InsightsDay[]
+  insightDays?: InsightsDay[],
+  personalReadings?: EvidenceRow[],
 ): DayChipGroup[] {
   const byDate = new Map<string, InsightsDay>();
   if (insightDays) {
     for (const d of insightDays) byDate.set(d.date, d);
   }
 
+  const readingsById = new Map(personalReadings?.map((reading) => [reading.id, reading]));
   const groups = new Map<string, ParsedRecordId[]>();
   for (const rid of recordIds) {
     const parsed = resolveRecordMeta(rid, rangeStart);
+    if (personalReadings) {
+      // The numeric suffix is a record identifier, not a date offset for an imported account.
+      parsed.isoDate = readingsById.get(rid)?.date ?? null;
+      parsed.dateLabel = parsed.isoDate ? formatShortUtcDate(parsed.isoDate) : null;
+    }
     const key = parsed.isoDate ?? `raw:${rid}`;
     const bucket = groups.get(key);
     if (bucket) bucket.push(parsed);
@@ -185,7 +193,9 @@ export function groupClaimRecords(
     const dateLabel = primary.dateLabel ?? primary.id;
 
     let valueLabel: string | null = null;
-    if (isoDate && primary.metricInfo) {
+    if (personalReadings) {
+      valueLabel = readingsById.get(primary.id)?.label ?? primary.metricInfo?.label ?? null;
+    } else if (isoDate && primary.metricInfo) {
       const dayRow = byDate.get(isoDate);
       const enriched = dayRow ? formatInsightMetricValue(primary.metricInfo.key, dayRow) : null;
       valueLabel = enriched ?? primary.metricInfo.label;
@@ -219,7 +229,8 @@ export function isCounterexampleClaim(claimText: string, index: number): boolean
 export function annotateHypothesisClaims(
   claims: ClaimItem[],
   rangeStart = DEFAULT_RANGE_START,
-  insightDays?: InsightsDay[]
+  insightDays?: InsightsDay[],
+  personalReadings?: EvidenceRow[],
 ): AnnotatedClaim[] {
   const seenIds = new Set<string>();
   return claims.map((claim, index) => {
@@ -239,7 +250,7 @@ export function annotateHypothesisClaims(
       index,
       isCounterexample: counterexample,
       redundantCitations,
-      chips: groupClaimRecords(ids, rangeStart, insightDays),
+      chips: groupClaimRecords(ids, rangeStart, insightDays, personalReadings),
     };
   });
 }
@@ -264,14 +275,15 @@ export function extractScoreBreakdown(hyp: BranchHypothesis): ScoreBreakdown {
   }
 
   if (hyp.comparison) {
-    const { k, n, j, m, outcome_label, control_label, factor_condition, outcome_condition, lag_days } = hyp.comparison;
+    const { k, n, j, m, outcome_label, control_label, factor_condition, outcome_condition, lag_days, source } = hyp.comparison;
     const rawDiff = 100 * (k / n - j / m);
     return {
       kind: 'full', k, n, j, m, factorLabel, rawDiff, score: hyp.confidence,
       exposedPct: Math.round(100 * k / n), controlPct: Math.round(100 * j / m),
       clampedToZero: rawDiff < 0, outcomeLabel: outcome_label, controlLabel: control_label,
       factorCondition: factor_condition, outcomeCondition: outcome_condition,
-      timing: lag_days ? 'the day before' : 'on the same day as',
+      timing: source === 'check_ins' ? undefined : lag_days ? 'the day before' : 'on the same day as',
+      source,
     };
   }
 

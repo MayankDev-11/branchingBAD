@@ -84,6 +84,11 @@ METRICS: dict[str, Metric] = {
             lambda v: f"Mood {int(v)} of 5", lambda v: f"Mood {int(v)}/5",
         ),
         Metric(
+            "afternoon_energy", "en", "Afternoon energy", "score 1-5", "Demo check-in", "src_demo_energy",
+            "demo_afternoon_energy.json", "afternoon_energy_checkin", "Synthetic 3 PM check-in -> 1..5", False,
+            lambda v: f"Afternoon energy {v:g} of 5", lambda v: f"Afternoon energy {v:g}/5",
+        ),
+        Metric(
             "active_energy_kcal", "ae", "Active energy", "kcal", "Apple Watch", "src_a1", "export.xml",
             "HKQuantityTypeIdentifierActiveEnergyBurned", "ActiveEnergyBurned -> daily sum (kcal)", False,
             lambda v: f"{int(round(v)):,} kcal active", lambda v: f"{int(round(v)):,} kcal active",

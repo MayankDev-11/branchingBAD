@@ -87,7 +87,8 @@ export const App: React.FC = () => {
   const [habitConfigsMap, setHabitConfigsMap] = useState<Record<string, HabitConfig>>({});
   const [selectedBranchId, setSelectedBranchId] = useState<string | null>(null);
   const [selectedBranch, setSelectedBranch] = useState<BranchDetailResponse | null>(null);
-  const [focusedHypothesisRank, setFocusedHypothesisRank] = useState<number | null>(null);
+  const [hypothesisFocus, setHypothesisFocus] = useState<{ rank: number; revision: number } | null>(null);
+  const branchSelectionRequest = useRef(0);
 
   // Record counts come from GET /api/insights (computed in Python), never a hand-typed number.
   const [insights, setInsights] = useState<InsightsResponse | null>(null);
@@ -212,8 +213,10 @@ export const App: React.FC = () => {
   const handleSelectBranch = useCallback(async (id: string, targetView?: NavView, rank: number | null = null) => {
     setAskResult(null);
     setAskQuestion(null);
+    const request = ++branchSelectionRequest.current;
     setSelectedBranchId(id);
-    setFocusedHypothesisRank(rank);
+    setSelectedBranch((previous) => previous?.id === id ? previous : null);
+    setHypothesisFocus((previous) => rank === null ? null : { rank, revision: (previous?.revision ?? 0) + 1 });
     if (targetView) {
       setActiveView(targetView);
     } else {
@@ -223,10 +226,13 @@ export const App: React.FC = () => {
     }
     try {
       const detail = await api.getBranch(id);
+      if (request !== branchSelectionRequest.current) return;
       setSelectedBranch(detail);
       setBranchDetailsMap((prev) => ({ ...prev, [id]: detail }));
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Investigation not found');
+      if (request === branchSelectionRequest.current) {
+        setErrorMsg(err instanceof Error ? err.message : 'Investigation not found');
+      }
     }
   }, []);
 
@@ -242,6 +248,7 @@ export const App: React.FC = () => {
         handleSelectBranch(targetId, 'investigations');
       }
     } else if (view === 'dashboard') {
+      ++branchSelectionRequest.current;
       setSelectedBranchId(null);
       setSelectedBranch(null);
       setAskResult(null);
@@ -349,7 +356,8 @@ export const App: React.FC = () => {
     setGrowingBranchId(branch.id);
     setSelectedBranchId(branch.id);
     setSelectedBranch(ensuredDetail);
-    setFocusedHypothesisRank(null);
+    ++branchSelectionRequest.current;
+    setHypothesisFocus(null);
     setAskResult(null);
     setAskQuestion(null);
     setActiveView('investigations');
@@ -358,13 +366,14 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleGenerateBranchDrafts = async (id: string) => {
-    const { detail, context } = await api.generateBranchDrafts(id);
-    setSavedDraftNotice((prev) => prev?.branchId === id ? null : prev);
-    setBranchDetailsMap((prev) => ({ ...prev, [id]: detail }));
-    setSelectedBranch((prev) => prev?.id === id ? detail : prev);
-    return context;
-  };
+  const refreshBranchScore = useCallback((id: string) => {
+    void api.getBranch(id).then((detail) => {
+      setBranchDetailsMap((previous) => ({ ...previous, [id]: detail }));
+      setSelectedBranch((previous) => previous?.id === id ? detail : previous);
+    }).catch(() => {
+      setErrorMsg('Test saved. Reopen the investigation to refresh its score.');
+    });
+  }, []);
 
   const handleBranchTransition = async (id: string, action: BranchAction, resolution?: string) => {
     if (closingBranch.current || replaying) throw new Error('The timeline is updating. Try again in a moment.');
@@ -599,7 +608,7 @@ export const App: React.FC = () => {
                         replaying={replaying}
                         branchClosure={branchClosure}
                         onSelectBranch={(id) => handleSelectBranch(id)}
-                        onSelectFactor={(id, rank) => { void handleSelectBranch(id, undefined, rank); }}
+                        onSelectFactor={(id, rank) => { void handleSelectBranch(id, 'investigations', rank); }}
                         onOpenRecord={handleOpenRecord}
                         onAdvanceDemo={handleAdvanceDemo}
                         onOpenNewBranch={(mode) => tourStep === 'investigate' ? setTourQuestionOpen(true) : openNewBranch(mode)}
@@ -631,6 +640,7 @@ export const App: React.FC = () => {
                           rangeStart={graph?.range.start}
                           insightDays={insights?.days}
                           onClose={() => {
+                            ++branchSelectionRequest.current;
                             setSelectedBranchId(null);
                             setSelectedBranch(null);
                             if (activeView === 'investigations') setActiveView('dashboard');
@@ -643,12 +653,12 @@ export const App: React.FC = () => {
                           onOpenAskAudit={handleOpenAskAudit}
                           onLockExperiment={handleLockExperiment}
                           onBranchTransition={handleBranchTransition}
-                          onGenerateDrafts={handleGenerateBranchDrafts}
                           onPromoteToHabit={(prefill) => openNewBranch('manual', prefill)}
                           onHabitChanged={() => { void refreshGraphState(); }}
                           habitConfigs={Object.values(habitConfigsMap)}
                           onSelectBranch={(id) => { void handleSelectBranch(id); }}
-                          focusedHypothesisRank={focusedHypothesisRank}
+                          onTestChanged={refreshBranchScore}
+                          hypothesisFocus={hypothesisFocus}
                           draftNotice={savedDraftNotice?.branchId === selectedBranch?.id ? savedDraftNotice?.message : undefined}
                           resolution={workspaceHistory.find(({ id }) => id === selectedBranch?.id)?.resolution ?? null}
                         />

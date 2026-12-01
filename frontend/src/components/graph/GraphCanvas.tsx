@@ -385,7 +385,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
             tone: idx === 0 ? 'solved' : 'muted',
             compact: true,
             spotlight: idx === 0 ? isLit('br0-sub-1') : false,
-            onClick: () => onSelectBranch('br_0'),
+            onClick: () => onSelectFactor('br_0', hyp.rank),
           },
         });
       });
@@ -492,7 +492,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
             detail: detailText,
             tone: b1Solved && idx === 0 ? 'solved' : tones[idx],
             spotlight: isLit(hid),
-            onClick: () => onSelectBranch('br_1'),
+            onClick: () => onSelectFactor('br_1', hyp.rank),
           },
         });
 
@@ -629,17 +629,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         }
       }
 
-      if (showSharedMycelium && br0) {
-        e.push({
-          id: 'e-mycelium-shared',
-          source: 'br0-sub-1',
-          target: 'br1-sub-1',
-          type: 'organicBranch',
-          zIndex: -1,
-          ariaLabel: 'Earlier late caffeine result also involved shorter sleep',
-          data: { kind: 'cross-mycelium', description: 'Earlier late caffeine result also involved shorter sleep' },
-        });
-      }
+
     }
 
     // 5. USER-CREATED BRANCHES — DYNAMICALLY PACKED ACROSS SIDES & VERTICAL TIERS
@@ -725,7 +715,14 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
             rank: hyp.rank,
             label: hyp.label ?? hyp.text ?? 'Sub-branch',
             confidence: hyp.confidence,
-            detail: hyp.claims.some((claim) => claim.record_ids.length > 0) ? 'Linked readings' : 'No linked readings',
+            factorPercentage: hyp.factor_frequency?.percentage,
+            detail: hyp.comparison?.source === 'check_ins'
+              ? 'From test check-ins'
+              : hyp.confidence !== undefined
+              ? 'Compared readings'
+              : hyp.factor_frequency
+              ? `${hyp.factor_frequency.days} of ${hyp.factor_frequency.total} logged days`
+              : hyp.claims.some((claim) => claim.record_ids.length > 0) ? 'Readings available' : 'No readings logged',
             tone: sIdx === 0 ? 'emerald' : 'cyan',
             compact: true,
             animateIn: growing,
@@ -833,6 +830,9 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
               <span>{pill.label}</span>
             </button>
           ))}
+          {showSharedMycelium && !edges.some((edge) => edge.data?.kind === 'cross-mycelium') && (
+            <span role="status" className="text-[10.5px] text-t3">No shared factor readings</span>
+          )}
         </div>
 
         <div className="flex items-center gap-2 pointer-events-auto">
@@ -998,10 +998,6 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--branch-open)' }} />
             Open branch
-          </span>
-          <span className="flex items-center gap-1.5">
-            <Sparkles className="w-3 h-3 text-ok" />
-            Solved → Knowledge
           </span>
           <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--change)' }} />
