@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
@@ -16,6 +16,15 @@ export const AuthPage: React.FC = () => {
   const location = useLocation();
   const mode = searchParams.get('mode') === 'signup' ? 'signup' : 'signin';
   const signingUp = mode === 'signup';
+
+  const panelRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const animation = panelRef.current?.animate(
+      [{ transform: `translateX(${signingUp ? '100%' : '-100%'})` }, { transform: 'translateX(0)' }],
+      { duration: 650, easing: 'linear' },
+    );
+    return () => animation?.cancel();
+  }, [signingUp]);
 
   const [signInEmail, setSignInEmail] = useState('');
   const [signInPassword, setSignInPassword] = useState('');
@@ -123,7 +132,7 @@ export const AuthPage: React.FC = () => {
         </div>
       </aside>
 
-      <main className="rt-auth-panel">
+      <main ref={panelRef} className="rt-auth-panel">
         <Link to="/" className="rt-auth-back">
           <ArrowLeft size={18} aria-hidden="true" /> Back to home
         </Link>

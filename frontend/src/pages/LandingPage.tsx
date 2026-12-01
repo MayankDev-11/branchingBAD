@@ -54,7 +54,6 @@ const NAV_ITEMS = [
 ];
 
 const NAVBAR_HEIGHT = 64;
-const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 let cancelGlide: (() => void) | null = null;
 
 // Glide the window to `top` with our own animation, so it looks the same in every browser.
@@ -63,7 +62,7 @@ const glideTo = (top: number, onArrival?: () => void) => {
   cancelGlide?.();
   const start = window.scrollY;
   const distance = top - start;
-  if (Math.abs(distance) < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (Math.abs(distance) < 2) {
     window.scrollTo(0, top);
     onArrival?.();
     return;
@@ -81,7 +80,7 @@ const glideTo = (top: number, onArrival?: () => void) => {
   };
   const step = (now: number) => {
     const progress = Math.min(1, (now - startTime) / duration);
-    window.scrollTo(0, start + distance * easeInOutCubic(progress));
+    window.scrollTo(0, start + distance * progress);
     if (progress < 1) frame = window.requestAnimationFrame(step);
     else {
       stop();
@@ -198,6 +197,36 @@ export const LandingPage: React.FC = () => {
 
   return (
     <div className="rl-scope min-h-screen flex flex-col">
+      <section ref={heroRef} className="rt-home-hero" aria-labelledby="rt-home-title">
+        <div className="rt-home-art" aria-hidden="true"><i /><i /><i /></div>
+        <div className="rt-home-content">
+          <p className="rt-home-kicker">Git for your body</p>
+          <h1 id="rt-home-title"><span>Your body.</span> <span>Your evidence.</span></h1>
+          <p className="rt-home-description">
+            Turn the data your watch already collects into honest, structured experiments on your own body.
+          </p>
+          <div className="rt-home-actions">
+            {user ? (
+              <>
+                <button type="button" className="rt-home-button" onClick={handleSignOut}>Sign out</button>
+                <Link to="/dashboard" className="rt-home-button rt-home-button--primary">Open dashboard</Link>
+              </>
+            ) : (
+              <>
+                <Link onClick={openAccount} to="/auth?mode=signin" className="rt-home-button">Sign in</Link>
+                <Link onClick={openAccount} to="/auth?mode=signup" className="rt-home-button rt-home-button--primary">Create account</Link>
+              </>
+            )}
+          </div>
+        </div>
+        <a className="rt-scroll-control rt-scroll-down" href="#evidence-graph" onClick={event => scrollToSection(event, "#evidence-graph")} aria-label="Scroll down to Evidence Graph"><ChevronDown /></a>
+        <ul className="rt-home-promises">
+          <li>Locked experiments</li>
+          <li>Every claim cited</li>
+          <li>See what the AI saw</li>
+        </ul>
+      </section>
+
       <header
         className="sticky top-0 z-30 border-b backdrop-blur-sm"
         style={{
@@ -292,35 +321,6 @@ export const LandingPage: React.FC = () => {
         </div>
       </header>
 
-      <section ref={heroRef} className="rt-home-hero" aria-labelledby="rt-home-title">
-        <div className="rt-home-art" aria-hidden="true"><i /><i /><i /></div>
-        <div className="rt-home-content">
-          <p className="rt-home-kicker">Git for your body</p>
-          <h1 id="rt-home-title"><span>Your body.</span> <span>Your evidence.</span></h1>
-          <p className="rt-home-description">
-            Turn the data your watch already collects into honest, structured experiments on your own body.
-          </p>
-          <div className="rt-home-actions">
-            {user ? (
-              <>
-                <button type="button" className="rt-home-button" onClick={handleSignOut}>Sign out</button>
-                <Link to="/dashboard" className="rt-home-button rt-home-button--primary">Open dashboard</Link>
-              </>
-            ) : (
-              <>
-                <Link onClick={openAccount} to="/auth?mode=signin" className="rt-home-button">Sign in</Link>
-                <Link onClick={openAccount} to="/auth?mode=signup" className="rt-home-button rt-home-button--primary">Create account</Link>
-              </>
-            )}
-          </div>
-        </div>
-        <a className="rt-scroll-control rt-scroll-down" href="#evidence-graph" onClick={event => scrollToSection(event, "#evidence-graph")} aria-label="Scroll down to Evidence Graph"><ChevronDown /></a>
-        <ul className="rt-home-promises">
-          <li>Locked experiments</li>
-          <li>Every claim cited</li>
-          <li>See what the AI saw</li>
-        </ul>
-      </section>
 
       {awayFromHero && <button type="button" className="rt-scroll-control rt-scroll-up" aria-label="Back to top" onClick={() => glideTo(0)}><ChevronUp /></button>}
       <main className="flex-1">

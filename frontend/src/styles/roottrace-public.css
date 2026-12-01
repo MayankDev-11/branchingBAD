@@ -170,7 +170,7 @@
   isolation: isolate;
   display: grid;
   place-items: center;
-  min-height: calc(100svh - 4rem);
+  min-height: 100svh;
   overflow: hidden;
   padding: 7.5rem 1.5rem 8.5rem;
   background: var(--rt-forest);
@@ -703,16 +703,13 @@
 .rt-scroll-down { position: absolute; bottom: 1rem; }
 .rt-scroll-up { position: fixed; bottom: 1rem; z-index: 25; }
 @media (max-width: 767px) {
-  .rt-home-hero { min-height: calc(100svh - 6.5rem); }
   .rt-home-promises { bottom: 4.5rem; }
 }
-@keyframes rt-auth-arrive {
-  from { transform: translateX(var(--rt-entry-x)); }
-  to { transform: translateX(0); }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .rt-auth { animation: rt-auth-arrive 570ms cubic-bezier(.22,.68,.12,1) both; }
-  .rt-auth--signin { --rt-entry-x: -100%; }
-  .rt-auth--signup { --rt-entry-x: 100%; }
-  body:has(.rt-auth) { overflow-x: clip; }
+
+.rt-auth { background: var(--rt-forest); overflow-x: clip; }
+.rt-auth-panel { background: var(--rl-bg-canvas); }
+@media (min-width: 701px) {
+  .rt-auth--signin { grid-template-columns: 7fr 5fr; }
+  .rt-auth--signin .rt-auth-panel { grid-area: 1 / 1; }
+  .rt-auth--signin .rt-auth-story { grid-area: 1 / 2; }
 }
