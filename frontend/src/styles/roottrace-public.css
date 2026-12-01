@@ -700,7 +700,7 @@
   background: var(--rt-forest);
   color: var(--rt-cream);
 }
-.rt-scroll-down { position: absolute; bottom: 1rem; }
+.rt-scroll-down { position: absolute; bottom: 1rem; z-index: 2; }
 .rt-scroll-up { position: fixed; bottom: 1rem; z-index: 25; }
 @media (max-width: 767px) {
   .rt-home-promises { bottom: 4.5rem; }

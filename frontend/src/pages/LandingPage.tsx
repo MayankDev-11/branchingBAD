@@ -58,16 +58,17 @@ let cancelGlide: (() => void) | null = null;
 
 // Glide the window to `top` with our own animation, so it looks the same in every browser.
 // Longer trips take a little longer (450–900 ms). Turning the wheel or touching the screen stops it.
-const glideTo = (top: number, onArrival?: () => void) => {
+const ARROW_DURATION_MS = 340;
+const glideTo = (top: number, options: { durationMs?: number; onArrival?: () => void } = {}) => {
   cancelGlide?.();
   const start = window.scrollY;
   const distance = top - start;
   if (Math.abs(distance) < 2) {
     window.scrollTo(0, top);
-    onArrival?.();
+    options.onArrival?.();
     return;
   }
-  const duration = Math.min(900, Math.max(450, Math.abs(distance) * 0.45));
+  const duration = options.durationMs ?? Math.min(900, Math.max(450, Math.abs(distance) * 0.45));
   const startTime = performance.now();
   let frame = 0;
 
@@ -84,7 +85,7 @@ const glideTo = (top: number, onArrival?: () => void) => {
     if (progress < 1) frame = window.requestAnimationFrame(step);
     else {
       stop();
-      onArrival?.();
+      options.onArrival?.();
     }
   };
 
@@ -96,7 +97,7 @@ const glideTo = (top: number, onArrival?: () => void) => {
 };
 
 // Align section headings below the sticky navigation.
-const scrollToSection = (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
+const scrollToSection = (event: React.MouseEvent<HTMLAnchorElement>, href: string, durationMs?: number) => {
   const target = document.querySelector<HTMLElement>(href);
   if (!target) return;
   event.preventDefault();
@@ -109,7 +110,7 @@ const scrollToSection = (event: React.MouseEvent<HTMLAnchorElement>, href: strin
     maxScroll,
     Math.max(0, target.getBoundingClientRect().top + window.scrollY - headerHeight),
   );
-  glideTo(top);
+  glideTo(top, { durationMs });
 };
 
 // Fills the thin bar under the navbar as the page is scrolled (0% at the top, 100% at the bottom).
@@ -169,7 +170,7 @@ export const LandingPage: React.FC = () => {
     const { pathname, search } = event.currentTarget;
     if (pathname !== '/auth') return;
     event.preventDefault();
-    glideTo(0, () => navigate(pathname + search));
+    glideTo(0, { onArrival: () => navigate(pathname + search) });
   };
 
   const progressRef = useScrollProgress();
@@ -219,7 +220,7 @@ export const LandingPage: React.FC = () => {
             )}
           </div>
         </div>
-        <a className="rt-scroll-control rt-scroll-down" href="#evidence-graph" onClick={event => scrollToSection(event, "#evidence-graph")} aria-label="Scroll down to Evidence Graph"><ChevronDown /></a>
+        <a className="rt-scroll-control rt-scroll-down" href="#evidence-graph" onClick={event => scrollToSection(event, "#evidence-graph", ARROW_DURATION_MS)} aria-label="Scroll down to Evidence Graph"><ChevronDown /></a>
         <ul className="rt-home-promises">
           <li>Locked experiments</li>
           <li>Every claim cited</li>
@@ -322,7 +323,7 @@ export const LandingPage: React.FC = () => {
       </header>
 
 
-      {awayFromHero && <button type="button" className="rt-scroll-control rt-scroll-up" aria-label="Back to top" onClick={() => glideTo(0)}><ChevronUp /></button>}
+      {awayFromHero && <button type="button" className="rt-scroll-control rt-scroll-up" aria-label="Back to top" onClick={() => glideTo(0, { durationMs: ARROW_DURATION_MS })}><ChevronUp /></button>}
       <main className="flex-1">
         {/* Interactive demo and existing product sections */}
         <section id="evidence-graph" className="scroll-mt-[104px] md:scroll-mt-16 max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-16 lg:pt-20 lg:pb-24">

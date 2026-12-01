@@ -21,7 +21,7 @@ export const AuthPage: React.FC = () => {
   useLayoutEffect(() => {
     const animation = panelRef.current?.animate(
       [{ transform: `translateX(${signingUp ? '100%' : '-100%'})` }, { transform: 'translateX(0)' }],
-      { duration: 650, easing: 'linear' },
+      { duration: 480, easing: 'cubic-bezier(0.2, 0.65, 0.35, 1)' },
     );
     return () => animation?.cancel();
   }, [signingUp]);
