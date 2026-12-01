@@ -1,0 +1,26 @@
+- id: whackiest-pre-commit
+  name: wHACKiest Commit Classifier (pre-commit)
+  description: Analyzes staged diffs, classifies into wHACKiest categories, and suggests a commit message.
+  entry: python -m whackiest hook pre-commit
+  language: system
+  stages: [pre-commit]
+  pass_filenames: false
+  always_run: true
+
+- id: whackiest-prepare-commit-msg
+  name: wHACKiest Commit Message Preparer (prepare-commit-msg)
+  description: Pre-populates COMMIT_EDITMSG with the suggested wHACKiest commit message and alternatives.
+  entry: python -m whackiest hook prepare-commit-msg
+  language: system
+  stages: [prepare-commit-msg]
+  pass_filenames: false
+  always_run: true
+
+- id: whackiest-commit-msg
+  name: wHACKiest Commit Format Validator (commit-msg)
+  description: "Enforces `<prefix>: <description>` using the 9 official wHACKiest prefixes."
+  entry: python -m whackiest hook commit-msg
+  language: system
+  stages: [commit-msg]
+  pass_filenames: false
+  always_run: true

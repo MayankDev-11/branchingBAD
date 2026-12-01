@@ -1,0 +1,28 @@
+{
+  "project_name": "RootTrace: Git for Your Body",
+  "problem_statement": "RootTrace (wHACKiest 2026 — Track 03: Know Thyself) turns wearable and phone health logs (Apple Health and Fitbit/Pixel Watch via Google Health API) into honest, falsifiable personal self-experiments with an evidence-constrained AI layer. Python computes personal 30-day baselines, PELT change points, pattern confidence, and locked experiment outcomes (enforced by PostgreSQL triggers), while an evidence-constrained AI explains patterns and drafts hypotheses that must cite real record IDs after local PII scrubbing and red-flag safety checks.",
+  "readme_mode": "preserve-first",
+  "preserve_sections": [
+    "Contents",
+    "What it does",
+    "The demo story",
+    "Run it locally",
+    "Try the demo",
+    "What works and what doesn't yet",
+    "How it works",
+    "API",
+    "Connecting a Fitbit or Pixel Watch (optional)",
+    "Using your own Apple Health data (optional)",
+    "Rules that keep it honest",
+    "Project layout",
+    "Tests",
+    "Team",
+    "Hackathon timeline"
+  ],
+  "ignore": [
+    "notes",
+    "data/real_health_exports",
+    "data/uploads",
+    "data/secrets"
+  ]
+}

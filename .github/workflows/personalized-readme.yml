@@ -1,0 +1,89 @@
+name: wHACKiest Personalized README Generator
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - "frontend/src/**"
+      - "frontend/package.json"
+      - "contracts/**"
+      - "whackiest/**"
+      - ".githooks/**"
+      - ".github/actions/personalized-readme/**"
+      - ".whackiest.json"
+      - "requirements.txt"
+      - "CONTEXT.md"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Generation mode (auto, preserve-first, full)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - preserve-first
+          - full
+      problem_statement:
+        description: "Optional problem statement override (inline text or repo file path)"
+        required: false
+        default: ""
+        type: string
+      llm_provider:
+        description: "LLM provider (auto falls back cleanly to offline deterministic analysis)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - offline
+          - gemini
+          - openai
+          - anthropic
+          - github-models
+      dry_run:
+        description: "Preview report in Job Summary without modifying README.md"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  models: read
+
+concurrency:
+  group: personalized-readme-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update-readme:
+    name: Analyze Repo & Sync Personalized README
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.actor != 'github-actions[bot]' && !contains(github.event.head_commit.message, '[skip ci]'))
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run wHACKiest Personalized README Action
+        id: readme
+        uses: ./.github/actions/personalized-readme
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          config-path: ".whackiest.json"
+          readme-path: "README.md"
+          mode: ${{ github.event.inputs.mode || 'auto' }}
+          problem-statement: ${{ github.event.inputs.problem_statement || '' }}
+          llm-provider: ${{ github.event.inputs.llm_provider || 'auto' }}
+          dry-run: ${{ github.event.inputs.dry_run || 'false' }}
+          commit-changes: "true"

@@ -313,6 +313,30 @@ The tests use temporary databases and never call paid services.
 | 25–27 Nov | Final demo polish. Live pitch: 5 minutes plus 3 minutes of Q&A. |
 | 1–2 Dec | 24-hour hack day: real import, full investigation flow including new questions, AI with provenance, privacy layer, voice, Google Health, Obsidian export |
 
+<!-- whackiest:auto-section:start -->
+## Automated Project Profile & Developer Workflow
+
+> Auto-maintained by the **wHACKiest Personalized README Action** · Detected category: **Web Application + Developer Tool & Automation + AI / Machine Learning**
+
+### Repository Snapshot
+- **Category Profile:** Web Application + Developer Tool & Automation + AI / Machine Learning
+- **Analyzed Footprint:** 162 tracked files across 6 top-level modules
+- **Languages:** Python (80), TypeScript (React) (24), TypeScript (12), JavaScript (2), SQL (1)
+- **API Surface:** 35 discovered HTTP endpoints
+- **Schema & Safeguards:** 18 tables, 9 database triggers
+- **AI & Voice Models:** `gemini-3.5-flash-lite`, `scribe_v3`, `eleven_v4_turbo`, `eleven_multilingual_v2`
+- **Verification & Guardrails:** Citation provenance verifier (drops uncited AI claims); Safety red-flag bypass gate; LLM guardrails; Statistical PELT change-point detection; PII scrubbing before external AI calls
+- **Automated Tests:** 22 test files
+
+### wHACKiest Repository Automation
+- **Intelligent Commit Hooks (`.githooks/`):** `commit-msg`, `pre-commit`, `prepare-commit-msg` — analyzes staged diffs, classifies commits into the 9 wHACKiest categories (`whack`, `unbreak`, `polish`, `brainwave`, `experiment`, `blueprint`, `scribble`, `tune`, `checkpoint`), handles mixed/ambiguous changes with split suggestions, and lets developers review/edit before committing.
+  - Enable locally: `python -m whackiest install` (or `python -m whackiest commit` for guided commits).
+- **Reusable Personalized README Action:** `.github/actions/personalized-readme/action.yml`
+- **Automated README Workflow:** `.github/workflows/personalized-readme.yml` (runs on relevant pushes and manual dispatch while preserving existing hand-written documentation).
+
+<sub>Tailored section blueprint for this repository: Overview & Problem Statement · Key Features · System Architecture · Models, Datasets & Evaluation · Tech Stack · Installation & Usage · API Reference · Testing & Verification · Developer Automation & Workflows · Project Structure</sub>
+<!-- whackiest:auto-section:end -->
+
 ---
 
 <sub>Made for wHACKiest 2026. Demo data only. Not medical advice.</sub>
