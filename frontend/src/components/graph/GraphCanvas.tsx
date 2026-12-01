@@ -13,7 +13,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { Clock, FileSearch, GitBranch, Grid3X3, Mic, Plus, RotateCcw, Sparkles, Waves } from 'lucide-react';
 import type { BranchAction, BranchDetailResponse, BranchHypothesis, GraphResponse, InsightsResponse } from '../../types';
-import { dateToX, MIN_GRAPH_ZOOM, TRUNK_Y, viewportForBranch, type LocalRect } from './graphMath';
+import { buildTimelineScale, MIN_GRAPH_ZOOM, TRUNK_Y, viewportForBranch, type LocalRect } from './graphMath';
 import { computeBranchLayout, computeResolutionPositions, customBranchBounds } from './layoutEngine';
 import {
   AnchorNode,
@@ -232,7 +232,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   const { nodes, edges } = useMemo(() => {
     const n: Node[] = [];
     const e: Edge[] = [];
-    const rangeStart = graph.range.start;
+    const scale = buildTimelineScale(graph);
     const isLit = (id: string) => spotlightIds.includes(id);
 
     // 1. Living Organic Main Root Trunk & Dynamic Branch Layout
@@ -247,7 +247,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     );
 
     // Ticks at the dates that matter (first day, branch starts, change events, conclusions,
-    // today), skipping any closer than 7 days to the previous one so labels never overlap.
+    // today), skipping any closer than 7 days or 68px to the previous one so labels never overlap.
     const tickDates = [
       graph.range.start,
       ...graph.branches.map((b) => b.start_date),
@@ -260,24 +260,27 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     const dateTicks: { x: number; label: string }[] = [];
     let lastTick = '';
     for (const d of tickDates) {
-      if (lastTick && daysBetween(lastTick, d) < 7 && d !== graph.range.end) continue;
-      if (lastTick && daysBetween(lastTick, d) < 7) dateTicks.pop(); // keep "today" over a close neighbour
-      dateTicks.push({ x: dateToX(rangeStart, d), label: shortDate(d) });
+      const tx = scale.toX(d);
+      const prev = dateTicks[dateTicks.length - 1];
+      const tooClose = Boolean(lastTick && (daysBetween(lastTick, d) < 7 || (prev && tx - prev.x < 68)));
+      if (tooClose && d !== graph.range.end) continue;
+      if (tooClose) dateTicks.pop(); // keep "today" over a close neighbour
+      dateTicks.push({ x: tx, label: shortDate(d) });
       lastTick = d;
     }
-    dateTicks.push({ x: trunkEndX - 220, label: 'Future Growth' });
+    dateTicks.push({ x: trunkEndX - 180, label: 'Future Growth' });
 
     e.push({
       id: 'edge-trunk',
       source: 'trunk-start',
       target: 'trunk-end',
       type: 'trunk',
-      data: { kind: 'trunk', dateTicks, animateFlow: animateSap },
+      data: { kind: 'trunk', dateTicks, compressedSpans: layout.compressedSpans, animateFlow: animateSap },
     });
 
     // 2. Change Event Nodes on Trunk
     graph.change_events.forEach((ce) => {
-      const cePos = layout.changeEvents[ce.id] ?? { x: dateToX(rangeStart, ce.date), y: TRUNK_Y };
+      const cePos = layout.changeEvents[ce.id] ?? { x: scale.toX(ce.date), y: TRUNK_Y };
       const shortDate = new Date(`${ce.date}T00:00:00Z`).toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',

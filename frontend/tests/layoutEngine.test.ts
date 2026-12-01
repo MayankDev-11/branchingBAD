@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { BranchDetailResponse, GraphBranch, GraphResponse } from '../src/types.ts';
-import { dateToX, viewportForBranch } from '../src/components/graph/graphMath.ts';
+import { buildTimelineScale, viewportForBranch } from '../src/components/graph/graphMath.ts';
 import { computeBranchLayout, customBranchBounds, type BranchLayoutResult, type LayoutBox } from '../src/components/graph/layoutEngine.ts';
 
 function makeBaseGraph(extraBranches: GraphBranch[], extraKnowledge: GraphResponse['knowledge'] = []): GraphResponse {
@@ -139,7 +139,7 @@ function findOverlaps(boxes: LayoutBox[]): Array<[LayoutBox, LayoutBox]> {
   return overlaps;
 }
 
-test('the newest branch and its factors stay in view on a 416-day timeline as the drawer opens', () => {
+test('a 416-day quiet lead-in shrinks compactly and keeps the newest branch in view as the drawer opens', () => {
   const branch: GraphBranch = {
     id: 'br_custom_new',
     title: 'I have headaches at 4',
@@ -154,11 +154,14 @@ test('the newest branch and its factors stay in view on a 416-day timeline as th
     trunk: [], change_events: [], branches: [branch], knowledge: [],
   };
   const branchDetailsMap = makeBaseDetails([branch.id]);
+  const scale = buildTimelineScale(graph);
   const layout = computeBranchLayout({ graph, branchDetailsMap, extraBranches: [branch], showEvidenceNodes: true });
   const bounds = customBranchBounds(layout, branch.id);
   assert.ok(bounds);
-  assert.equal(layout.customBranches[branch.id].start.x, dateToX(graph.range.start, branch.start_date));
-  assert.ok(bounds.maxX > 5_000);
+  assert.equal(layout.customBranches[branch.id].start.x, scale.toX(branch.start_date));
+  assert.equal(layout.compressedSpans.length, 1);
+  assert.equal(layout.compressedSpans[0].days, 415);
+  assert.ok(bounds.maxX < 1_500, `expected compressed timeline bounds < 1500, got ${bounds.maxX}`);
   assert.equal(customBranchBounds(layout, 'br_custom_unknown'), undefined);
 
   for (const width of [1_640, 1_192, 345]) {
@@ -172,6 +175,34 @@ test('the newest branch and its factors stay in view on a 416-day timeline as th
     assert.ok(Math.abs((left + right) / 2 - width / 2) < 1);
   }
   assert.equal(viewportForBranch(bounds, 1_192, 880).zoom, 1);
+});
+
+test('sparse change events across a 416-day import compress cleanly with zero overlaps', () => {
+  const branches: GraphBranch[] = [
+    { id: 'br_custom_1', title: 'Why are my headaches back?', status: 'open', branch_type: 'investigation', start_date: '2026-11-30', end_date: null, lane: 2 },
+    { id: 'br_custom_2', title: 'Walk 8k steps after lunch', status: 'open', branch_type: 'habit', start_date: '2026-12-01', end_date: null, lane: 3 },
+  ];
+  const graph: GraphResponse = {
+    range: { start: '2025-10-12', end: '2026-12-01' },
+    trunk: [],
+    change_events: [
+      { id: 'ce_a', metric: 'steps', date: '2025-11-22', delta: -1200, label: 'Steps down', record_ids: ['st_1'] },
+      { id: 'ce_b', metric: 'active_energy_kcal', date: '2026-03-17', delta: -110, label: 'Active energy down', record_ids: ['ae_1'] },
+      { id: 'ce_c', metric: 'sleep_min', date: '2026-07-09', delta: -42, label: 'Sleep down 42 min', record_ids: ['sl_1'] },
+      { id: 'ce_d', metric: 'resting_hr_bpm', date: '2026-11-12', delta: 4, label: 'Resting HR up', record_ids: ['rh_1'] },
+    ],
+    branches,
+    knowledge: [],
+  };
+  const layout = computeBranchLayout({
+    graph,
+    branchDetailsMap: makeBaseDetails(branches.map((b) => b.id)),
+    extraBranches: branches,
+    showEvidenceNodes: true,
+  });
+  assert.equal(findOverlaps(layout.boxes).length, 0);
+  assert.ok(layout.compressedSpans.length >= 3);
+  assert.ok(layout.trunkEndX < 2_500, `expected compact trunk < 2500px, got ${layout.trunkEndX}`);
 });
 
 function assertSingleTierAndStems(layout: BranchLayoutResult) {
