@@ -27,6 +27,7 @@ export const ElevenLabsBriefingDock: React.FC<ElevenLabsBriefingDockProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [beatIdx, setBeatIdx] = useState(0);
   const [engineLabel, setEngineLabel] = useState<'ElevenLabs TTS' | 'Local Voice Fallback'>('ElevenLabs TTS');
+  const [ttsError, setTtsError] = useState<string | null>(null);
 
   const {
     voiceKey,
@@ -87,26 +88,21 @@ export const ElevenLabsBriefingDock: React.FC<ElevenLabsBriefingDockProps> = ({
     setIsPlaying(true);
 
     // 1. Try real ElevenLabs TTS (cached in memory so replays spend 0 credits!)
+    setTtsError(null);
+    let audioUrl: string;
     try {
-      const audioUrl = await synthesizeWithElevenLabs(beat.text, {
+      audioUrl = await synthesizeWithElevenLabs(beat.text, {
         voiceKey: activeVoice,
         languageCode: activeLang,
         translate: activeLang !== 'en',
       });
+    } catch (err) {
+      // 2. Browser speech fallback when ElevenLabs is unavailable, surfacing the exact reason
       if (!playingRef.current || requestIdRef.current !== reqId) return;
-      setEngineLabel('ElevenLabs TTS');
-      const audio = new Audio(audioUrl);
-      audioRef.current = audio;
-      audio.onended = () => {
-        if (playingRef.current && requestIdRef.current === reqId) playBeatAt(index + 1);
-      };
-      await audio.play();
-      return;
-    } catch {
-      // 2. Seamless browser speech fallback when no API key is pasted yet
-      if (!playingRef.current || requestIdRef.current !== reqId) return;
+      const reason = err instanceof Error ? err.message : 'ElevenLabs narration unavailable.';
       setEngineLabel('Local Voice Fallback');
       if ('speechSynthesis' in window) {
+        setTtsError(`${reason} Using local browser voice.`);
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(beat.text);
         utter.lang = toBcp47VoiceLang(activeLang);
@@ -114,12 +110,44 @@ export const ElevenLabsBriefingDock: React.FC<ElevenLabsBriefingDockProps> = ({
         utter.onend = () => {
           if (playingRef.current && requestIdRef.current === reqId) playBeatAt(index + 1);
         };
+        utter.onerror = () => {
+          if (playingRef.current && requestIdRef.current === reqId) {
+            setTtsError(`${reason} Browser voice playback also failed.`);
+            stopPlayback();
+          }
+        };
         window.speechSynthesis.speak(utter);
       } else {
-        setTimeout(() => {
-          if (playingRef.current && requestIdRef.current === reqId) playBeatAt(index + 1);
-        }, 4200);
+        setTtsError(reason);
+        stopPlayback();
       }
+      return;
+    }
+
+    if (!playingRef.current || requestIdRef.current !== reqId) return;
+    setEngineLabel('ElevenLabs TTS');
+    const audio = new Audio(audioUrl);
+    audioRef.current = audio;
+    audio.onended = () => {
+      if (playingRef.current && requestIdRef.current === reqId) playBeatAt(index + 1);
+    };
+    audio.onerror = () => {
+      if (playingRef.current && requestIdRef.current === reqId) {
+        setTtsError('Browser could not decode ElevenLabs audio.');
+        stopPlayback();
+      }
+    };
+    try {
+      await audio.play();
+    } catch (err) {
+      if (!playingRef.current || requestIdRef.current !== reqId) return;
+      const blocked = err instanceof DOMException && err.name === 'NotAllowedError';
+      setTtsError(
+        blocked
+          ? 'Browser blocked audio autoplay — press Play to listen.'
+          : 'Browser could not play ElevenLabs audio.'
+      );
+      stopPlayback();
     }
   }, [beats, onHighlightNodes, stopPlayback]);
 
@@ -255,6 +283,12 @@ export const ElevenLabsBriefingDock: React.FC<ElevenLabsBriefingDockProps> = ({
 
       {/* Synchronized Spoken Caption */}
       <p className="text-[12px] text-t1 leading-relaxed">{activeBeat.text}</p>
+
+      {ttsError && (
+        <p role="alert" className="font-mono text-[10px] text-amb leading-snug">
+          {ttsError}
+        </p>
+      )}
 
       {/* Progress dots + Clickable Citations + Privacy Seal */}
       <div className="flex items-center justify-between gap-2 pt-1">

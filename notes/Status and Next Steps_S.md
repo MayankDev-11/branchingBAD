@@ -14,7 +14,8 @@ Back to [[00 Home]]. Details of the newest work: [[Latest Changes]].
 - ElevenLabs voice (4 voices, multilingual), weekly report audio, Obsidian ZIP.
 - Apple Health import (upload and command line).
 - Fitbit / Pixel Watch through the Google Health API. **Judge Demo uses a built-in simulated Google** (no Google keys needed), labelled SIMULATED. Real accounts use real Google.
-- Checks on 1 Dec: 189 backend tests pass, `tsc -b` and `vite build` pass. The new UI was not clicked through in a browser in this check.
+- **On branch `layoutengine` (pending merge):** single-tier dynamic graph layout engine (`frontend/src/components/graph/layoutEngine.ts`) with exact AABB spacing, trunk collar stagger (`>= 56px`), `zIndex: -1` `Evidence Links` behind `zIndex: 2` cards, `BranchHubNode` title truncation (`max-w-[320px]`), and `0.16` min wheel zoom.
+- Checks on 1 Dec: 189 backend tests pass (`main` at `d74c756`); on `layoutengine`, `frontend/tests/layoutEngine.test.ts` (2/2), `tsc --noEmit`, and `vite build` pass. The new layout was not clicked through in a live browser yet.
 
 ## Demo questions
 Re-checked 1 Dec with the AI stubbed. See [[Mayank AI Integration]].
@@ -30,3 +31,4 @@ Re-checked 1 Dec with the AI stubbed. See [[Mayank AI Integration]].
 | Real Google Health sign-in has **never been tested against real Google** (needs OAuth keys). | Parikshit |
 | Bedrock, Guardrails, AWS hosting and S3 are **not live**. Don't claim they are. | team |
 | `SQLAlchemy` is in `requirements.txt` but no backend code imports it. | cleanup |
+| `HistoryReplayView.tsx` still uses its own separate static layout coordinates (untouched by `layoutEngine.ts`), and `layoutengine` is not yet merged to `main` or visually verified in a browser. | frontend (Satwik) |

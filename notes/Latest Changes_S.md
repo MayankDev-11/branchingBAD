@@ -40,5 +40,13 @@ New `backend/integrations/workspace_tests.py` and UI `WorkspaceTests.tsx`.
 ### Presentation mode (not in the README)
 `ROOTTRACE_CAFFEINE_PRESENTATION=1` shows **only the caffeine investigation** (`br_0`): no change events, no experiment, and a separate workspace database. **Leave it unset** for the normal headache demo.
 
+### Graph layout engine (branch `layoutengine`, Satwik)
+- **What changed:** Replaced hardcoded `workspaceBranchX` and `timelineNotes` placement in `frontend/src/components/graph/GraphCanvas.tsx` with a pure-frontend layout module `frontend/src/components/graph/layoutEngine.ts` (`computeBranchLayout`, `computeResolutionPositions`).
+- **Why:** With 3+ custom branches on the same date and `Evidence Twigs` / `Evidence Links` on, `cb-hub-*` overlapped `br1-exp-*` / `ev-dew-*`, floating `BranchHubNode` title cards overlapped `br0-knowledge`, and `cb-sub-*` extended past `trunkEndX`.
+- **Approach (single-tier horizontal spacing):** Every branch stays on Tier 0 (`alternatingY(side, 1)` = `245` above / `695` below `TRUNK_Y = 470`) with uniform `STEM_DX = 160` on custom branches (`hubX = startX + 160`). `br_0` (`-1`) and `br_1` (`+1`) seed each side's `rightmost` X; each open custom branch picks the side with smaller `rightmost` X, clears it by `BRANCH_GAP_X = 96` using exact `nodeOrigin={[0.5, 0.5]}` AABB envelopes (including `BranchHubNode` title width `clamp(180, len*8.2+48, 320)`), staggers trunk collars by `>= 56px` from existing branch starts and `ce_*` nodes, and extends `trunkEndX = Math.max(1960, maxPlacedRightX + 200)`. `timelineResolution` (`kn_br_custom_*`) notes also clear `ce_*` nodes on `TRUNK_Y`.
+- **Visual & edge polish:** Fixed `subList.slice(0, 3)` vertical spread calculation; routed `cross-mycelium` edges (`e-mycelium-shared` and `sharedEvidenceEdges` in `sharedEvidence.ts`) at `zIndex: -1` behind `zIndex: 2` card/pill nodes; added `max-w-[320px] truncate` + `title` tooltip on `BranchHubNode` (`CustomNodes.tsx`); lowered `SmoothZoomControls.tsx` minimum wheel zoom from `0.28` to `0.16` to match `MIN_GRAPH_ZOOM`.
+- **Preserved:** All node IDs (`ElevenLabsBriefingDock` spotlight, `BranchClosure` merge animation), `backend/`, `contracts/`, and `HistoryReplayView.tsx` are untouched.
+- **Checks:** `node --test frontend/tests/layoutEngine.test.ts` (2/2 pass for 5-branch 36-node and 8-branch stress cases), `tsc --noEmit`, and `vite build` pass on `layoutengine`. Live browser click-through and merge to `main` are pending.
+
 ## Repo housekeeping (1 Dec)
 All env files are git-ignored, and `.env.example` is no longer in the repo. Setting names are in [[Environment Setup]]. **Never put a real key in any committed file.**

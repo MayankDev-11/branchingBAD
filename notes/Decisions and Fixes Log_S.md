@@ -12,7 +12,7 @@ Back to [[00 Home]]
 - **Confidence is never stored.** It's computed from counts each time (rule 9).
 - **Samples not regenerated:** the doc asked to regenerate `contracts/sample_*.json` from real data. That wasn't done, because it would change the frontend mock copies. Shapes match; only values differ (e.g. 60% vs 72%).
 - **Data routes need sign-in** since `combined-ui`, matching Satwik's design. Tests sign in via `/api/auth/demo`.
-- **Apple Health import is CLI only** with its own DB. It's an extra for the judges, not part of the demo flow.
+- **Apple Health import** runs via both `POST /api/import/apple-health` (upload) and CLI into its own `apple_health.db`, separate from the demo DB.
 
 ## Bugs hit and fixes
 - **uvloop won't build on Windows:** added a platform marker.
@@ -37,4 +37,6 @@ Back to [[00 Home]]
 - **Legacy Fitbit Web API is off:** built on the Google Health API v4 instead.
 - **Fitbit in the demo without a watch:** a simulated Google, only for the Judge Demo account, feeding the real import code.
 - **Env files:** all git-ignored; no `.env.example` in the repo. Setting names are in [[Environment Setup]].
+- **Custom branches overlapped `br_1` twigs and each other on the same date (`layoutengine`):** moved placement into `frontend/src/components/graph/layoutEngine.ts` (`computeBranchLayout`, `computeResolutionPositions`) using exact `nodeOrigin={[0.5, 0.5]}` AABBs, single-tier `alternatingY(side, 1)` (`245`/`695`), uniform `STEM_DX = 160`, `BRANCH_GAP_X = 96`, `COLLAR_STAGGER_X = 56`, and `zIndex: -1` on `cross-mycelium` edges behind `zIndex: 2` cards. Chose horizontal trunk spacing over multi-tier vertical stacking so branch stems never overextend.
+- **Long voice titles & zoom floor (`layoutengine`):** capped `BranchHubNode` title width with `max-w-[320px] truncate` + `title` tooltip (`CustomNodes.tsx`) and lowered `SmoothZoomControls.tsx` min wheel zoom from `0.28` to `0.16` to match `MIN_GRAPH_ZOOM`.
 

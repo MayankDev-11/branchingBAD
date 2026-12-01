@@ -113,6 +113,18 @@ def render_audio(voice: str, key: str, payload: dict) -> bytes:
     return response.content
 
 
+def _cache_audio(digest: str, audio: bytes) -> None:
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=CACHE, delete=False) as writer:
+        pending = Path(writer.name)
+        try:
+            writer.write(audio)
+            writer.close()
+            pending.replace(CACHE / f"{digest}.mp3")
+        finally:
+            pending.unlink(missing_ok=True)
+
+
 def weekly_report() -> dict:
     lines = report_lines()
     load_dotenv()
@@ -129,16 +141,18 @@ def weekly_report() -> dict:
             if not key:
                 raise AudioUnavailable("Configure ELEVENLABS_API_KEY.", 503)
             try:
-                audio = render_audio(voice, key, payload)
-                CACHE.mkdir(parents=True, exist_ok=True)
-                with NamedTemporaryFile(dir=CACHE, delete=False) as writer:
-                    pending = Path(writer.name)
-                    try:
-                        writer.write(audio)
-                        writer.close()
-                        pending.replace(CACHE / f"{digest}.mp3")
-                    finally:
-                        pending.unlink(missing_ok=True)
+                try:
+                    audio = render_audio(voice, key, payload)
+                except AudioUnavailable as exc:
+                    if exc.status_code in (402, 404) and voice != DEFAULT_VOICE_ID:
+                        voice = DEFAULT_VOICE_ID
+                        digest = hashlib.sha256(json.dumps([voice, payload], sort_keys=True).encode()).hexdigest()
+                        if audio_path(digest) is not None:
+                            return {"lines": lines, "audio_url": f"/api/report/weekly/audio/{digest}"}
+                        audio = render_audio(voice, key, payload)
+                    else:
+                        raise
+                _cache_audio(digest, audio)
             except (httpx.HTTPError, OSError) as exc:
                 raise AudioUnavailable("Weekly report audio is temporarily unavailable.") from exc
     return {"lines": lines, "audio_url": f"/api/report/weekly/audio/{digest}"}

@@ -62,4 +62,5 @@ Add new sessions below with the date.
 - Pulled `main` `d74c756` (PRs #14-#16). 189 tests, `tsc -b` and `vite build` pass. Wrote [[Latest Changes]] and refreshed these notes.
 - Removed `.env.example` from the repo; all env files are ignored.
 - Started sharing `notes/` through the repo (recordings, screenshots and personal pages stay local).
+- Branch `layoutengine` (Satwik): replaced hardcoded graph placement with `frontend/src/components/graph/layoutEngine.ts` (single-tier `245`/`695` Y, uniform `160px` stems, `96px` side clearance, `56px` trunk collar stagger, `ce_*`-aware `timelineResolution` placement) wired into `GraphCanvas.tsx`, plus `zIndex: -1` `cross-mycelium` edges (`sharedEvidence.ts`), `BranchHubNode` title truncation (`CustomNodes.tsx`), and `0.16` min wheel zoom (`SmoothZoomControls.tsx`). Added `frontend/tests/layoutEngine.test.ts` (2/2 pass for 5-branch 36-node and 8-branch stress cases); `tsc --noEmit` and `vite build` pass. Left on `layoutengine` pending browser check and merge.
 
