@@ -8,7 +8,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
-import { RootTraceMark } from '../components/public/RootTraceMark';
+import { RootTraceMark, RootTraceWordmark } from '../components/public/RootTraceMark';
 import { EvidenceGraphPreview } from '../components/public/EvidenceGraphPreview';
 import '../styles/roottrace-public.css';
 
@@ -150,8 +150,10 @@ export const LandingPage: React.FC = () => {
   const [demoLoading, setDemoLoading] = useState(false);
   const [demoError, setDemoError] = useState<string | null>(null);
   const progressRef = useScrollProgress();
-  // Stop a glide still running if the user leaves the page mid-scroll (e.g. clicks Sign In).
-  useEffect(() => () => cancelGlide?.(), []);
+  useEffect(() => {
+    if (!window.location.hash) window.scrollTo(0, 0);
+    return () => cancelGlide?.();
+  }, []);
 
   const handleJudgeDemo = async () => {
     setDemoError(null);
@@ -172,7 +174,40 @@ export const LandingPage: React.FC = () => {
 
   return (
     <div className="rl-scope min-h-screen flex flex-col">
-      {/* 1. STICKY TOP NAVBAR */}
+      <section className="rt-home-hero" aria-labelledby="rt-home-title">
+        <div className="rt-home-art" aria-hidden="true"><i /><i /><i /></div>
+        <Link to="/" className="rt-brand rt-home-brand" aria-label="RootTrace home">
+          <RootTraceMark />
+          <RootTraceWordmark />
+        </Link>
+        <div className="rt-home-content">
+          <p className="rt-home-kicker">Git for your body</p>
+          <h1 id="rt-home-title"><span>Your body.</span> <span>Your evidence.</span></h1>
+          <p className="rt-home-description">
+            Turn the data your watch already collects into honest, structured experiments on your own body.
+          </p>
+          <div className="rt-home-actions">
+            {user ? (
+              <>
+                <button type="button" className="rt-home-button" onClick={handleSignOut}>Sign out</button>
+                <Link to="/dashboard" className="rt-home-button rt-home-button--primary">Open dashboard</Link>
+              </>
+            ) : (
+              <>
+                <Link to="/auth?mode=signin" className="rt-home-button">Sign in</Link>
+                <Link to="/auth?mode=signup" className="rt-home-button rt-home-button--primary">Create account</Link>
+              </>
+            )}
+          </div>
+        </div>
+        <ul className="rt-home-promises">
+          <li>Locked experiments</li>
+          <li>Every claim cited</li>
+          <li>See what the AI saw</li>
+        </ul>
+      </section>
+
+      {/* Section navigation follows the opening screen. */}
       <header
         className="sticky top-0 z-30 border-b backdrop-blur-sm"
         style={{
@@ -181,14 +216,9 @@ export const LandingPage: React.FC = () => {
         }}
       >
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <Link to="/" className="inline-flex items-center gap-2.5 shrink-0">
+          <Link to="/" className="rt-brand text-[18px]" aria-label="RootTrace home">
             <RootTraceMark size={26} />
-            <span
-              className="rl-mono text-[13px] font-semibold tracking-[0.16em]"
-              style={{ color: 'var(--rl-ink-primary)' }}
-            >
-              RootTrace
-            </span>
+            <RootTraceWordmark />
           </Link>
 
           <nav aria-label="Primary sections" className="hidden md:flex items-center gap-7 text-[13.5px]">
@@ -273,7 +303,7 @@ export const LandingPage: React.FC = () => {
       </header>
 
       <main className="flex-1">
-        {/* 2. ASYMMETRIC HERO SECTION */}
+        {/* Interactive demo and existing product sections */}
         <section id="evidence-graph" className="scroll-mt-[104px] md:scroll-mt-16 max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-16 lg:pt-20 lg:pb-24">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
             {/* Left Editorial Column (5 cols) */}
@@ -293,12 +323,12 @@ export const LandingPage: React.FC = () => {
                 LOCAL-FIRST PERSONAL HEALTH INTELLIGENCE
               </div>
 
-              <h1
+              <h2
                 className="rl-serif text-[46px] sm:text-[58px] leading-[1.03] tracking-[-0.015em]"
                 style={{ color: 'var(--rl-ink-primary)' }}
               >
-                Personal health intelligence with receipts.
-              </h1>
+                Explore the evidence graph.
+              </h2>
 
               <p
                 className="text-[15.5px] sm:text-[16.5px] leading-[1.65]"
