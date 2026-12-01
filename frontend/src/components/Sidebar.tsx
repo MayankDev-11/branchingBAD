@@ -22,6 +22,8 @@ interface SidebarProps {
   collapsed: boolean;
   activeView: NavView;
   openCount: number;
+  hasActiveData?: boolean;
+  totalRecords?: number;
   searchQuery: string;
   onToggleCollapse: () => void;
   onNavigate: (view: NavView) => void;
@@ -32,6 +34,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   collapsed,
   activeView,
   openCount,
+  hasActiveData,
+  totalRecords,
   searchQuery,
   onToggleCollapse,
   onNavigate,
@@ -223,7 +227,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="text-[12px] font-semibold text-t1 truncate">
                   {user?.full_name || 'Your profile'}
                 </div>
-                <div className="font-mono text-[9px] text-ok truncate">DATA SYNCED · NOW</div>
+                {totalRecords === 0 || hasActiveData === false ? (
+                  <div className="font-mono text-[9px] text-t3 truncate">NO DATA YET</div>
+                ) : (
+                  <div className="font-mono text-[9px] text-ok truncate">DATA SYNCED · NOW</div>
+                )}
               </div>
             )}
           </div>

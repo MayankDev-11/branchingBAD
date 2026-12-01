@@ -14,6 +14,7 @@ from backend.auth.dependencies import CurrentUser, get_current_user
 from backend.integrations.weekly import VOICE_ID, AudioUnavailable, _provider_error_token, render_audio
 from backend.privacy.questions import (
     PrivacyUnavailable,
+    is_red_flag,
     scrub_identifiers,
     scrub_question,
 )
@@ -24,6 +25,7 @@ MAX_AUDIO_BYTES = 3 * 1024 * 1024
 DEFAULT_STT_MODEL = "scribe_v3"
 DEFAULT_TTS_MODEL = "eleven_v4_turbo"
 LANGUAGE_CODE = re.compile(r"[a-z]{2,3}(?:-[a-z0-9]{2,4})?")
+_NUMERIC_TOKEN = re.compile(r"[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?")
 _ISO3_TO_ISO1 = {"eng": "en", "hin": "hi", "kan": "kn"}
 
 VOICE_PRESETS = {
@@ -108,6 +110,10 @@ def _normalize_lang(code: str | None) -> str:
     return _ISO3_TO_ISO1.get(base, base)
 
 
+def _numeric_tokens(text: str) -> list[str]:
+    return [token.replace(",", "") for token in _NUMERIC_TOKEN.findall(text)]
+
+
 def _scrub_local(text: str, user: CurrentUser) -> str:
     try:
         return scrub_question(text, user.full_name, user.email)
@@ -158,11 +164,11 @@ def synthesize(body: SpeechRequest, user: User) -> Response:
     lang = _normalize_lang(body.language_code) if body.language_code else ""
     try:
         clean = _scrub_local(body.text, user)
-        spoken = (
-            translate_text(clean, lang, preserve_clinical_tokens=True)
-            if (body.translate and lang and lang != "en")
-            else clean
-        )
+        if body.translate and lang and lang != "en":
+            translated = translate_text(clean, lang, preserve_clinical_tokens=True)
+            spoken = translated if _numeric_tokens(translated) == _numeric_tokens(clean) else clean
+        else:
+            spoken = clean
         tts_model = (
             os.environ.get("ELEVENLABS_TTS_MODEL", "").strip() or DEFAULT_TTS_MODEL
         )
@@ -271,16 +277,25 @@ def transcribe(
         raw_base = detected_raw.strip().lower().split("-")[0]
         resolved_lang = _ISO3_TO_ISO1.get(raw_base, raw_base)
     resolved_lang = resolved_lang or requested_lang or "en"
+    response.headers["Cache-Control"] = "no-store"
+    if is_red_flag(clean_text):
+        return {
+            "text": clean_text,
+            "transcript": clean_text,
+            "language_code": resolved_lang,
+            "english_text": clean_text,
+            "red_flag": True,
+        }
     if resolved_lang != "en":
         scrubbed = _scrub_local(clean_text, user)
         english_text = translate_text(scrubbed, "en", preserve_clinical_tokens=True)
     else:
         english_text = clean_text
 
-    response.headers["Cache-Control"] = "no-store"
     return {
         "text": clean_text,
         "transcript": clean_text,
         "language_code": resolved_lang,
         "english_text": english_text,
+        "red_flag": bool(is_red_flag(english_text)),
     }

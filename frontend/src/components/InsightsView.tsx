@@ -136,7 +136,8 @@ const TrackedMetricsSection: React.FC<{
   const activeColor = METRIC_ACCENTS[Math.max(0, seriesList.findIndex((s) => s.metric === activeSeries.metric)) % METRIC_ACCENTS.length];
   const pts = activeSeries.points;
   const ce = activeSeries.change_event;
-  const ceIdx = ce ? pts.findIndex((p) => p.date >= ce.date) : -1;
+  const ceInRange = Boolean(ce && pts.length > 0 && pts[0].date <= ce.date && ce.date <= pts[pts.length - 1].date);
+  const ceIdx = ceInRange && ce ? pts.findIndex((p) => p.date >= ce.date) : -1;
   const activePoint = hoveredIdx !== null && pts[hoveredIdx] ? pts[hoveredIdx] : pts[pts.length - 1];
 
   const W = 760;
@@ -311,7 +312,8 @@ const TrackedMetricsSection: React.FC<{
                     stroke="var(--bg)"
                     strokeWidth="1.6"
                   />
-                  {(i % labelEvery === 0 || i === pts.length - 1) && (
+                  {(i === pts.length - 1 ||
+                    (i % labelEvery === 0 && pts.length - 1 - i >= Math.max(2, Math.ceil(labelEvery / 2)))) && (
                     <text x={mx(i)} y={H - 8} textAnchor="middle" fill="var(--t3)" fontSize="9" fontFamily={MONO}>
                       {shortDate(p.date)}
                     </text>
@@ -409,9 +411,14 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
     return withCe.sort((a, b) => (b.change_event?.date ?? '').localeCompare(a.change_event?.date ?? ''))[0];
   }, [metricSeries]);
 
-  const shiftIdx = shift ? days.findIndex((d) => d.date >= shift.date) : -1;
+  const shiftInRange = Boolean(
+    shift && days.length > 0 && days[0].date <= shift.date && shift.date <= days[days.length - 1].date
+  );
+  const shiftIdx = shiftInRange && shift ? days.findIndex((d) => d.date >= shift.date) : -1;
+  const sleepCutoff = shortSleep?.threshold ?? 360;
+  const waterCutoff = lowWater?.threshold ?? 1500;
   const isCounterexample = (d: (typeof days)[number]) =>
-    Boolean(d.headache && shortSleep && d.sleep !== null && d.sleep >= shortSleep.threshold);
+    Boolean(d.headache && d.sleep !== null && d.sleep >= sleepCutoff);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(shiftIdx >= 0 ? shiftIdx : null);
   const activePoint = hoveredIdx !== null && days[hoveredIdx] ? days[hoveredIdx] : last(days);
 
@@ -433,6 +440,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
   const maxSleep = Math.max(minSleep + 60, Math.ceil((rawMaxSleep + 20) / 60) * 60);
   const sx = (i: number) => padL + (i / Math.max(1, days.length - 1)) * (W - padL - padR);
   const sy = (val: number) => padT + ((maxSleep - val) / Math.max(1, maxSleep - minSleep)) * (H - padT - padB);
+  const sleepShiftBadgeX = shiftIdx >= 0 ? Math.min(W - padR - 66, Math.max(padL + 66, sx(shiftIdx))) : padL + 66;
   const linePath = days
     .map((p, i) => `${i === 0 ? 'M' : 'L'} ${sx(i).toFixed(1)} ${sy(p.sleep as number).toFixed(1)}`)
     .join(' ');
@@ -446,16 +454,21 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
   // ---- Chart B: sleep vs water scatter ----
   const scatterDays = days.filter((d) => d.water !== null);
   const waterVals = scatterDays.map((d) => d.water as number);
-  const rawWMin = waterVals.length ? Math.min(...waterVals, lowWater?.threshold ?? Infinity) : 0;
-  const rawWMax = waterVals.length ? Math.max(...waterVals) : 3000;
+  const rawWMin = waterVals.length ? Math.min(...waterVals, waterCutoff) : 0;
+  const rawWMax = waterVals.length ? Math.max(...waterVals, waterCutoff) : 3000;
   const wMin = Math.floor(rawWMin / 250) * 250;
   const wMax = Math.max(wMin + 250, Math.ceil(rawWMax / 250) * 250);
+  const scatterMinSleep = scatterDays.length ? Math.min(minSleep, sleepCutoff - 60) : minSleep;
+  const scatterMaxSleep = scatterDays.length ? Math.max(maxSleep, sleepCutoff + 60) : maxSleep;
   const SX0 = 44;
   const SX1 = 358;
   const SY0 = 20;
   const SY1 = 192;
-  const px = (sleep: number) => SX0 + ((sleep - minSleep) / Math.max(1, maxSleep - minSleep)) * (SX1 - SX0);
+  const px = (sleep: number) =>
+    SX0 + ((sleep - scatterMinSleep) / Math.max(1, scatterMaxSleep - scatterMinSleep)) * (SX1 - SX0);
   const py = (water: number) => SY1 - ((water - wMin) / Math.max(1, wMax - wMin)) * (SY1 - SY0);
+  const scatterSleepCutoffX = Math.min(SX1, Math.max(SX0, px(sleepCutoff)));
+  const scatterWaterCutoffY = Math.min(SY1, Math.max(SY0, py(waterCutoff)));
 
   // ---- Card C: weekly late screen time ----
   const screenWeeks = screen.weeks.slice(-10);
@@ -779,20 +792,20 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
                 </>
               )}
 
-              {shift && shiftIdx >= 0 && (
+              {shift && shiftInRange && shiftIdx >= 0 && (
                 <>
                   <line x1={sx(shiftIdx)} y1={padT} x2={sx(shiftIdx)} y2={H - padB} stroke="var(--change)" strokeWidth="1.5" strokeDasharray="4 3" />
                   <rect
-                    x={sx(shiftIdx) - 52}
+                    x={sleepShiftBadgeX - 64}
                     y={padT - 14}
-                    width="104"
+                    width="128"
                     height="18"
                     rx="9"
                     fill="rgba(255, 77, 109, 0.16)"
                     stroke="var(--change)"
                     strokeWidth="0.8"
                   />
-                  <text x={sx(shiftIdx)} y={padT - 2} textAnchor="middle" fill="var(--change)" fontSize="8.5" fontWeight="700" fontFamily={MONO}>
+                  <text x={sleepShiftBadgeX} y={padT - 2} textAnchor="middle" fill="var(--change)" fontSize="8.5" fontWeight="700" fontFamily={MONO}>
                     SHIFT: {shortDate(shift.date).toUpperCase()} ({shift.delta_min}m)
                   </text>
                 </>
@@ -863,12 +876,12 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
           </div>
 
           <svg viewBox="0 0 380 225" className="w-full h-[220px] mt-3">
-            {shortSleep && lowWater && (
+            {scatterDays.length > 0 && (
               <rect
                 x={SX0}
-                y={py(lowWater.threshold)}
-                width={Math.max(0, px(shortSleep.threshold) - SX0)}
-                height={Math.max(0, SY1 - py(lowWater.threshold))}
+                y={scatterWaterCutoffY}
+                width={Math.max(0, scatterSleepCutoffX - SX0)}
+                height={Math.max(0, SY1 - scatterWaterCutoffY)}
                 rx="6"
                 fill="rgba(255, 77, 109, 0.10)"
                 stroke="rgba(255, 77, 109, 0.35)"
@@ -877,27 +890,32 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
             )}
             <line x1={SX0} y1={SY1} x2={SX1} y2={SY1} stroke="var(--border-strong)" />
             <line x1={SX0} y1={SY0} x2={SX0} y2={SY1} stroke="var(--border-strong)" />
-            {shortSleep && (
+            {scatterDays.length > 0 && sleepCutoff > scatterMinSleep && sleepCutoff < scatterMaxSleep && (
               <>
-                <line x1={px(shortSleep.threshold)} y1={SY0} x2={px(shortSleep.threshold)} y2={SY1} stroke="var(--border)" strokeDasharray="3 4" />
-                <text x={px(shortSleep.threshold)} y="208" textAnchor="middle" fill="var(--t3)" fontSize="9" fontFamily={MONO}>
-                  {hm(shortSleep.threshold)} sleep
-                </text>
+                <line x1={scatterSleepCutoffX} y1={SY0} x2={scatterSleepCutoffX} y2={SY1} stroke="var(--border)" strokeDasharray="3 4" />
+                {scatterSleepCutoffX - SX0 > 54 && SX1 - scatterSleepCutoffX > 54 && (
+                  <text x={scatterSleepCutoffX} y="208" textAnchor="middle" fill="var(--t3)" fontSize="9" fontFamily={MONO}>
+                    {hm(sleepCutoff)} sleep
+                  </text>
+                )}
               </>
             )}
+            <text x={SX0} y="208" textAnchor="start" fill="var(--t3)" fontSize="9" fontFamily={MONO}>
+              {hm(scatterMinSleep)}
+            </text>
             <text x={SX1} y="208" textAnchor="end" fill="var(--t3)" fontSize="9" fontFamily={MONO}>
-              {hm(maxSleep)} →
+              {hm(scatterMaxSleep)} →
             </text>
             <text x={SX0 - 6} y={SY0 + 4} textAnchor="end" fill="var(--t3)" fontSize="9" fontFamily={MONO}>
               {(wMax / 1000).toFixed(1)}L
             </text>
-            {lowWater && (
-              <text x={SX0 - 6} y={py(lowWater.threshold) + 3} textAnchor="end" fill="var(--t3)" fontSize="9" fontFamily={MONO}>
-                {(lowWater.threshold / 1000).toFixed(1)}L
+            {scatterDays.length > 0 && waterCutoff > wMin && waterCutoff < wMax && (
+              <text x={SX0 - 6} y={scatterWaterCutoffY + 3} textAnchor="end" fill="var(--t3)" fontSize="9" fontFamily={MONO}>
+                {(waterCutoff / 1000).toFixed(1)}L
               </text>
             )}
             {/* Skip the bottom label when the threshold label would sit on top of it. */}
-            {(!lowWater || SY1 - py(lowWater.threshold) > 14) && (
+            {(!(scatterDays.length > 0 && waterCutoff > wMin && waterCutoff < wMax) || SY1 - scatterWaterCutoffY > 14) && (
               <text x={SX0 - 6} y={SY1} textAnchor="end" fill="var(--t3)" fontSize="9" fontFamily={MONO}>
                 {(wMin / 1000).toFixed(1)}L
               </text>

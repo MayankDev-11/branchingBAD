@@ -48,7 +48,7 @@ export const THEME_OPTIONS: Array<{
   {
     id: 'warm-neuro',
     name: 'Warm Neurological',
-    tag: 'ARCHITECTURE REVIEW',
+    tag: 'WARM DARK',
     desc: 'Mahogany dark canvas with warm synaptic amber trunk and cream typography.',
     swatches: ['#100802', '#1a0e05', '#e8821e', '#ffe8c8'],
   },
@@ -62,7 +62,7 @@ export const THEME_OPTIONS: Array<{
   {
     id: 'ppt-light',
     name: 'Editorial Cream',
-    tag: 'PITCH DECK MATCH',
+    tag: 'WARM EDITORIAL',
     desc: 'High-contrast warm cream, deep navy, and orange matching the pitch deck palette.',
     swatches: ['#f8f2e4', '#fffdf8', '#1b1f6b', '#fd9b36'],
   },
@@ -572,7 +572,7 @@ export const ConnectDataView: React.FC<{
               <div className="font-mono text-[10.5px] text-t2">
                 {Object.keys(importResult.observations).length === 0
                   ? importResult.already_present > 0
-                    ? `Nothing new: all ${importResult.already_present} days were already imported.`
+                    ? `Nothing new: all ${importResult.already_present} observations were already imported.`
                     : 'No supported Apple Health metrics found in this file.'
                   : Object.entries(importResult.observations)
                       .map(([metric, n]) => `${metric}: ${n} days`)
@@ -601,7 +601,7 @@ export const ConnectDataView: React.FC<{
             },
             {
               title: 'Android / Samsung / WearOS',
-              steps: 'Open Health Connect (Android 14+) → Data and access → Export data → save scheduled ZIP → upload directly.',
+              steps: 'Health Connect ZIP import coming soon — Apple Health export.xml / export.zip and Google Health (Fitbit/Pixel Watch) are supported today.',
             },
             {
               title: 'Apple Health ZIP & Manual Logs',
@@ -659,13 +659,33 @@ export const PrivacyView: React.FC<{
   isDemo?: boolean;
   onThemeChange: (t: ThemeMode) => void;
   onInspectPayload: () => void;
-  onDeleteAllData: () => void;
+  onDeleteAllData: () => Promise<void> | void;
   onReloadDemo: () => void;
   getExportMarkdown: () => string;
 }> = ({ theme, isDataConnected, isDemo = false, onThemeChange, onInspectPayload, onDeleteAllData, onReloadDemo, getExportMarkdown }) => {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletingData, setDeletingData] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleteDone, setDeleteDone] = useState(false);
   const [exportedNote, setExportedNote] = useState(false);
+
+  const handleConfirmAccountWipe = async () => {
+    if (deletingData) return;
+    setDeletingData(true);
+    setDeleteError('');
+    setDeleteDone(false);
+    try {
+      await api.deleteAccountData();
+      await onDeleteAllData();
+      setConfirmDelete(false);
+      setDeleteDone(true);
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Could not delete health data.');
+    } finally {
+      setDeletingData(false);
+    }
+  };
 
   const handleDownloadObsidianNote = () => {
     const md = getExportMarkdown();
@@ -881,7 +901,7 @@ export const PrivacyView: React.FC<{
           </div>
         </div>
 
-        {isDemo && (
+        {isDemo ? (
           <div
             className="rounded-2xl p-5 flex flex-col justify-between gap-3"
             style={{
@@ -926,7 +946,7 @@ export const PrivacyView: React.FC<{
                   <button
                     type="button"
                     onClick={() => {
-                      onDeleteAllData();
+                      void onDeleteAllData();
                       setConfirmDelete(false);
                     }}
                     className="px-4 py-2 rounded-xl text-[12px] font-semibold text-white"
@@ -938,6 +958,80 @@ export const PrivacyView: React.FC<{
                     type="button"
                     onClick={() => setConfirmDelete(false)}
                     className="px-3 py-2 rounded-xl text-[12px] text-t2"
+                    style={{ backgroundColor: 'var(--s2)' }}
+                  >
+                    Cancel
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div
+            className="rounded-2xl p-5 flex flex-col justify-between gap-3"
+            style={{
+              backgroundColor: 'rgba(255, 77, 109, 0.06)',
+              border: '1px solid rgba(255, 77, 109, 0.28)',
+            }}
+          >
+            <div>
+              <div className="flex items-center gap-2 font-mono text-[10.5px] font-bold text-change">
+                <AlertTriangle className="w-4 h-4" />
+                <span>DANGER ZONE · PERMANENT DATA WIPE</span>
+              </div>
+              <p className="mt-1 text-[12px] text-t2">
+                Permanently deletes all imported observations, change events, investigations, habits, and check-ins stored in your account. Your login stays active.
+              </p>
+              {deleteError && (
+                <p role="alert" className="mt-2 font-mono text-[11px] text-change">
+                  {deleteError}
+                </p>
+              )}
+              {deleteDone && (
+                <p role="status" className="mt-2 font-mono text-[11px] text-ok">
+                  All health data in your account has been permanently deleted.
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {!confirmDelete ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteError('');
+                    setDeleteDone(false);
+                    setConfirmDelete(true);
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[12px] font-semibold text-change"
+                  style={{
+                    backgroundColor: 'rgba(255, 77, 109, 0.12)',
+                    border: '1px solid rgba(255, 77, 109, 0.42)',
+                  }}
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete all my health data
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={deletingData}
+                    onClick={() => {
+                      void handleConfirmAccountWipe();
+                    }}
+                    className="px-4 py-2 rounded-xl text-[12px] font-semibold text-white disabled:opacity-50"
+                    style={{ backgroundColor: 'var(--change)' }}
+                  >
+                    {deletingData ? 'Deleting health data…' : 'Yes, permanently delete all data'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingData}
+                    onClick={() => {
+                      setConfirmDelete(false);
+                      setDeleteError('');
+                    }}
+                    className="px-3 py-2 rounded-xl text-[12px] text-t2 disabled:opacity-50"
                     style={{ backgroundColor: 'var(--s2)' }}
                   >
                     Cancel

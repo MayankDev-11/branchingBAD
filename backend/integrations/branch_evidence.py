@@ -36,7 +36,7 @@ LABEL_ALIASES = {
     "water_ml": {"low daytime hydration"},
     "screen_late_min": {"late-night screen", "screen light before bed"},
 }
-RECENT_DAYS = 14
+RECENT_DAYS = 60
 MIN_COMPARISON_GROUP = 3
 SCORE_WINDOWS = (21, 60)
 BEDROCK_WINDOW_DAYS = 60
@@ -157,11 +157,11 @@ def _snapshot(conn, metric_key, end):
     if values.empty:
         return []
     if metric.binary:
-        summary = f"{metric.title} recorded on {int(values.sum())} of {len(values)} linked demo days."
+        summary = f"{metric.title} recorded on {int(values.sum())} of {len(values)} linked days."
     elif metric_key == "sleep_min":
-        summary = f"Linked sleep averaged {metric.display(values.mean())} across {len(values)} demo readings."
+        summary = f"Linked sleep averaged {metric.display(values.mean())} across {len(values)} logged readings."
     elif metric_key in {"water_ml", "steps", "screen_late_min"}:
-        summary = f"Linked {metric.title.lower()} averaged {values.mean():,.0f} {metric.unit} across {len(values)} demo readings."
+        summary = f"Linked {metric.title.lower()} averaged {values.mean():,.0f} {metric.unit} across {len(values)} logged readings."
     else:
         summary = f"Latest linked reading: {metric.display(values.iloc[-1])} on {values.index[-1].date()}."
         ids = ids.iloc[-1:]

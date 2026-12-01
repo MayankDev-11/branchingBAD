@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.ai.bedrock import new_bedrock_client
 from backend.ai.demo_questions import interpret_demo_question
-from backend.ai.evidence import TOOLS, UnknownBranch, collect_evidence, synthetic_hypotheses
+from backend.ai.evidence import TOOLS, UnknownBranch, collect_evidence, synthetic_hypotheses, user_gemini_evidence
 from backend.ai.gemini import select_ranks
 from backend.ai.knowledge_catalog import URINARY, URINARY_GUIDANCE, URINARY_LABEL, question_outcome
 from backend.data.store import store
@@ -26,6 +26,7 @@ SYSTEM = (
     "Use submit_answer with empty hypotheses when the supplied evidence does not address the question. "
     "The server fills red_flag, dropped_claims, and sent_to_ai; submit false, 0, and an empty string."
 )
+SYSTEM_USER = SYSTEM.replace("synthetic RootTrace demo data", "their tracked RootTrace data")
 NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
 EMPTY_SCHEMA = {"type": "object", "properties": {}, "additionalProperties": False}
 
@@ -40,7 +41,7 @@ class AnswerModel(BaseModel):
 
 class Claim(AnswerModel):
     text: str = Field(max_length=1000)
-    record_ids: list[str] = Field(max_length=100)
+    record_ids: list[str] = Field(max_length=200)
 
 
 class Hypothesis(AnswerModel):
@@ -102,7 +103,7 @@ def _new_client():
     return new_bedrock_client(read_timeout=35)
 
 
-def ask(question: str, branch_id: str | None, full_name: str = "", email: str = "") -> Answer:
+def ask(question: str, branch_id: str | None, full_name: str = "", email: str = "", user=None) -> Answer:
     if is_red_flag(question):
         return Answer(red_flag=True, hypotheses=[], dropped_claims=0, sent_to_ai="")
     if question_outcome(question) == URINARY:
@@ -113,12 +114,12 @@ def ask(question: str, branch_id: str | None, full_name: str = "", email: str = 
     load_dotenv()
     provider = os.environ.get("ROOTTRACE_AI_PROVIDER", "bedrock").strip().lower()
     if provider == "gemini":
-        return _ask_demo(question, branch_id)
+        return _ask_demo(question, branch_id, user=user)
     if provider != "bedrock":
         raise ModelUnavailable("Set ROOTTRACE_AI_PROVIDER to gemini or bedrock.")
 
     clean = scrub_question(question, full_name, email)
-    evidence, valid_ids = collect_evidence(branch_id, clean)
+    evidence, valid_ids = collect_evidence(branch_id, clean, user=user)
     if not evidence["branch_patterns"]:
         return Answer(red_flag=False, hypotheses=[], dropped_claims=0, sent_to_ai="")
 
@@ -128,7 +129,8 @@ def ask(question: str, branch_id: str | None, full_name: str = "", email: str = 
     if not model_id or not guardrail_id or not guardrail_version:
         raise ModelUnavailable("Bedrock model or guardrail configuration is incomplete.")
     client = _new_client()
-    common = {"modelId": model_id, "system": [{"text": SYSTEM}],
+    system_prompt = SYSTEM_USER if (user is not None and not getattr(user, "is_demo", False)) else SYSTEM
+    common = {"modelId": model_id, "system": [{"text": system_prompt}],
               "inferenceConfig": {"maxTokens": 2400, "temperature": 0}}
     common["guardrailConfig"] = {"guardrailIdentifier": guardrail_id, "guardrailVersion": guardrail_version}
 
@@ -178,12 +180,30 @@ def ask(question: str, branch_id: str | None, full_name: str = "", email: str = 
     raise ModelUnavailable("Bedrock did not submit an answer.")
 
 
-def _ask_demo(question: str, branch_id: str | None) -> Answer:
+def _ask_demo(question: str, branch_id: str | None, user=None) -> Answer:
+    empty = Answer(red_flag=False, hypotheses=[], dropped_claims=0, sent_to_ai="")
+    if user is not None and not getattr(user, "is_demo", False):
+        intent, candidates, valid_ids = user_gemini_evidence(question, branch_id, user)
+        if intent is None or not candidates:
+            return empty
+        if intent.kind == "patterns":
+            topic = intent.topic.replace(" in the fictional demo", " in tracked logs")
+            ranks, audit = select_ranks(topic, candidates)
+            selected = set(ranks)
+            candidates_to_show = [item for item in candidates if item["rank"] in selected]
+        else:
+            audit = ""
+            candidates_to_show = candidates
+        proposed = Answer(
+            red_flag=False, hypotheses=[Hypothesis.model_validate(item) for item in candidates_to_show],
+            dropped_claims=0, sent_to_ai="",
+        )
+        return validate_answer(proposed, candidates, valid_ids, audit)
+
     if branch_id is not None and branch_id not in {"br_0", "br_1"}:
         raise UnknownBranch(branch_id)
     clock = store.clock
     intent = interpret_demo_question(question, branch_id, clock)
-    empty = Answer(red_flag=False, hypotheses=[], dropped_claims=0, sent_to_ai="")
     if intent is None:
         return empty
     candidates, valid_ids = synthetic_hypotheses(intent, clock)
