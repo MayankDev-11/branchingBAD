@@ -4,7 +4,7 @@ import type {
   GraphResponse,
   KnowledgeItem,
 } from '../../types.ts';
-import { alternatingY, dateToX, TRUNK_Y } from './graphMath.ts';
+import { alternatingY, dateToX, TRUNK_Y, type LocalRect } from './graphMath.ts';
 
 export const GAP_X = 64;
 export const BRANCH_GAP_X = 96;
@@ -14,13 +14,6 @@ export const COLLAR_STAGGER_X = 56;
 export interface Point {
   x: number;
   y: number;
-}
-
-export interface LocalRect {
-  minX: number;
-  maxX: number;
-  minY: number;
-  maxY: number;
 }
 
 export interface LayoutBox extends LocalRect {
@@ -101,6 +94,21 @@ export function subHypothesisEnvelope(compact: boolean): LocalRect {
   const halfW = compact ? 91 : 107; // 182 / 2 : 214 / 2
   const halfH = compact ? 23 : 26; // 46 / 2 : 52 / 2
   return { minX: -halfW, maxX: halfW, minY: -halfH, maxY: halfH };
+}
+
+export function customBranchBounds(layout: BranchLayoutResult, id: string): LocalRect | undefined {
+  const branch = layout.customBranches[id];
+  if (!branch) return undefined;
+
+  const cards = layout.boxes.filter(({ id: boxId }) =>
+    boxId === `cb-hub-${id}` || boxId.startsWith(`cb-sub-${id}-`)
+  );
+  return {
+    minX: Math.min(branch.start.x, ...cards.map((card) => card.minX)),
+    maxX: Math.max(branch.start.x, ...cards.map((card) => card.maxX)),
+    minY: Math.min(branch.start.y, ...cards.map((card) => card.minY)),
+    maxY: Math.max(branch.start.y, ...cards.map((card) => card.maxY)),
+  };
 }
 
 export const KNOWLEDGE_NODE_ENVELOPE: LocalRect = {
