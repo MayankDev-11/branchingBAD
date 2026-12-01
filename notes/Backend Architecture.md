@@ -68,15 +68,22 @@ Deleted earlier (pre-contract, unused): `backend/generators/`, `backend/schemas.
 3. `store.advance(n)` moves the Judge Demo clock (clamped to DEMO_END 2026-11-22) and runs `refresh_state`. Real accounts receive `403` on `/api/demo/advance` and `/api/demo/reset`.
 
 ## Functions for Mayank's six AI tools
-`queries.build_branch` (get_branch), `patterns.summarize_metric`, `patterns.compare_periods`, `patterns.find_patterns` (via `state.branch_patterns`), `baselines.get_baseline`, `queries.get_records`. See [[Mayank AI Integration]].
+`queries.build_branch` (get_branch), `patterns.summarize_metric`, `patterns.compare_periods`, `patterns.find_patterns` (via `state.branch_patterns`), `baselines.get_baseline`, `queries.get_records`. Bedrock Ask uses these tools over demo evidence, while **Bedrock New Branch** (`backend/integrations/bedrock_drafts.py`) queries the signed-in account's own `health_connection(user)` (`rt_demo` or `rt_user_<hash>`) over a 60-day window. See [[Mayank AI Integration]].
 
 ## Added after 24 Nov
 ```
-backend/ai/            ask.py, gemini.py (ranking, drafts, translation), evidence.py, demo_questions.py,
-                       knowledge_catalog.py (topics, off-topic checks)
+backend/ai/            ask.py, bedrock.py (shared boto3 client, AWS_REGION default ap-south-1),
+                       gemini.py (ranking, drafts, translation), evidence.py, demo_questions.py,
+                       knowledge_catalog.py (topics, off-topic/medical checks), requirements.txt
 backend/privacy/       questions.py: red flags (English, Hindi, Kannada) and scrubbing
-backend/integrations/  routes, branches, branch_drafts, branch_evidence, workspace_tests, voice, weekly,
-                       obsidian, knowledge_store, connect, google_health, google_health_sim
+backend/integrations/  routes, branches, bedrock_drafts, branch_drafts, branch_evidence,
+                       workspace_tests, habits (PostgreSQL habit engine + n8n Telegram),
+                       voice, weekly, obsidian, knowledge_store, connect, google_health,
+                       google_health_sim, tests/ (test_bedrock_drafts, test_habits, ...)
 backend/analysis/insights.py, backend/routes/insights.py
+whackiest/             reusable zero-dependency Brownie Challenge 1 toolkit (commit_classifier,
+                       hooks_runner, readme_analyzer, readme_generator, llm, cli, tests/)
+                       + .githooks/, .pre-commit-hooks.yaml, .whackiest.json, .github/actions/
 ```
+`backend/main.py` mounts `auth_router`, `graph_router`, `branches_router`, `experiments_router`, `insights_router`, `workspace_router`, `workspace_tests_router`, `habits_router`, `integrations_router`, `voice_router`, and `google_health_router`.
 

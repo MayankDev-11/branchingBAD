@@ -14,8 +14,9 @@ All persistent data lives in **one PostgreSQL database** (`ROOTTRACE_DATABASE_UR
 | `rt_auth` | `users` (Argon2id passwords, `is_demo`) and `sessions` (7-day HttpOnly cookies) |
 | `rt_demo` | Shared 90-day Judge Demo health dataset (9 tables, rebuilt from `seed=42`) |
 | `rt_user_<sha256(user_id)[:32]>` | **One private unified health schema per real user** (9 tables + triggers; holds Apple Health, Google Health, and future manual logs; missing metrics stay `null` in API responses) |
-| `rt_workspace` | User-created branches (`workspace_branches`), resolution memory (`workspace_knowledge`), and daily check-in tests (`workspace_experiment_tests`, `workspace_experiment_check_ins`), scoped by `user_id` |
-| `rt_connections` | Encrypted Google Health / Fitbit OAuth tokens (`google_health_links`) and PKCE states (`oauth_states`) |
+| `rt_workspace` | User-created branches (`workspace_branches`, including Bedrock/Gemini draft state & resolution metadata in JSON `payload`), resolution memory (`workspace_knowledge`), daily check-in tests (`workspace_experiment_tests`, `workspace_experiment_check_ins`), and Habit Branch tables (`workspace_habits`, `workspace_habit_check_ins`, `workspace_habit_notifications`), scoped by `user_id` |
+| `rt_presentation` | Separate workspace schema copy used when `ROOTTRACE_CAFFEINE_PRESENTATION=1` |
+| `rt_connections` | Encrypted Google Health / Fitbit OAuth tokens (`google_health_links`), PKCE states (`oauth_states`), and Fernet-encrypted habit notification channels (`habit_channel_links`: `telegram`\|`whatsapp`\|`email`) |
 | `rt_audio` | Cached ElevenLabs weekly report MP3s (`weekly_audio` `bytea`) |
 | `pg_temp` | Session-private temporary schema used by Ask synthetic evidence and unit tests |
 
@@ -46,5 +47,5 @@ All of these are tested in `backend/tests/test_schema_triggers.py`.
 `backend/auth/database.py`: tables `users` (id, full_name, email unique, password_hash Argon2id, data_source, is_demo, created_at) and `sessions` (session_id, user_id, created_at, expires_at; 7 days).
 
 ## User workspace schema (`rt_workspace`)
-User-created branches, resolution notes, and daily check-in tests (`workspace_experiment_tests`, `workspace_experiment_check_ins`). Triggers `workspace_test_lock_plan`, `workspace_test_lock_result` and `workspace_test_lock_check_in` stop a locked plan, a result or a saved check-in from changing. One active test per branch.
+User-created branches, resolution notes (with `resolution_source` and `resolution_test`), Bedrock/Gemini draft payloads (`draft_provider`, `draft_outcome`, `draft_summary`, `draft_guidance`, `bedrock_hypotheses`, `draft_sent_to_ai`), daily check-in tests (`workspace_experiment_tests`, `workspace_experiment_check_ins`), and Habit Branch tracking (`workspace_habits`, `workspace_habit_check_ins`, `workspace_habit_notifications` with unique `idempotency_key` and expiring one-use `done_token`/`skip_token`). Triggers `workspace_test_lock_plan`, `workspace_test_lock_result` and `workspace_test_lock_check_in` stop a locked plan, a result or a saved check-in from changing. One active test per branch.
 

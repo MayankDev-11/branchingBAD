@@ -6,34 +6,36 @@ updated: 2026-12-01
 
 Back to [[00 Home]]
 
-## What exists now (all on main, `2a0cbdd`)
+## What exists now (updated 1 Dec, through Bedrock `155171c` & PR #27)
 - **Code:**
-  - `backend/ai/`: ask.py, gemini.py, evidence.py, demo_questions.py, knowledge_catalog.py
-  - `backend/privacy/questions.py`: red flags and scrubbing
-  - `backend/integrations/`: branches (New Branch), routes (ask, weekly, obsidian), voice, weekly, obsidian, knowledge_store
+  - `backend/ai/`: `ask.py`, `bedrock.py` (`new_bedrock_client`), `gemini.py`, `evidence.py`, `demo_questions.py`, `knowledge_catalog.py`, `requirements.txt` (`boto3`, `presidio-analyzer`)
+  - `backend/privacy/questions.py`: red flags (English, Hindi, Kannada) and scrubbing
+  - `backend/integrations/`: `branches.py`, `bedrock_drafts.py`, `branch_drafts.py`, `branch_evidence.py`, `workspace_tests.py`, `habits.py`, `routes.py`, `voice.py`, `weekly.py`, `obsidian.py`, `knowledge_store.py`, `connect.py`, `google_health.py`, `google_health_sim.py`
 - **Entry point:** one app, `uvicorn backend.main:app --port 8000`. Satwik made `backend/integrations/app.py` a thin alias.
 - **Routes:**
-  - `POST /api/ask`, `GET /api/report/weekly` (+ audio), `GET /api/export/obsidian` (ZIP)
-  - `POST /api/branches`, `/api/branches/{id}/drafts|transition`, `GET /api/branches/history`, `GET /api/knowledge`
-  - `POST /api/voice/synthesize|transcribe`
-- **Tests:** 189 backend tests pass (1 Dec).
-- **Newer work** (voice, stricter Ask, daily check-in tests): [[Latest Changes]].
+  - `POST /api/ask`, `GET /api/report/weekly`, `GET /api/report/weekly/audio/{audio_id}`, `GET /api/export/obsidian` (ZIP)
+  - `POST /api/branches`, `/api/branches/{id}/drafts|transition|tests...`, `/api/branches/{id}/habit...`, `GET /api/branches/history`, `GET /api/knowledge`
+  - `GET /api/automation/habits/due`, `POST /api/automation/habits/callback` (n8n `X-RootTrace-Secret`)
+  - `GET /api/voice/presets`, `POST /api/voice/synthesize|transcribe`, `/api/connect/google/...`
+- **Tests:** Backend tests mock Bedrock, Gemini, ElevenLabs, and n8n (including `test_bedrock_drafts.py` and `test_habits.py`).
+- **Newer work** (voice, stricter Ask, daily check-in tests, habits, Bedrock New Branch): [[Latest Changes]].
 
-## How Ask works (provider = gemini in .env)
-1. **Red-flag regex** (chest pain, fainting, sudden severe headache, breathing, one-sided weakness, self-harm, can't urinate): returns "See a doctor now… call 112". No AI call.
+## How Ask & Drafts work (`ROOTTRACE_AI_PROVIDER`: default `bedrock`, or `gemini`)
+1. **Red-flag regex** (chest pain, fainting, sudden severe headache, breathing, one-sided weakness, self-harm, can't urinate — plus Hindi/Kannada `MULTILINGUAL_RED_FLAGS`): returns "See a doctor now… call 112". No AI call.
 2. **Off-topic, untracked, medicine or dose questions:** 422 with a message that suggests what to ask.
 3. **Python interprets the question locally** (`demo_questions.py`) into a fixed topic. Reading, change and "next step" questions are answered by Python alone, with no AI.
-4. **Pattern questions:** Python builds candidate hypotheses (claims + record ids) from the synthetic data. **Gemini (`gemini-3.5-flash-lite`, free tier) only picks ranks.** On this Ask path the typed question and the account never leave the PC. (Voice is different: see Privacy below.)
+4. **Pattern questions (Gemini Ask):** Python builds candidate hypotheses (claims + record ids) from the synthetic data. **Gemini (`gemini-3.5-flash-lite`, free tier) only picks ranks.** On this Ask path the typed question and the account never leave the PC. (Voice is different: see Privacy below.)
 5. **`validate_answer`:** every claim must match an approved claim (same ids, wording, numbers within 2%), or it's dropped and counted.
-6. `sent_to_ai` = the exact Gemini JSON, shown in the "What AI saw" tab of the record modal.
+6. `sent_to_ai` = the exact JSON sent to the AI, shown in the "What AI saw" / "What the AI saw" views.
 
-The Bedrock path (Claude Haiku 4.5, ap-south-1, 6 read-only tools, Presidio scrubbing, guardrail) is coded and mock-tested, **not live** (no AWS creds or guardrail in .env). Don't claim it ran live.
+The **Bedrock** client (`backend/ai/bedrock.py`) reads `AWS_REGION` / `AWS_DEFAULT_REGION` (default `ap-south-1`), `BEDROCK_MODEL_ID`, `BEDROCK_GUARDRAIL_ID`, `BEDROCK_GUARDRAIL_VERSION`, and `AWS_BEARER_TOKEN_BEDROCK` (or AWS profile). Bedrock Ask uses 6 read-only tools over demo evidence; **Bedrock New Branch** (`bedrock_drafts.py`) queries the signed-in account's own `health_connection(user)` (`rt_demo` or `rt_user_<hash>`) over a 60-day window.
 
 ## Privacy: what reaches an outside service
 | Path | What leaves the PC |
 |---|---|
-| Ask, Gemini (live demo) | a fixed topic and Python's synthetic summaries; **not** your question |
-| Ask, Bedrock (not live) | scrubbed question and tool results; needs Presidio + spaCy, otherwise Ask refuses |
+| Ask, Gemini | a fixed topic and Python's synthetic summaries; **not** your question |
+| Ask, Bedrock | scrubbed question and tool results; requires Presidio + spaCy `en_core_web_sm`, otherwise Ask refuses |
+| New Branch, Bedrock (`bedrock_drafts.py`) | 2 requests: (1) scrubbed question + measurement coverage, (2) Python-computed comparisons + up to 3 scrubbed same-account resolutions; requires Presidio + spaCy `en_core_web_sm` + Guardrails; record IDs stay local |
 | Voice transcription | the audio goes to ElevenLabs |
 | Non-English transcript | scrubbed text goes to the AI provider for translation (**no red-flag check first**, see [[Status and Next Steps]]) |
 | Narration | text is scrubbed, then sent to ElevenLabs (and to the AI first if `translate` is on) |
