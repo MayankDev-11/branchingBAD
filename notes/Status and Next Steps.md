@@ -13,10 +13,10 @@ Back to [[00 Home]]. Details of the newest work: [[Latest Changes]]. Current goa
 - Ask (Gemini path), red-flag gate, citation validator, "What the AI saw", retry on a busy Gemini.
 - New Branch (manual and voice), drafts, resolve / dissolve, daily check-in tests on those branches.
 - ElevenLabs voice (4 voices, multilingual), weekly report audio (cached in PostgreSQL), Obsidian ZIP.
-- Apple Health import (upload and command line).
+- Apple Health import (upload and command line): now imports 18 metrics (sleep, lights out, steps, water, caffeine, headache, active/resting energy, distance, exercise/stand time, flights climbed, heart rate, resting HR, HRV, environmental audio, VO2 Max, body weight) using fast `execute_values` bulk inserts.
 - Fitbit / Pixel Watch through the Google Health API. **Judge Demo uses a built-in simulated Google** (no Google keys needed), labelled SIMULATED. Real accounts use real Google; disconnecting with `delete_data=true` deletes only Google rows and preserves Apple Health records in the same user schema.
 - **Dynamic graph layout engine (Satwik, merged in PR #18):** single-tier dynamic graph layout (`frontend/src/components/graph/layoutEngine.ts`) with exact AABB spacing, trunk collar stagger (`>= 56px`), `zIndex: -1` `Evidence Links` behind `zIndex: 2` cards, `BranchHubNode` title truncation (`max-w-[320px]`), `0.16` min wheel zoom, and ElevenLabs paid-voice fallback to premade defaults.
-- Checks on 1 Dec: backend PostgreSQL tests, `frontend/tests/layoutEngine.test.ts`, `tsc -b`, and `vite build` pass. Planned later: switch local PostgreSQL to Neon (direct URL + connection pool) for online deployment, and add natural-language manual logging.
+- Checks on 1 Dec: 196 backend PostgreSQL tests, `frontend/tests/layoutEngine.test.ts` (2/2), `tsc -b`, and `vite build` pass. Planned later: switch local PostgreSQL to Neon (direct URL + connection pool) for online deployment, and add natural-language manual logging.
 
 ## Demo questions
 Re-checked 1 Dec with the AI stubbed. See [[Mayank AI Integration]].

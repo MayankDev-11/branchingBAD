@@ -406,8 +406,11 @@ export const ConnectDataView: React.FC<{
 
             {weeklyBars.map((w, i) => {
               const slotW = (548 - 44) / weeklyBars.length;
-              const bx = 46 + i * slotW + 6;
-              const bw = slotW - 14;
+              const gap = Math.min(14, Math.max(1.5, slotW * 0.25));
+              const bw = Math.max(2, slotW - gap);
+              const bx = 44 + i * slotW + (slotW - bw) / 2;
+              const labelStep = Math.max(1, Math.ceil(weeklyBars.length / 13));
+              const showLabel = i % labelStep === 0 || i === weeklyBars.length - 1;
               const hApple = (w.apple / maxWeekTotal) * 144;
               const hManual = (w.manual / maxWeekTotal) * 144;
               const yApple = 172 - hApple;
@@ -419,7 +422,7 @@ export const ConnectDataView: React.FC<{
                     y={yApple}
                     width={bw}
                     height={Math.max(0, hApple)}
-                    rx="3"
+                    rx={bw > 6 ? '3' : '1'}
                     fill="var(--trunk)"
                     fillOpacity="0.88"
                   />
@@ -428,20 +431,22 @@ export const ConnectDataView: React.FC<{
                     y={yManual}
                     width={bw}
                     height={Math.max(0, hManual)}
-                    rx="3"
+                    rx={bw > 6 ? '3' : '1'}
                     fill="var(--sub-cyan)"
                     fillOpacity="0.9"
                   />
-                  <text
-                    x={bx + bw / 2}
-                    y="190"
-                    textAnchor="middle"
-                    fill="var(--t3)"
-                    fontSize="9"
-                    fontFamily="JetBrains Mono, monospace"
-                  >
-                    {w.week}
-                  </text>
+                  {showLabel && (
+                    <text
+                      x={bx + bw / 2}
+                      y="190"
+                      textAnchor="middle"
+                      fill="var(--t3)"
+                      fontSize="9"
+                      fontFamily="JetBrains Mono, monospace"
+                    >
+                      {w.week}
+                    </text>
+                  )}
                 </g>
               );
             })}

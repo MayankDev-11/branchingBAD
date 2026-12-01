@@ -83,13 +83,73 @@ METRICS: dict[str, Metric] = {
             "mood_checkin", "mood_checkin -> 1..5", False,
             lambda v: f"Mood {int(v)} of 5", lambda v: f"Mood {int(v)}/5",
         ),
+        Metric(
+            "active_energy_kcal", "ae", "Active energy", "kcal", "Apple Watch", "src_a1", "export.xml",
+            "HKQuantityTypeIdentifierActiveEnergyBurned", "ActiveEnergyBurned -> daily sum (kcal)", False,
+            lambda v: f"{int(round(v)):,} kcal active", lambda v: f"{int(round(v)):,} kcal active",
+        ),
+        Metric(
+            "basal_energy_kcal", "be", "Resting energy", "kcal", "Apple Watch", "src_a1", "export.xml",
+            "HKQuantityTypeIdentifierBasalEnergyBurned", "BasalEnergyBurned -> daily sum (kcal)", False,
+            lambda v: f"{int(round(v)):,} kcal resting", lambda v: f"{int(round(v)):,} kcal resting",
+        ),
+        Metric(
+            "distance_km", "ds", "Walking + running distance", "km", "iPhone", "src_a1", "export.xml",
+            "HKQuantityTypeIdentifierDistanceWalkingRunning", "DistanceWalkingRunning -> daily sum (km)", False,
+            lambda v: f"{v:.2f} km", lambda v: f"{v:.1f} km",
+        ),
+        Metric(
+            "exercise_min", "ex", "Exercise time", "minutes", "Apple Watch", "src_a1", "export.xml",
+            "HKQuantityTypeIdentifierAppleExerciseTime", "AppleExerciseTime -> daily sum (min)", False,
+            lambda v: f"{int(round(v))} min exercise", lambda v: f"{int(round(v))} min exercise",
+        ),
+        Metric(
+            "stand_min", "sm", "Stand time", "minutes", "Apple Watch", "src_a1", "export.xml",
+            "HKQuantityTypeIdentifierAppleStandTime", "AppleStandTime -> daily sum (min)", False,
+            lambda v: f"{int(round(v))} min standing", lambda v: f"{int(round(v))} min standing",
+        ),
+        Metric(
+            "flights_climbed", "fl", "Flights climbed", "flights", "iPhone", "src_a1", "export.xml",
+            "HKQuantityTypeIdentifierFlightsClimbed", "FlightsClimbed -> daily sum", False,
+            lambda v: f"{int(round(v))} flights climbed", lambda v: f"{int(round(v))} flights",
+        ),
+        Metric(
+            "heart_rate_bpm", "hr", "Heart rate", "bpm", "Apple Watch", "src_a1", "export.xml",
+            "HKQuantityTypeIdentifierHeartRate", "HeartRate -> daily average (bpm)", False,
+            lambda v: f"{int(round(v))} bpm average heart rate", lambda v: f"{int(round(v))} bpm HR",
+        ),
+        Metric(
+            "resting_hr_bpm", "rh", "Resting heart rate", "bpm", "Apple Watch", "src_a1", "export.xml",
+            "HKQuantityTypeIdentifierRestingHeartRate", "RestingHeartRate -> daily average (bpm)", False,
+            lambda v: f"{int(round(v))} bpm resting heart rate", lambda v: f"{int(round(v))} bpm RHR",
+        ),
+        Metric(
+            "hrv_ms", "hv", "Heart rate variability (HRV)", "ms", "Apple Watch", "src_a1", "export.xml",
+            "HKQuantityTypeIdentifierHeartRateVariabilitySDNN", "HRV SDNN -> daily average (ms)", False,
+            lambda v: f"{v:.1f} ms HRV (SDNN)", lambda v: f"{v:.0f} ms HRV",
+        ),
+        Metric(
+            "audio_db", "au", "Environmental audio", "dB", "Apple Watch", "src_a1", "export.xml",
+            "HKQuantityTypeIdentifierEnvironmentalAudioExposure", "EnvironmentalAudioExposure -> daily average (dB)", False,
+            lambda v: f"{v:.1f} dB ambient sound", lambda v: f"{v:.0f} dB audio",
+        ),
+        Metric(
+            "vo2_max", "vo", "Cardio fitness (VO2 Max)", "mL/min·kg", "Apple Watch", "src_a1", "export.xml",
+            "HKQuantityTypeIdentifierVO2Max", "VO2Max -> daily average (mL/min·kg)", False,
+            lambda v: f"{v:.1f} mL/min·kg VO2 Max", lambda v: f"{v:.1f} VO2 Max",
+        ),
+        Metric(
+            "body_mass_kg", "bm", "Body weight", "kg", "Health", "src_a1", "export.xml",
+            "HKQuantityTypeIdentifierBodyMass", "BodyMass -> daily average (kg)", False,
+            lambda v: f"{v:.1f} kg", lambda v: f"{v:.1f} kg",
+        ),
     ]
 }
 
 # Metrics drawn on the homepage trunk. Change events for other metrics stay in the
 # database (the AI tools and branch claims use them) but are not drawn on the trunk.
-TRUNK_METRICS = ("sleep_min", "steps", "water_ml")
-DETECT_METRICS = ("sleep_min", "steps", "water_ml", "screen_late_min")
+TRUNK_METRICS = ("sleep_min", "steps", "water_ml", "resting_hr_bpm", "hrv_ms", "active_energy_kcal", "exercise_min")
+DETECT_METRICS = ("sleep_min", "steps", "water_ml", "screen_late_min", "resting_hr_bpm", "hrv_ms", "active_energy_kcal", "exercise_min")
 
 
 def num(value: float) -> int | float:

@@ -20,7 +20,11 @@ from backend.data.metrics import METRICS, num
 
 CHART_DAYS = 28                      # days shown on the sleep chart and the scatter plot
 CHART_METRICS = ("sleep_min", "water_ml", "screen_late_min", "headache")
-COVERAGE_METRICS = ("sleep_min", "steps", "screen_late_min", "water_ml", "headache", "caffeine_pm", "lights_out", "mood")
+COVERAGE_METRICS = (
+    "sleep_min", "steps", "screen_late_min", "water_ml", "headache", "caffeine_pm", "lights_out", "mood",
+    "active_energy_kcal", "basal_energy_kcal", "distance_km", "exercise_min", "stand_min",
+    "flights_climbed", "heart_rate_bpm", "resting_hr_bpm", "hrv_ms", "audio_db", "vo2_max", "body_mass_kg",
+)
 APPLE_SOURCE_FILES = {"apple_health_export.xml", "export.xml"}
 
 

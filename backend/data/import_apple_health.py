@@ -30,6 +30,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 from defusedxml.ElementTree import iterparse  # refuses entity-expansion tricks in an untrusted file
+from psycopg2.extras import execute_values
 
 from backend.data.db import connect, init_schema
 from backend.data.metrics import METRICS
@@ -43,7 +44,28 @@ WATER = "HKQuantityTypeIdentifierDietaryWater"
 CAFFEINE = "HKQuantityTypeIdentifierDietaryCaffeine"
 SLEEP = "HKCategoryTypeIdentifierSleepAnalysis"
 HEADACHE = "HKCategoryTypeIdentifierHeadache"
-USED_TYPES = {STEPS, WATER, CAFFEINE, SLEEP, HEADACHE}
+
+# Cumulative daily sums (pick best device per day so Watch + iPhone are never double-counted).
+DAILY_SUM_TYPES: dict[str, tuple[str, dict[str, float] | None]] = {
+    "HKQuantityTypeIdentifierActiveEnergyBurned": ("active_energy_kcal", {"kcal": 1.0, "Cal": 1.0, "kJ": 1.0 / 4.184}),
+    "HKQuantityTypeIdentifierBasalEnergyBurned": ("basal_energy_kcal", {"kcal": 1.0, "Cal": 1.0, "kJ": 1.0 / 4.184}),
+    "HKQuantityTypeIdentifierDistanceWalkingRunning": ("distance_km", {"km": 1.0, "m": 0.001, "mi": 1.60934}),
+    "HKQuantityTypeIdentifierAppleExerciseTime": ("exercise_min", {"min": 1.0, "s": 1.0 / 60.0, "hr": 60.0}),
+    "HKQuantityTypeIdentifierAppleStandTime": ("stand_min", {"min": 1.0, "s": 1.0 / 60.0, "hr": 60.0}),
+    "HKQuantityTypeIdentifierFlightsClimbed": ("flights_climbed", None),
+}
+
+# Instantaneous vitals & measurements (daily average across all readings on that day).
+DAILY_MEAN_TYPES: dict[str, tuple[str, dict[str, float] | None]] = {
+    "HKQuantityTypeIdentifierHeartRate": ("heart_rate_bpm", None),
+    "HKQuantityTypeIdentifierRestingHeartRate": ("resting_hr_bpm", None),
+    "HKQuantityTypeIdentifierHeartRateVariabilitySDNN": ("hrv_ms", None),
+    "HKQuantityTypeIdentifierEnvironmentalAudioExposure": ("audio_db", None),
+    "HKQuantityTypeIdentifierVO2Max": ("vo2_max", None),
+    "HKQuantityTypeIdentifierBodyMass": ("body_mass_kg", {"kg": 1.0, "lb": 0.45359237, "g": 0.001}),
+}
+
+USED_TYPES = {STEPS, WATER, CAFFEINE, SLEEP, HEADACHE, *DAILY_SUM_TYPES, *DAILY_MEAN_TYPES}
 
 ASLEEP = {
     "HKCategoryValueSleepAnalysisAsleep",
@@ -69,6 +91,18 @@ PLAUSIBLE = {
     "lights_out": (0, 24 * 60 - 1),
     "steps": (0, 70_000),
     "water_ml": (0, 8_000),
+    "active_energy_kcal": (0, 10_000),
+    "basal_energy_kcal": (500, 5_000),
+    "distance_km": (0, 100),
+    "exercise_min": (0, 1_440),
+    "stand_min": (0, 1_440),
+    "flights_climbed": (0, 500),
+    "heart_rate_bpm": (30, 230),
+    "resting_hr_bpm": (30, 160),
+    "hrv_ms": (1, 300),
+    "audio_db": (10, 140),
+    "vo2_max": (10, 95),
+    "body_mass_kg": (20, 350),
 }
 
 NORMALIZATION = {
@@ -78,6 +112,18 @@ NORMALIZATION = {
     "water_ml": "HKQuantityTypeIdentifierDietaryWater -> daily sum in ml",
     "headache": "HKCategoryTypeIdentifierHeadache -> binary_flag (any severity = 1)",
     "caffeine_pm": "HKQuantityTypeIdentifierDietaryCaffeine after 16:00 -> binary_flag",
+    "active_energy_kcal": "HKQuantityTypeIdentifierActiveEnergyBurned -> daily sum from top device (kcal)",
+    "basal_energy_kcal": "HKQuantityTypeIdentifierBasalEnergyBurned -> daily sum from top device (kcal)",
+    "distance_km": "HKQuantityTypeIdentifierDistanceWalkingRunning -> daily sum from top device (km)",
+    "exercise_min": "HKQuantityTypeIdentifierAppleExerciseTime -> daily sum from top device (min)",
+    "stand_min": "HKQuantityTypeIdentifierAppleStandTime -> daily sum from top device (min)",
+    "flights_climbed": "HKQuantityTypeIdentifierFlightsClimbed -> daily sum from top device",
+    "heart_rate_bpm": "HKQuantityTypeIdentifierHeartRate -> daily average (bpm)",
+    "resting_hr_bpm": "HKQuantityTypeIdentifierRestingHeartRate -> daily average (bpm)",
+    "hrv_ms": "HKQuantityTypeIdentifierHeartRateVariabilitySDNN -> daily average (ms)",
+    "audio_db": "HKQuantityTypeIdentifierEnvironmentalAudioExposure -> daily average (dB)",
+    "vo2_max": "HKQuantityTypeIdentifierVO2Max -> daily average (mL/min·kg)",
+    "body_mass_kg": "HKQuantityTypeIdentifierBodyMass -> daily average (kg)",
 }
 
 _POSSESSIVE = re.compile(r"^.+?['’ʼ]s\s+(.+)$")
@@ -113,6 +159,7 @@ class Segment:
 class Day:
     """What one metric looks like on one day, before it becomes an observation."""
     value: float = 0.0
+    count: int = 0
     src_id: str = ""
     device: str = ""
     last: datetime | None = None
@@ -120,6 +167,7 @@ class Day:
 
     def add(self, amount: float, src_id: str, device: str, at: datetime, manual: bool) -> None:
         self.value += amount
+        self.count += 1
         self.src_id = self.src_id or src_id
         self.device = self.device or device
         self.last = at if self.last is None or at > self.last else self.last
@@ -181,6 +229,8 @@ class Collector:
         self.imported_at = imported_at
         self.raw: list[tuple] = []
         self.steps: dict[tuple[date, str], Day] = defaultdict(Day)
+        self.daily_sums: dict[str, dict[tuple[date, str], Day]] = defaultdict(lambda: defaultdict(Day))
+        self.daily_means: dict[str, dict[date, Day]] = defaultdict(lambda: defaultdict(Day))
         self.water: dict[date, Day] = defaultdict(Day)
         self.caffeine: dict[date, Day] = defaultdict(Day)
         self.headache: dict[date, Day] = defaultdict(Day)
@@ -209,7 +259,7 @@ class Collector:
         device = clean_source_name(attrs.get("sourceName", ""))
         manual = manual or device == "Health"
 
-        if rtype in (STEPS, WATER, CAFFEINE):
+        if rtype in (STEPS, WATER, CAFFEINE) or rtype in DAILY_SUM_TYPES or rtype in DAILY_MEAN_TYPES:
             try:
                 amount = float(value)
             except ValueError:
@@ -220,6 +270,24 @@ class Collector:
                 if unit not in WATER_TO_ML:
                     return False
                 amount *= WATER_TO_ML[unit]
+            elif rtype in DAILY_SUM_TYPES:
+                metric, conv = DAILY_SUM_TYPES[rtype]
+                if conv is not None:
+                    if unit not in conv:
+                        return False
+                    amount *= conv[unit]
+                src_id = self.raw_row(rtype, value, unit, device, start, None)
+                self.daily_sums[metric][(start.date(), device)].add(amount, src_id, device, end, manual)
+                return True
+            elif rtype in DAILY_MEAN_TYPES:
+                metric, conv = DAILY_MEAN_TYPES[rtype]
+                if conv is not None:
+                    if unit not in conv:
+                        return False
+                    amount *= conv[unit]
+                src_id = self.raw_row(rtype, value, unit, device, start, None)
+                self.daily_means[metric][start.date()].add(amount, src_id, device, end, manual)
+                return True
             src_id = self.raw_row(rtype, value, unit, device, start, None)
             if rtype == STEPS:
                 self.steps[(start.date(), device)].add(amount, src_id, device, end, manual)
@@ -277,6 +345,20 @@ class Collector:
             emit("caffeine_pm", day, d.value, d.src_id, d.device, d.last, d.manual)
         for day, d in self.headache.items():
             emit("headache", day, d.value, d.src_id, d.device, d.last, d.manual)
+
+        for metric, per_device_days in self.daily_sums.items():
+            grouped: dict[date, list[Day]] = defaultdict(list)
+            for (day, _device), totals in per_device_days.items():
+                grouped[day].append(totals)
+            for day, sources in grouped.items():
+                best = max(sources, key=lambda d: d.value)
+                note = f" (highest of {len(sources)} devices, not added together)" if len(sources) > 1 else ""
+                emit(metric, day, best.value, best.src_id, best.device, best.last, best.manual, note)
+
+        for metric, per_day in self.daily_means.items():
+            for day, d in per_day.items():
+                if d.count > 0:
+                    emit(metric, day, d.value / d.count, d.src_id, d.device, d.last, d.manual)
 
         for wake_day, segments in self.sleep.items():
             asleep = sorted((s for s in segments if s.asleep), key=lambda s: s.start)
@@ -396,13 +478,19 @@ def import_export(conn: Connection, path: str | Path, imported_at: str | None = 
 
 
 def _flush_raw(conn: Connection, collector: Collector) -> int:
-    inserted = conn.executemany(
+    if not collector.raw:
+        return 0
+    cur = conn.cursor()
+    rows = execute_values(
+        cur,
         "INSERT INTO source_records (id, source_id, source_file, device, raw_type, raw_value, raw_unit,"
-        " recorded_at, ended_at, imported_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
+        " recorded_at, ended_at, imported_at) VALUES %s ON CONFLICT (id) DO NOTHING RETURNING 1",
         collector.raw,
+        page_size=1000,
+        fetch=True,
     )
     collector.raw.clear()
-    return inserted.rowcount
+    return len(rows)
 
 
 def main(argv=None) -> None:
