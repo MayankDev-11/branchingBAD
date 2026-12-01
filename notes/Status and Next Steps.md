@@ -33,5 +33,5 @@ Re-checked 1 Dec with the AI stubbed. See [[Mayank AI Integration]].
 | Bedrock, Guardrails, AWS hosting and S3 are **not live**. Don't claim they are. | team |
 | `SQLAlchemy` is in `requirements.txt` but no backend code imports it. | cleanup |
 | `HistoryReplayView.tsx` still uses its own separate static layout coordinates (untouched by `layoutEngine.ts`), and the new layout/UI updates haven't been clicked through end-to-end in a live browser yet. | frontend (Satwik) |
-| `InsightsView.tsx` charts are hardcoded to sleep/water/screen/headache; real Watch-only users (steps/HR/HRV/active energy) need adaptive charts, and Gemini Ask still reads synthetic demo evidence instead of `rt_user_<hash>`. | analysis / AI (Parikshit / Mayank) |
+| Gemini Ask still reads synthetic demo evidence instead of `rt_user_<hash>` for real accounts (adaptive Watch/Google metric charts on `InsightsView.tsx` are now coded on `feat/insights-metric-charts`). | AI (Mayank) |
 | Apple Health importer currently imports 18 metrics; trim the 7 low-value/redundant Watch metrics (`basal_energy_kcal`, `distance_km`, `flights_climbed`, `stand_min`, `audio_db`, `vo2_max`, `body_mass_kg`) once confirmed. | backend (Parikshit) |

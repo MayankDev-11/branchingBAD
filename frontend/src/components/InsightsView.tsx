@@ -3,16 +3,18 @@ import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
+  BarChart3,
   CheckCircle2,
   Droplets,
   Flame,
+  HeartPulse,
   Lock,
   Moon,
   MonitorSmartphone,
   Sparkles,
   TrendingDown,
 } from 'lucide-react';
-import type { GraphResponse, InsightsHypothesis, InsightsResponse } from '../types';
+import type { GraphResponse, InsightsHypothesis, InsightsMetricSeries, InsightsResponse } from '../types';
 
 // Every number on this page comes from GET /api/insights or GET /api/graph, computed in
 // Python from the records (rule 9). This file only formats and draws them.
@@ -41,9 +43,358 @@ const findHyp =(hyps: InsightsHypothesis[], metric: string, branchId?: string) =
 
 const MONO = 'JetBrains Mono, monospace';
 
+const METRIC_ACCENTS = [
+  'var(--branch-open)',
+  'var(--sub-cyan)',
+  'var(--hyp)',
+  'var(--sub-emerald)',
+  'var(--amb)',
+  'var(--change)',
+  'var(--evi)',
+  'var(--ok)',
+];
+
+const clockAfterNoon = (minutesAfterNoon: number) => {
+  const total = ((12 * 60 + Math.round(minutesAfterNoon)) % (24 * 60) + 24 * 60) % (24 * 60);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  const suffix = h < 12 ? 'AM' : 'PM';
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${suffix}`;
+};
+
+const formatMetricValue = (metric: string, value: number, unit: string): string => {
+  if (metric === 'sleep_min') return hm(value);
+  if (metric === 'lights_out') return clockAfterNoon(value);
+  if (metric === 'steps') return `${Math.round(value).toLocaleString()} steps`;
+  if (metric === 'active_energy_kcal' || metric === 'basal_energy_kcal') return `${Math.round(value).toLocaleString()} kcal`;
+  if (metric === 'water_ml') return `${Math.round(value).toLocaleString()} ml`;
+  if (metric === 'exercise_min' || metric === 'stand_min' || metric === 'screen_late_min') return `${Math.round(value)} min`;
+  if (metric === 'heart_rate_bpm' || metric === 'resting_hr_bpm') return `${Math.round(value)} bpm`;
+  if (metric === 'hrv_ms') return `${value.toFixed(1)} ms`;
+  if (metric === 'distance_km') return `${value.toFixed(2)} km`;
+  if (metric === 'flights_climbed') return `${Math.round(value)} flights`;
+  if (metric === 'audio_db') return `${value.toFixed(1)} dB`;
+  if (metric === 'vo2_max') return `${value.toFixed(1)} VO2`;
+  if (metric === 'body_mass_kg') return `${value.toFixed(1)} kg`;
+  if (metric === 'mood') return `${value.toFixed(1)} / 5`;
+  return `${Number.isInteger(value) ? value.toLocaleString() : value.toFixed(1)} ${unit}`;
+};
+
+const formatAxisTick = (metric: string, value: number): string => {
+  if (metric === 'sleep_min') return `${(value / 60).toFixed(1)}h`;
+  if (metric === 'lights_out') return clockAfterNoon(value).replace(':00 ', '');
+  if (Math.abs(value) >= 1000) return `${(value / 1000).toFixed(1)}k`;
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+};
+
+const MetricSparkline: React.FC<{ series: InsightsMetricSeries; accent: string }> = ({ series, accent }) => {
+  const pts = series.points;
+  const w = 180;
+  const h = 44;
+  const pad = 4;
+  const vals = pts.map((p) => p.value);
+  const rawMin = Math.min(...vals);
+  const rawMax = Math.max(...vals);
+  const span = rawMax - rawMin || Math.max(1, Math.abs(rawMax) * 0.2);
+  const yMin = rawMin - span * 0.1;
+  const yMax = rawMax + span * 0.1;
+  const x = (i: number) => (pts.length <= 1 ? w / 2 : pad + (i / (pts.length - 1)) * (w - pad * 2));
+  const y = (v: number) => pad + ((yMax - v) / (yMax - yMin)) * (h - pad * 2);
+  const line = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${x(i).toFixed(1)} ${y(p.value).toFixed(1)}`).join(' ');
+  const ceIdx = series.change_event ? pts.findIndex((p) => p.date >= (series.change_event?.date ?? '')) : -1;
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-[44px]">
+      {ceIdx >= 0 && (
+        <line x1={x(ceIdx)} y1={pad} x2={x(ceIdx)} y2={h - pad} stroke="var(--change)" strokeWidth="1.2" strokeDasharray="2 2" />
+      )}
+      {pts.length >= 2 && <path d={line} fill="none" stroke={accent} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />}
+      {pts.length > 0 && (
+        <circle cx={x(pts.length - 1)} cy={y(pts[pts.length - 1].value)} r="3" fill={accent} stroke="var(--bg)" strokeWidth="1.2" />
+      )}
+    </svg>
+  );
+};
+
+const TrackedMetricsSection: React.FC<{
+  seriesList: InsightsMetricSeries[];
+  defaultSkipSleep: boolean;
+  onOpenRecord: (id: string, tab?: 'raw' | 'ai') => void;
+}> = ({ seriesList, defaultSkipSleep, onOpenRecord }) => {
+  const defaultMetric = useMemo(() => {
+    const withShift = seriesList.find((s) => s.change_event && (!defaultSkipSleep || s.metric !== 'sleep_min'));
+    if (withShift) return withShift.metric;
+    const firstPreferred = seriesList.find((s) => !defaultSkipSleep || s.metric !== 'sleep_min');
+    return firstPreferred?.metric ?? seriesList[0]?.metric ?? '';
+  }, [seriesList, defaultSkipSleep]);
+
+  const [selectedKey, setSelectedKey] = useState<string>(defaultMetric);
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
+  if (seriesList.length === 0) return null;
+
+  const activeSeries = seriesList.find((s) => s.metric === selectedKey) ?? seriesList.find((s) => s.metric === defaultMetric) ?? seriesList[0];
+  const activeColor = METRIC_ACCENTS[Math.max(0, seriesList.findIndex((s) => s.metric === activeSeries.metric)) % METRIC_ACCENTS.length];
+  const pts = activeSeries.points;
+  const ce = activeSeries.change_event;
+  const ceIdx = ce ? pts.findIndex((p) => p.date >= ce.date) : -1;
+  const activePoint = hoveredIdx !== null && pts[hoveredIdx] ? pts[hoveredIdx] : pts[pts.length - 1];
+
+  const W = 760;
+  const H = 225;
+  const padL = 56;
+  const padR = 20;
+  const padT = 24;
+  const padB = 30;
+  const rawVals = pts.map((p) => p.value);
+  const allBounds = [
+    ...rawVals,
+    ...(activeSeries.normal_low != null ? [activeSeries.normal_low] : []),
+    ...(activeSeries.normal_high != null ? [activeSeries.normal_high] : []),
+  ];
+  const rawMin = Math.min(...allBounds);
+  const rawMax = Math.max(...allBounds);
+  const span = rawMax - rawMin || Math.max(1, Math.abs(rawMax) * 0.2);
+  const yMin = Math.max(0, rawMin - span * 0.12);
+  const yMax = rawMax + span * 0.12;
+  const mx = (i: number) => (pts.length <= 1 ? (padL + W - padR) / 2 : padL + (i / (pts.length - 1)) * (W - padL - padR));
+  const my = (v: number) => padT + ((yMax - v) / Math.max(1e-6, yMax - yMin)) * (H - padT - padB);
+  const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${mx(i).toFixed(1)} ${my(p.value).toFixed(1)}`).join(' ');
+  const areaPath =
+    pts.length >= 2 ? `${linePath} L ${mx(pts.length - 1).toFixed(1)} ${H - padB} L ${mx(0).toFixed(1)} ${H - padB} Z` : '';
+  const ticks = [0, 0.33, 0.67, 1].map((frac) => yMin + frac * (yMax - yMin));
+  const labelEvery = Math.max(1, Math.ceil(pts.length / 8));
+  const shiftBadgeX = ceIdx >= 0 ? Math.min(W - padR - 66, Math.max(padL + 66, mx(ceIdx))) : padL + 66;
+
+  return (
+    <div className="space-y-4">
+      <div
+        className="rounded-2xl p-5 flex flex-col gap-4"
+        style={{ backgroundColor: 'var(--s1)', border: '1px solid var(--border)' }}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 font-mono text-[10px] text-subCyan">
+              <HeartPulse className="w-3.5 h-3.5" />
+              <span>ALL TRACKED HEALTH SIGNALS · LAST {pts.length} RECORDED DAYS</span>
+            </div>
+            <h2 className="mt-1 text-[16px] font-semibold text-t1">
+              {activeSeries.title} ({activeSeries.total_days} total days stored)
+            </h2>
+          </div>
+
+          {activePoint && (
+            <div
+              className="px-3 py-1.5 rounded-xl font-mono text-[10.5px] flex flex-wrap items-center gap-2.5"
+              style={{ backgroundColor: 'var(--s2)', border: '1px solid var(--border-strong)' }}
+            >
+              <span className="text-t1 font-bold">{shortDate(activePoint.date)}</span>
+              <span style={{ color: activeColor }} className="font-semibold">
+                {formatMetricValue(activeSeries.metric, activePoint.value, activeSeries.unit)}
+              </span>
+              <button
+                type="button"
+                onClick={() => onOpenRecord(activePoint.record_id, 'raw')}
+                className="text-evi underline"
+              >
+                {activePoint.record_id}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Metric selector pills */}
+        <div className="flex flex-wrap gap-1.5">
+          {seriesList.map((s, idx) => {
+            const selected = s.metric === activeSeries.metric;
+            const col = METRIC_ACCENTS[idx % METRIC_ACCENTS.length];
+            return (
+              <button
+                key={s.metric}
+                type="button"
+                onClick={() => {
+                  setSelectedKey(s.metric);
+                  setHoveredIdx(null);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-mono text-[10.5px] transition-colors"
+                style={{
+                  backgroundColor: selected ? 'var(--s2)' : 'var(--bg)',
+                  color: selected ? 'var(--t1)' : 'var(--t3)',
+                  border: selected ? `1px solid ${col}` : '1px solid var(--border)',
+                }}
+              >
+                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: col }} />
+                <span>{s.title}</span>
+                {s.change_event && <span className="w-1.5 h-1.5 rounded-full bg-change" title={s.change_event.label} />}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Interactive featured chart */}
+        <div className="w-full overflow-x-auto">
+          <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[225px]">
+            <defs>
+              <linearGradient id={`metricAreaGrad-${activeSeries.metric}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={activeColor} stopOpacity="0.28" />
+                <stop offset="100%" stopColor={activeColor} stopOpacity="0.02" />
+              </linearGradient>
+            </defs>
+
+            {ticks.map((tv, idx) => (
+              <g key={idx}>
+                <line x1={padL} y1={my(tv)} x2={W - padR} y2={my(tv)} stroke="var(--border)" strokeDasharray="3 4" />
+                <text x={padL - 8} y={my(tv) + 3.5} textAnchor="end" fill="var(--t3)" fontSize="9.5" fontFamily={MONO}>
+                  {formatAxisTick(activeSeries.metric, tv)}
+                </text>
+              </g>
+            ))}
+
+            {activeSeries.normal_low != null && activeSeries.normal_high != null && activeSeries.normal_median != null && (
+              <>
+                <rect
+                  x={padL}
+                  y={my(activeSeries.normal_high)}
+                  width={W - padL - padR}
+                  height={Math.max(1, my(activeSeries.normal_low) - my(activeSeries.normal_high))}
+                  fill="var(--ok)"
+                  fillOpacity={0.08}
+                />
+                <line
+                  x1={padL}
+                  y1={my(activeSeries.normal_median)}
+                  x2={W - padR}
+                  y2={my(activeSeries.normal_median)}
+                  stroke="var(--ok)"
+                  strokeOpacity={0.45}
+                  strokeDasharray="5 4"
+                />
+              </>
+            )}
+
+            {ce && ceIdx >= 0 && (
+              <>
+                <line x1={mx(ceIdx)} y1={padT} x2={mx(ceIdx)} y2={H - padB} stroke="var(--change)" strokeWidth="1.5" strokeDasharray="4 3" />
+                <rect
+                  x={shiftBadgeX - 64}
+                  y={padT - 15}
+                  width="128"
+                  height="18"
+                  rx="9"
+                  fill="rgba(255, 77, 109, 0.16)"
+                  stroke="var(--change)"
+                  strokeWidth="0.8"
+                />
+                <text x={shiftBadgeX} y={padT - 3} textAnchor="middle" fill="var(--change)" fontSize="8.5" fontWeight="700" fontFamily={MONO}>
+                  SHIFT: {shortDate(ce.date).toUpperCase()} ({ce.delta > 0 ? `+${ce.delta}` : ce.delta})
+                </text>
+              </>
+            )}
+
+            {areaPath && <path d={areaPath} fill={`url(#metricAreaGrad-${activeSeries.metric})`} />}
+            {pts.length >= 2 && <path d={linePath} fill="none" stroke={activeColor} strokeWidth="2.4" strokeLinejoin="round" />}
+
+            {pts.map((p, i) => {
+              const selected = hoveredIdx === i;
+              return (
+                <g
+                  key={p.date}
+                  className="cursor-pointer"
+                  onMouseEnter={() => setHoveredIdx(i)}
+                  onClick={() => onOpenRecord(p.record_id, 'raw')}
+                >
+                  <circle cx={mx(i)} cy={my(p.value)} r={10} fill="transparent" />
+                  <circle
+                    cx={mx(i)}
+                    cy={my(p.value)}
+                    r={selected ? 5.8 : 3.2}
+                    fill={activeColor}
+                    stroke="var(--bg)"
+                    strokeWidth="1.6"
+                  />
+                  {(i % labelEvery === 0 || i === pts.length - 1) && (
+                    <text x={mx(i)} y={H - 8} textAnchor="middle" fill="var(--t3)" fontSize="9" fontFamily={MONO}>
+                      {shortDate(p.date)}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono text-t3">
+          <span>
+            Median: <strong className="text-t1">{formatMetricValue(activeSeries.metric, activeSeries.median, activeSeries.unit)}</strong> ·
+            Range: {formatMetricValue(activeSeries.metric, activeSeries.min, activeSeries.unit)} –{' '}
+            {formatMetricValue(activeSeries.metric, activeSeries.max, activeSeries.unit)}
+          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            {activeSeries.normal_low != null && activeSeries.normal_high != null && (
+              <span className="text-ok">
+                ▬ Normal range: {formatMetricValue(activeSeries.metric, activeSeries.normal_low, activeSeries.unit)}–
+                {formatMetricValue(activeSeries.metric, activeSeries.normal_high, activeSeries.unit)}
+              </span>
+            )}
+            {ce && <span className="text-change">● {ce.label} from {shortDate(ce.date)}</span>}
+          </div>
+        </div>
+      </div>
+
+      {/* Compact metric sparkline cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+        {seriesList.map((s, idx) => {
+          const col = METRIC_ACCENTS[idx % METRIC_ACCENTS.length];
+          const selected = s.metric === activeSeries.metric;
+          return (
+            <button
+              key={s.metric}
+              type="button"
+              onClick={() => {
+                setSelectedKey(s.metric);
+                setHoveredIdx(null);
+              }}
+              className="rounded-2xl p-4 text-left flex flex-col justify-between gap-2 transition-transform hover:-translate-y-0.5"
+              style={{
+                backgroundColor: 'var(--s1)',
+                border: selected ? `1.5px solid ${col}` : '1px solid var(--border)',
+              }}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-mono text-[9.5px] uppercase tracking-wider text-t3 truncate">{s.title}</div>
+                  <div className="mt-1 font-serif text-[22px] leading-tight text-t1">
+                    {formatMetricValue(s.metric, s.latest.value, s.unit)}
+                  </div>
+                </div>
+                {s.change_event && (
+                  <span
+                    className="shrink-0 font-mono text-[9px] font-bold px-1.5 py-0.5 rounded-full"
+                    style={{ backgroundColor: 'rgba(255,77,109,0.14)', color: 'var(--change)' }}
+                  >
+                    SHIFT
+                  </span>
+                )}
+              </div>
+
+              <MetricSparkline series={s} accent={col} />
+
+              <div className="flex items-center justify-between font-mono text-[9.5px] text-t3">
+                <span>Med {formatMetricValue(s.metric, s.median, s.unit)}</span>
+                <span>{s.total_days}d · {shortDate(s.latest.date)}</span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
 export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onOpenRecord, onOpenGraphBranch }) => {
   const { sleep_shift: shift, experiment, hypotheses, screen } = insights;
+  const metricSeries = insights.metric_series ?? [];
   const days = insights.days.filter((d) => d.sleep !== null);
+  const hasSleepStory = days.length > 0;
   const [filterType, setFilterType] = useState<'all' | 'change' | 'relationship' | 'experiment'>('all');
 
   // The branch the running experiment belongs to (the headache question in the demo).
@@ -52,6 +403,11 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
   const topHyp = focusHyps[0];
   const shortSleep = findHyp(hypotheses, 'sleep_min', focusBranchId ?? undefined);
   const lowWater = findHyp(hypotheses, 'water_ml', focusBranchId ?? undefined);
+  const latestMetricShift = useMemo(() => {
+    const withCe = metricSeries.filter((s) => s.change_event !== null);
+    if (!withCe.length) return null;
+    return withCe.sort((a, b) => (b.change_event?.date ?? '').localeCompare(a.change_event?.date ?? ''))[0];
+  }, [metricSeries]);
 
   const shiftIdx = shift ? days.findIndex((d) => d.date >= shift.date) : -1;
   const isCounterexample = (d: (typeof days)[number]) =>
@@ -105,43 +461,84 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
   const screenWeeks = screen.weeks.slice(-10);
   const screenMax = Math.max(1, ...screenWeeks.map((w) => w.avg_min));
 
-  const kpis: Array<{ icon: React.ReactNode; label: string; value: string; sub: string; accent: string; rec?: string | null }> = [
-    {
-      icon: <Moon className="w-4 h-4 text-change" />,
-      label: 'SLEEP SHIFT',
-      value: shift ? `${shift.delta_min} min` : 'None yet',
-      sub: shift
-        ? `${hm(shift.before_median_min)} normal → ${hm(shift.after_median_min)} from ${shortDate(shift.date)}`
-        : 'No sleep change detected so far',
-      accent: 'var(--change)',
-      rec: shift?.record_ids[0],
-    },
-    {
-      icon: <Flame className="w-4 h-4 text-ok" />,
-      label: 'TOP HEADACHE DRIVER',
-      value: topHyp?.k != null && topHyp.n != null ? `${topHyp.k} of ${topHyp.n}` : 'Not enough data',
-      sub: topHyp ? `${topHyp.label}: ${topHyp.claim.replace(/^\d+ of \d+ /, '')}` : 'Log a few more days',
-      accent: 'var(--ok)',
-      rec: topHyp?.record_ids[0],
-    },
-    {
-      icon: <Lock className="w-4 h-4 text-branchOpen" />,
-      label: 'LOCKED EXPERIMENT',
-      value: experiment ? `${experiment.adherence_pct}%` : 'None',
-      sub: experiment
-        ? `adherence · night ${experiment.days_elapsed} of ${experiment.duration_days}`
-        : 'No locked experiment yet',
-      accent: 'var(--branch-open)',
-      rec: last(experiment?.nights.filter((n) => n.record_id) ?? [])?.record_id,
-    },
-    {
-      icon: <Sparkles className="w-4 h-4 text-subCyan" />,
-      label: 'VERIFIED KNOWLEDGE',
-      value: `${insights.knowledge_count} Verified`,
-      sub: 'Decided in Python against a locked criterion',
-      accent: 'var(--sub-cyan)',
-    },
-  ];
+  const hasScreenOrExpRow = screenWeeks.length > 0 || hypotheses.length > 0 || experiment !== null;
+
+  const kpis: Array<{ icon: React.ReactNode; label: string; value: string; sub: string; accent: string; rec?: string | null }> = hasSleepStory
+    ? [
+        {
+          icon: <Moon className="w-4 h-4 text-change" />,
+          label: 'SLEEP SHIFT',
+          value: shift ? `${shift.delta_min} min` : 'None yet',
+          sub: shift
+            ? `${hm(shift.before_median_min)} normal → ${hm(shift.after_median_min)} from ${shortDate(shift.date)}`
+            : 'No sleep change detected so far',
+          accent: 'var(--change)',
+          rec: shift?.record_ids[0],
+        },
+        {
+          icon: <Flame className="w-4 h-4 text-ok" />,
+          label: 'TOP HEADACHE DRIVER',
+          value: topHyp?.k != null && topHyp.n != null ? `${topHyp.k} of ${topHyp.n}` : 'Not enough data',
+          sub: topHyp ? `${topHyp.label}: ${topHyp.claim.replace(/^\d+ of \d+ /, '')}` : 'Log a few more days',
+          accent: 'var(--ok)',
+          rec: topHyp?.record_ids[0],
+        },
+        {
+          icon: <Lock className="w-4 h-4 text-branchOpen" />,
+          label: 'LOCKED EXPERIMENT',
+          value: experiment ? `${experiment.adherence_pct}%` : 'None',
+          sub: experiment
+            ? `adherence · night ${experiment.days_elapsed} of ${experiment.duration_days}`
+            : 'No locked experiment yet',
+          accent: 'var(--branch-open)',
+          rec: last(experiment?.nights.filter((n) => n.record_id) ?? [])?.record_id,
+        },
+        {
+          icon: <Sparkles className="w-4 h-4 text-subCyan" />,
+          label: 'VERIFIED KNOWLEDGE',
+          value: `${insights.knowledge_count} Verified`,
+          sub: 'Decided in Python against a locked criterion',
+          accent: 'var(--sub-cyan)',
+        },
+      ]
+    : [
+        {
+          icon: <TrendingDown className="w-4 h-4 text-change" />,
+          label: latestMetricShift ? `${latestMetricShift.title.toUpperCase()} SHIFT` : 'DETECTED SHIFTS',
+          value: latestMetricShift?.change_event
+            ? `${latestMetricShift.change_event.delta > 0 ? '+' : ''}${latestMetricShift.change_event.delta}`
+            : 'None yet',
+          sub: latestMetricShift?.change_event
+            ? `${latestMetricShift.change_event.label} from ${shortDate(latestMetricShift.change_event.date)}`
+            : 'Import 14+ days for PELT change detection',
+          accent: 'var(--change)',
+          rec: latestMetricShift?.change_event?.record_ids[0],
+        },
+        {
+          icon: <HeartPulse className="w-4 h-4 text-ok" />,
+          label: 'TRACKED SIGNALS',
+          value: `${metricSeries.length} Metrics`,
+          sub: metricSeries.length
+            ? metricSeries.slice(0, 3).map((s) => s.title).join(' · ') + (metricSeries.length > 3 ? ` +${metricSeries.length - 3}` : '')
+            : 'Upload Apple Health or connect Google Health',
+          accent: 'var(--ok)',
+          rec: metricSeries[0]?.latest.record_id,
+        },
+        {
+          icon: <BarChart3 className="w-4 h-4 text-branchOpen" />,
+          label: 'OBSERVATIONS STORED',
+          value: insights.coverage.total_observations.toLocaleString(),
+          sub: insights.coverage.days ? `Across ${insights.coverage.days} calendar days` : 'No imported observations yet',
+          accent: 'var(--branch-open)',
+        },
+        {
+          icon: <Sparkles className="w-4 h-4 text-subCyan" />,
+          label: 'VERIFIED KNOWLEDGE',
+          value: `${insights.knowledge_count} Verified`,
+          sub: 'Decided in Python against a locked criterion',
+          accent: 'var(--sub-cyan)',
+        },
+      ];
 
   const insightFeed = useMemo(() => {
     const feed: Array<{
@@ -154,7 +551,9 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
       records: string[];
       branchId?: string;
     }> = [];
+    const seenChangeIds = new Set<string>();
     if (shift) {
+      seenChangeIds.add(shift.change_event_id);
       feed.push({
         id: shift.change_event_id,
         type: 'change',
@@ -166,6 +565,24 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
         )} over the next ${shift.post_window_days} days.`,
         records: shift.record_ids.slice(0, 4),
         branchId: focusBranchId ?? undefined,
+      });
+    }
+    for (const s of metricSeries) {
+      const ce = s.change_event;
+      if (!ce || seenChangeIds.has(ce.id)) continue;
+      seenChangeIds.add(ce.id);
+      feed.push({
+        id: ce.id,
+        type: 'change',
+        badge: `CHANGE POINT · ${s.title.toUpperCase()}`,
+        color: 'var(--change)',
+        title: `${ce.label} starting ${shortDate(ce.date)}`,
+        detail: `Median shifted from ${formatMetricValue(s.metric, ce.before_median, s.unit)} to ${formatMetricValue(
+          s.metric,
+          ce.after_median,
+          s.unit
+        )}.`,
+        records: ce.record_ids.slice(0, 4),
       });
     }
     for (const h of focusHyps) {
@@ -195,7 +612,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
       });
     }
     return feed;
-  }, [shift, focusHyps, focusBranchId, graph]);
+  }, [shift, metricSeries, focusHyps, focusBranchId, graph]);
 
   const visibleFeed = insightFeed.filter((item) => filterType === 'all' || item.type === filterType);
 
@@ -260,7 +677,26 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
         ))}
       </div>
 
-      {/* 2. SLEEP CHART + SLEEP/WATER SCATTER */}
+      {/* 2. ADAPTIVE METRIC CHARTS FIRST FOR WATCH-ONLY / NON-SLEEP ACCOUNTS */}
+      {!hasSleepStory && metricSeries.length > 0 && (
+        <TrackedMetricsSection seriesList={metricSeries} defaultSkipSleep={false} onOpenRecord={onOpenRecord} />
+      )}
+
+      {!hasSleepStory && metricSeries.length === 0 && (
+        <div
+          className="rounded-2xl p-6 text-center space-y-2"
+          style={{ backgroundColor: 'var(--s1)', border: '1px dashed var(--border-strong)' }}
+        >
+          <div className="font-mono text-[10.5px] uppercase tracking-wider text-branchOpen">No health signals imported yet</div>
+          <p className="text-[13px] text-t2 max-w-lg mx-auto">
+            Upload your Apple Health export or connect Fitbit / Pixel Watch in <strong>Data &amp; help</strong> to plot
+            steps, heart rate, HRV, active energy, sleep, and PELT change points here.
+          </p>
+        </div>
+      )}
+
+      {/* 2B. SLEEP CHART + SLEEP/WATER SCATTER (when sleep data exists) */}
+      {hasSleepStory && (
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         <div
           className="xl:col-span-7 rounded-2xl p-5 flex flex-col justify-between"
@@ -494,8 +930,10 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
           </svg>
         </div>
       </div>
+      )}
 
       {/* 3. SCREEN TIME + EVIDENCE STRENGTH + EXPERIMENT NIGHTS */}
+      {hasScreenOrExpRow && (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div
           className="rounded-2xl p-5 flex flex-col justify-between"
@@ -657,6 +1095,12 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
           )}
         </div>
       </div>
+      )}
+
+      {/* 3B. ALL TRACKED HEALTH METRICS (when sleep story is shown above) */}
+      {hasSleepStory && metricSeries.length > 0 && (
+        <TrackedMetricsSection seriesList={metricSeries} defaultSkipSleep={true} onOpenRecord={onOpenRecord} />
+      )}
 
       {/* 4. FINDINGS FEED */}
       <div className="space-y-3.5 pb-6">

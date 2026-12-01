@@ -62,5 +62,9 @@ New `backend/integrations/workspace_tests.py` and UI `WorkspaceTests.tsx`.
 - Added `googlehealth.health_metrics_and_measurements.readonly` to Google Health OAuth scopes alongside `sleep` and `activity_and_fitness`.
 - Extended `backend/integrations/google_health.py` and `backend/integrations/google_health_sim.py` to import 6 additional daily metrics (`distance_km`, `active_energy_kcal`, `exercise_min`, `heart_rate_bpm`, `resting_hr_bpm`, `hrv_ms`) using 14-day chunking for high-frequency `dailyRollUp` endpoints (`heart-rate`, `active-minutes`, `calories-in-heart-rate-zone`) and graceful 403/404 fallback. Updated README OAuth scope instructions and frontend card copy.
 
+### Adaptive Insights metric charts (`feat/insights-metric-charts`, Parikshit)
+- Added Python-computed `metric_series` to `GET /api/insights` (`backend/analysis/insights.py`): latest 30 recorded days, median/min/max, MAD normal range, latest PELT change event, and clickable provenance IDs for every continuous tracked metric.
+- Updated `InsightsView.tsx` with an interactive featured metric chart, metric selector pills, sparkline cards grid, Watch-only adaptive KPI strip, and PELT change-event findings across all tracked metrics.
+
 ## Repo housekeeping (1 Dec)
 All env files are git-ignored, and `.env.example` is no longer in the repo. Setting names are in [[Environment Setup]]. **Never put a real key in any committed file.**
