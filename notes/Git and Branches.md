@@ -10,6 +10,7 @@ Remote: https://github.com/MayankDev-11/branchingBAD (**public**).
 
 ## How we work
 - Pull `main` before each session. Work on your own branch; merge to `main` through a pull request.
+- Enable the wHACKiest Git hooks once per machine (`python -m whackiest install` → `core.hooksPath = .githooks`). Commits follow `<prefix>: <description>` using the 9 wHACKiest prefixes (`whack`, `unbreak`, `polish`, `brainwave`, `experiment`, `blueprint`, `scribble`, `tune`, `checkpoint`).
 - Keep `frontend/src/contracts/` identical to `contracts/`.
 - **Obsidian `notes/` workflow (this project only):** When editing notes locally, rename in place with your suffix (`_P` Parikshit, `_M` Mayank, `_S` Satwik — no duplicate copies). Before pushing `notes/`, pull latest `notes/` from the repo, merge into the canonical unsuffixed files, remove all `_P`/`_M`/`_S` files, and push. `notes/` will be removed before final judge evaluation.
 
@@ -29,6 +30,11 @@ Remote: https://github.com/MayankDev-11/branchingBAD (**public**).
 | #19 | PostgreSQL migration (Phase 1), unified per-user `rt_user_<hash>` schemas & empty real accounts (Phase 2), expanded 18-metric Apple Health importer, agent notes rules |
 | #20 | Mayank's redesigned public Landing/Auth pages and themed `RootTraceMark` logo |
 | #21 | Satwik's `feat/evidence-day-chips` (`evidenceMeta.ts`, evidence day chips in `InvestigationPanel.tsx`, 6 unit tests) |
+| #22 | Synced all Obsidian notes with PRs #18-#21 and PostgreSQL architecture (`cbb6392`) |
+| #24 | Parikshit + Mayank: Google Health vitals/activity scopes, adaptive Insights `metric_series` charts, landing/signup updates, and concurrent new-account DDL race fix (`61aa2a3`) |
+| #25 | Mayank: graph viewport auto-framing (`BranchViewport`, `customBranchBounds`, `viewportForBranch`, `daae5e0` → `83d3657`) |
+| #26, #27 | Parikshit + Satwik: Brownie Challenge 1 (`whackiest/` Git hooks + Personalized README GitHub Action) and Satwik's Habit Branch + n8n Telegram engine (`0bc7d9b`, followed by auto-README `6530e09`) |
+| Bedrock PR | Mayank + Parikshit: Bedrock evidence-backed New Branch drafts (`155171c`), `boto3` in root `requirements.txt`, and full notes sync (`merge/bedrock-and-notes`) |
 
 ## Never commit
 Any `.env` file, keys or tokens, `*.db`, `data/secrets/`, real health exports (`export.zip`, `export.xml`, `export_cda.xml`, `apple_health_export/`), `node_modules/`, `dist/`.

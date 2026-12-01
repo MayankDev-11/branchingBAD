@@ -14,7 +14,7 @@ Back to [[00 Home]]
 - **Data routes need sign-in** since `combined-ui`, matching Satwik's design. Tests sign in via `/api/auth/demo`.
 - **Apple Health import** runs via both `POST /api/import/apple-health` (into the signed-in user's own PostgreSQL schema `rt_user_<hash>`) and CLI (`rt_apple_cli`), separate from `rt_demo`.
 - **PostgreSQL multi-schema architecture (PR #19):** Kept one PostgreSQL database with isolated schemas (`rt_auth`, `rt_demo`, `rt_user_<hash>`, `rt_workspace`, `rt_connections`, `rt_audio`) instead of separate databases per user, so cloud hosts like Neon can pool cleanly. Unified Apple Health and Google Health per user in `rt_user_<hash>` (returning `null` for unlogged metrics) so all of a user's wearables feed one timeline while Google `disconnect(delete_data=true)` deletes only Google rows.
-- **No AWS Bedrock credits:** Hackathon sponsors gave ElevenLabs and n8n credits (not AWS). Active LLM path stays on Gemini (free tier) + Microsoft Presidio locally (planned by Mayank) + Python citation validator; n8n planned for async check-in nudges and weekly report delivery.
+- **AI providers & n8n (updated 1 Dec):** Both Amazon Bedrock (`ROOTTRACE_AI_PROVIDER=bedrock`, default; shared `backend/ai/bedrock.py` reading `AWS_REGION` default `ap-south-1`, Guardrails + Presidio scrubbing) and Gemini free tier (`ROOTTRACE_AI_PROVIDER=gemini`) are wired; Satwik also built the PostgreSQL Habit Branch + n8n Telegram reminder workflow (`backend/integrations/habits.py`). AWS hosting/S3 remain not live.
 
 ## Bugs hit and fixes
 - **uvloop won't build on Windows:** added a platform marker.
@@ -58,3 +58,12 @@ Keep the opening green hero full-screen with section navigation below it. Both a
 - **Host-repo domain isolation in README analyzer:** Embedded `whackiest/` analyzer files are excluded from host-repo keyword scanning when application source files exist, preventing self-referential fintech/AI keyword lists from biasing a host repo's detected category.
 - **Preservation-first README safety:** Rich existing READMEs default to `preserve-first` mode (updating only the managed `<!-- whackiest:auto-section:start/end -->` block), while `full` mode adapts section blueprints per project archetype (`ai_ml`, `fintech`, `web_app`, `dev_tool`, hybrids) and enforces a post-generation heading & `<!-- whackiest:preserve:start/end -->` guard.
 
+## 2026-12-01 Graph Branch Framing (PR #25) & Habit Branch + n8n Telegram (PR #27)
+- **Viewport framing (`daae5e0`):** Moved branch framing into `BranchViewport` (`ResizeObserver`) + `customBranchBounds` (`layoutEngine.ts`) + `viewportForBranch` (`graphMath.ts`) so newly created branches stay visible on 400+ day timelines when the drawer resizes the canvas.
+- **Habit storage split (`habits.py`):** Kept habit config/check-ins/notifications in `rt_workspace` while isolating Fernet-encrypted Telegram/WhatsApp/email targets in `rt_connections.habit_channel_links` so notification audit logs (`sent_payload`) never store raw targets. Enforced unique `idempotency_key` and expiring one-use `done_token`/`skip_token` callbacks, plus biometric `auto_verified` check-ins.
+
+## Bedrock investigation decisions (`155171c`)
+
+Claude (`BEDROCK_MODEL_ID` via shared `backend/ai/bedrock.py`, requiring `BEDROCK_GUARDRAIL_ID`/`BEDROCK_GUARDRAIL_VERSION` and `boto3>=1.40,<2` in root `requirements.txt`) chooses the outcome, candidate metrics, direction, and draft order. Python compares paired days over up to 60 days from `health_connection(user)` and requires at least 10 pairs with at least three observations in each of the 4 comparison cells before scoring. Branch closures fall back in priority order `user_note` → `completed_test` → `status_only` for future account-scoped drafts, and `branches.py:_detail()` clears stale scores if reimports remove cited `record_ids`.
+
+New Branch accepts an empty Claude ranking and shows guidance. Unknown selections are discarded individually, and a recognized question with an untracked outcome does not produce factor cards. The prior-day buffer is used for alignment and excluded from reported coverage.

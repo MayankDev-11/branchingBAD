@@ -6,7 +6,10 @@ from contextlib import closing
 from dotenv import load_dotenv
 
 from backend.ai.gemini import GeminiUnavailable, propose_drafts
-from backend.ai.knowledge_catalog import TOPICS, URINARY, around_lunch, mentioned_metrics, prospective_test
+from backend.ai.knowledge_catalog import (
+    TOPICS, URINARY, around_lunch, medical_request, mentioned_metrics, off_topic_question,
+    prospective_test, question_outcome,
+)
 from backend.data import generate_demo
 from backend.data.db import connect
 from backend.data.metrics import METRICS
@@ -19,18 +22,30 @@ from backend.integrations.branch_evidence import (
     workspace_question_guidance,
     workspace_test_questions,
 )
+from backend.privacy.questions import is_red_flag
 
 class DraftsUnavailable(ValueError):
     pass
 
 
-def can_generate(payload):
+def draft_provider():
     load_dotenv()
+    return os.getenv("ROOTTRACE_AI_PROVIDER", "bedrock").strip().lower()
+
+
+def can_generate(payload):
+    if payload["branch_type"] != "investigation" or payload.get("lifecycle", "open") != "open":
+        return False
+    provider = draft_provider()
+    if provider == "bedrock":
+        title = payload["title"]
+        return not (
+            is_red_flag(title) or medical_request(title) or off_topic_question(title)
+            or question_outcome(title, payload.get("outcome", "auto")) == URINARY
+        )
     outcome = workspace_outcome(payload)
     return (
-        os.getenv("ROOTTRACE_AI_PROVIDER", "bedrock").strip().lower() == "gemini"
-        and payload["branch_type"] == "investigation"
-        and payload.get("lifecycle", "open") == "open"
+        provider == "gemini"
         and outcome in TOPICS and outcome != URINARY
         and not workspace_question_guidance(payload)
         and any(metric != outcome for metric in workspace_metrics(payload, outcome))
@@ -102,6 +117,7 @@ def generate_workspace_drafts(payload, clock):
         linked_metrics.append(outcome)
     return {
         **payload,
+        "draft_provider": "gemini",
         "metrics": list(dict.fromkeys(linked_metrics)),
         "ai_drafts": drafts,
         "draft_outcome": outcome,

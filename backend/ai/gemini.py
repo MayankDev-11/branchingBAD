@@ -9,6 +9,8 @@ import httpx
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend.ai.bedrock import new_bedrock_client
+
 MODEL_ID = "gemini-3.5-flash-lite"
 ENDPOINT = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL_ID}:generateContent"
 SYSTEM = (
@@ -101,12 +103,7 @@ def _translate_gemini(source: str, system: str, api_key: str) -> str:
 
 
 def _translate_bedrock(source: str, system: str, model_id: str) -> str:
-    from boto3 import client
-    from botocore.config import Config
-
-    bedrock = client("bedrock-runtime", region_name="ap-south-1", config=Config(
-        connect_timeout=5, read_timeout=20, retries={"total_max_attempts": 2},
-    ))
+    bedrock = new_bedrock_client(read_timeout=20)
     response = bedrock.converse(
         modelId=model_id,
         system=[{"text": f"{system} Output only the translated text."}],

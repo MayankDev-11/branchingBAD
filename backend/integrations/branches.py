@@ -17,16 +17,18 @@ from backend.auth.dependencies import CurrentUser, get_current_user
 from backend.data.metrics import METRICS
 from backend.data.queries import build_record
 from backend.data.store import health_connection, store
-from backend.integrations.branch_drafts import DraftsUnavailable, can_generate, generate_workspace_drafts
+from backend.integrations.bedrock_drafts import BedrockDraftUnavailable, generate_bedrock_drafts
+from backend.integrations.branch_drafts import DraftsUnavailable, can_generate, draft_provider, generate_workspace_drafts
 from backend.integrations.branch_evidence import (
+    add_factor_readings,
     workspace_drafts_match,
     workspace_hypotheses,
     workspace_metrics,
     workspace_outcome,
     workspace_question_guidance,
 )
-from backend.integrations.knowledge_store import initialize_knowledge, knowledge_entries, remember_resolution
-from backend.integrations.workspace_tests import cancel_active_workspace_test, has_active_workspace_test
+from backend.integrations.knowledge_store import initialize_knowledge, knowledge_entries, remember_resolution, resolution_context
+from backend.integrations.workspace_tests import cancel_active_workspace_test, has_active_workspace_test, latest_completed_test
 from backend.routes.branches import get_branch as demo_branch
 from backend.routes.experiments import AdvanceBody, advance as advance_demo, reset as reset_demo
 from backend.routes.graph import get_graph as demo_graph
@@ -118,11 +120,26 @@ def _detail(branch_id: str, payload: dict, user: CurrentUser | None = None) -> d
     }
     if guidance := workspace_question_guidance(payload):
         return {**detail, "guidance": guidance}
-
     readings = []
     with health_connection(user) as (conn, clock, _):
-        end = min(payload["start_date"], clock.isoformat())
+        end = min(date.fromisoformat(payload["start_date"]), clock)
         hypotheses = workspace_hypotheses(conn, payload, clock)
+        if payload.get("draft_provider") == "bedrock" and hypotheses:
+            ids = {record_id for item in hypotheses for claim in item["claims"] for record_id in claim["record_ids"]}
+            if ids:
+                available = {row["id"] for row in conn.execute(
+                    "SELECT id FROM observations WHERE id = ANY(%s) AND is_excluded = 0", (list(ids),)
+                )}
+                if ids - available:
+                    # A source reimport can remove readings used by an earlier draft.
+                    hypotheses = [item if all(set(claim["record_ids"]) <= available for claim in item["claims"])
+                                  else {key: value for key, value in {**item, "claims": []}.items()
+                                        if key not in {"confidence", "comparison"}}
+                                  for item in hypotheses]
+                    detail["draft_summary"] = "Some linked readings changed. Regenerate the drafts to update the comparison."
+            if payload.get("draft_summary") and "draft_summary" not in detail:
+                detail["draft_summary"] = payload["draft_summary"]
+            hypotheses = [add_factor_readings(conn, item, end) for item in hypotheses]
         metrics = workspace_metrics(payload, outcome)
         if metrics and payload["branch_type"] == "investigation" and outcome in METRICS and outcome not in metrics:
             metrics = [*metrics, outcome]
@@ -130,7 +147,7 @@ def _detail(branch_id: str, payload: dict, user: CurrentUser | None = None) -> d
             rows = conn.execute(
                 "SELECT id FROM observations WHERE metric = %s AND date <= %s AND is_excluded = 0 "
                 "ORDER BY date DESC, id DESC LIMIT 2",
-                (metric, end),
+                (metric, end.isoformat()),
             )
             for row in rows:
                 record = build_record(conn, row["id"], clock)
@@ -161,10 +178,29 @@ def _with_workspace(graph: dict, user: CurrentUser) -> dict:
         if lifecycle == "resolved":
             graph["knowledge"].append({
                 "id": f"kn_{branch_id}", "date": payload["closed_date"],
-                "statement": payload["resolution"], "confidence": "user note",
+                "statement": payload["resolution"], "confidence": {
+                    "completed_test": "check-in result", "status_only": "status recorded",
+                }.get(payload.get("resolution_source"), "user note"),
             })
     graph["knowledge"].sort(key=lambda item: item["date"])
     return graph
+
+
+def _generate_drafts(payload: dict, user: CurrentUser, branch_id: str | None = None) -> dict:
+    if not can_generate(payload):
+        raise DraftsUnavailable("AI drafts need an open investigation about a trackable health pattern.")
+    if draft_provider() != "bedrock":
+        if payload.get("draft_provider") == "bedrock":
+            payload = {**payload, "metrics": payload.get("requested_metrics", payload["metrics"])}
+            for key in ("draft_provider", "draft_outcome", "draft_summary", "draft_guidance", "bedrock_hypotheses"):
+                payload.pop(key, None)
+        return generate_workspace_drafts(payload, store.clock)
+
+    def load_memory(outcome):
+        with closing(_connect()) as conn:
+            return resolution_context(conn, user.id, outcome, branch_id)
+
+    return generate_bedrock_drafts(payload, user, load_memory)
 
 
 @router.post("/branches", status_code=201)
@@ -177,7 +213,11 @@ def create_branch(body: BranchInput, user: User, response: Response) -> dict:
     draft_error = None
     if body.generate_drafts and not body.hypotheses and can_generate(payload):
         try:
-            payload = generate_workspace_drafts(payload, store.clock)
+            payload = _generate_drafts(payload, user)
+        except BedrockDraftUnavailable as exc:
+            draft_error = str(exc)
+            if exc.sent_to_ai:
+                payload["draft_sent_to_ai"] = exc.sent_to_ai
         except (DraftsUnavailable, GeminiUnavailable) as exc:
             draft_error = str(exc)
     branch_id = f"br_custom_{uuid4().hex}"
@@ -248,6 +288,7 @@ def _draft_context(user_id: str, branch_id: str, payload: dict) -> dict:
         "can_generate": can_generate(payload),
         "sent_to_ai": payload.get("draft_sent_to_ai", "") if workspace_drafts_match(payload, outcome) else "",
         "related_resolutions": related,
+        "provider": payload.get("draft_provider") or draft_provider(),
     }
 
 
@@ -279,10 +320,10 @@ def regenerate_branch_drafts(branch_id: str, user: User, response: Response) -> 
         if has_active_workspace_test(conn, user.id, branch_id):
             raise HTTPException(409, "Finish or cancel the active test before changing its hypotheses.")
     try:
-        payload = generate_workspace_drafts(original, store.clock)
+        payload = _generate_drafts(original, user, branch_id)
     except DraftsUnavailable as exc:
         raise HTTPException(422, str(exc)) from None
-    except GeminiUnavailable as exc:
+    except (GeminiUnavailable, BedrockDraftUnavailable) as exc:
         raise HTTPException(503, str(exc)) from None
 
     with closing(_connect()) as conn, conn:
@@ -304,8 +345,6 @@ def regenerate_branch_drafts(branch_id: str, user: User, response: Response) -> 
 @router.post("/branches/{branch_id}/transition")
 def transition_branch(branch_id: str, body: BranchTransition, user: User, response: Response) -> dict:
     response.headers["Cache-Control"] = "no-store"
-    if body.action == "resolve" and not body.resolution:
-        raise HTTPException(422, "Add a resolution note before merging into the timeline.")
     lifecycle = "resolved" if body.action == "resolve" else "dissolved"
     resolution = body.resolution if lifecycle == "resolved" else None
     today = store.clock if user.is_demo else date.today()
@@ -318,9 +357,21 @@ def transition_branch(branch_id: str, body: BranchTransition, user: User, respon
             raise HTTPException(404, "Workspace branch not found.")
         payload = json.loads(row["payload"])
         previous = payload.get("lifecycle", "open")
-        if previous != "open" and (previous != lifecycle or payload.get("resolution") != resolution):
+        if previous != "open" and (previous != lifecycle
+                                   or (resolution is not None and payload.get("resolution") != resolution)):
             raise HTTPException(409, "This branch is already closed.")
         if previous == "open":
+            if lifecycle == "resolved":
+                result = latest_completed_test(conn, user.id, branch_id)
+                payload["resolution_test"] = result
+                if resolution:
+                    payload["resolution_source"] = "user_note"
+                elif result:
+                    payload["resolution_source"] = "completed_test"
+                    resolution = f'{result["factor"]}: {result["summary"]}'
+                else:
+                    payload["resolution_source"] = "status_only"
+                    resolution = "Marked resolved. No additional resolution details recorded."
             payload.update(lifecycle=lifecycle, closed_date=max(today.isoformat(), payload["start_date"]),
                            resolution=resolution)
             conn.execute(

@@ -139,7 +139,6 @@ def test_workspace_transitions_keep_history_without_fabricating_factors(monkeypa
         assert [entry["lifecycle"] for entry in history] == ["open", "open"]
 
         first_action = f"/api/branches/{first['id']}/transition"
-        assert client.post(first_action, json={"action": "resolve"}).status_code == 422
         note = {"action": "resolve", "resolution": "Recorded for follow-up."}
         resolved = client.post(first_action, json=note)
         assert resolved.status_code == 200, resolved.text
@@ -148,6 +147,7 @@ def test_workspace_transitions_keep_history_without_fabricating_factors(monkeypa
         assert item["statement"] == note["resolution"]
         assert item["confidence"] == "user note"
         assert client.post(first_action, json=note).status_code == 200
+        assert client.post(first_action, json={"action": "resolve"}).status_code == 200
         notes = client.get("/api/knowledge").json()
         assert len(notes) == 1
         assert notes[0]["id"] == first["id"] and notes[0]["note"] == note["resolution"]

@@ -2,9 +2,9 @@
 tags: [roottrace, changes]
 updated: 2026-12-01
 ---
-# Latest changes: PRs 14-21 (through 1 Dec)
+# Latest changes: PRs 14-27 & Bedrock New Branch (through 1 Dec)
 
-Back to [[00 Home]]. Code checked on `main` (`35b46d9`) on 1 Dec: **196 backend PostgreSQL tests pass**, **8/8 frontend tests pass** (`layoutEngine.test.ts` + `evidenceMeta.test.ts`), `tsc -b` and `vite build` pass.
+Back to [[00 Home]]. Combined codebase verified on 1 Dec (`merge/bedrock-and-notes` / `155171c`): **10/10 frontend tests pass** (`layoutEngine.test.ts` + `evidenceMeta.test.ts`), `tsc -b` and `vite build` pass, **24/24 `whackiest/tests`** pass, and backend PostgreSQL tests (`test_insights.py`, `test_habits.py`, `test_bedrock_drafts.py`, etc.) cover all new integrations.
 
 ## Voice (PR #14 UI, PR #15 backend, Satwik)
 - New defaults: speech-to-text `scribe_v3`, text-to-speech `eleven_v4_turbo` (override with `ELEVENLABS_STT_MODEL` / `ELEVENLABS_TTS_MODEL`). Tests mock ElevenLabs; **these models were not tried live in this check**.
@@ -62,9 +62,21 @@ New `backend/integrations/workspace_tests.py` and UI `WorkspaceTests.tsx`.
 - Added `googlehealth.health_metrics_and_measurements.readonly` to Google Health OAuth scopes alongside `sleep` and `activity_and_fitness`.
 - Extended `backend/integrations/google_health.py` and `backend/integrations/google_health_sim.py` to import 6 additional daily metrics (`distance_km`, `active_energy_kcal`, `exercise_min`, `heart_rate_bpm`, `resting_hr_bpm`, `hrv_ms`) using 14-day chunking for high-frequency `dailyRollUp` endpoints (`heart-rate`, `active-minutes`, `calories-in-heart-rate-zone`) and graceful 403/404 fallback. Updated README OAuth scope instructions and frontend card copy.
 
-### Adaptive Insights metric charts (`feat/insights-metric-charts`, Parikshit)
+### Adaptive Insights metric charts & landing/signup updates (PR #24, Parikshit & Mayank)
 - Added Python-computed `metric_series` to `GET /api/insights` (`backend/analysis/insights.py`): latest 30 recorded days, median/min/max, MAD normal range, latest PELT change event, and clickable provenance IDs for every continuous tracked metric.
 - Updated `InsightsView.tsx` with an interactive featured metric chart, metric selector pills, sparkline cards grid, Watch-only adaptive KPI strip, and PELT change-event findings across all tracked metrics.
+- Merged `feat/landing-navigation` (full-screen hero, smooth section arrows, optional signup wearable buttons) and fixed the concurrent new-account `GET /api/graph` DDL race (`CREATE OR REPLACE TRIGGER` + `pg_class`/`pg_namespace` check).
+
+### Graph viewport auto-framing (PR #25, Mayank)
+- Added `BranchViewport` (`ResizeObserver`), `customBranchBounds` (`layoutEngine.ts`), and `viewportForBranch` (`graphMath.ts`) so newly created or selected investigation branches stay centered on 400+ day timelines when the drawer opens (+1 `layoutEngine.test.ts` test).
+
+### Brownie Challenge 1 & Habit Branch + n8n Telegram Engine (PR #27, Parikshit & Satwik)
+- **wHACKiest Toolkit (`whackiest/`, `.githooks/`, `.github/actions/personalized-readme/`, `.github/workflows/personalized-readme.yml`):** Zero-dependency Python 3 pre-commit/prepare-commit-msg/commit-msg Git hooks classifying staged diffs into all 9 wHACKiest prefixes (`whack`, `unbreak`, `polish`, `brainwave`, `experiment`, `blueprint`, `scribble`, `tune`, `checkpoint`) with ambiguity/split handling + reusable GitHub Action that generates/maintains category-adaptive READMEs while preserving human docs (24/24 tests; fired automatically on PR #27 merge as `6530e09`).
+- **Habit Branch Engine & n8n Telegram (`backend/integrations/habits.py`, `HabitPanel.tsx`, `NewBranchModal.tsx`, `InvestigationPanel.tsx`):** PostgreSQL habit tables (`workspace_habits`, `workspace_habit_check_ins`, `workspace_habit_notifications`) + Fernet-encrypted `habit_channel_links` in `rt_connections`, biometric auto-verification, idempotent n8n Telegram reminder dispatch with expiring one-use callback tokens, and SQLite → PostgreSQL UI copy fixes (4/4 `test_habits.py` pass).
+
+### Bedrock evidence-backed New Branch drafts (`155171c`, Mayank)
+- Added `backend/ai/bedrock.py` (`new_bedrock_client`, `AWS_REGION` default `ap-south-1`), `backend/integrations/bedrock_drafts.py` (two-step Bedrock Converse with `interpret_investigation` and `submit_drafts` forced tools, Presidio scrubbing, Bedrock Guardrails, 60-day account-scoped paired-day comparisons via `health_connection(user)`, up to 3 same-account prior resolutions), optional `resolution` notes (`user_note` → `completed_test` → `status_only`), and `backend/integrations/tests/test_bedrock_drafts.py`.
+- Updated `contracts/api.md`, `InvestigationPanel.tsx` (`Claude drafts`/`Gemini drafts`, `Investigation summary`, structured `comparison` & `paired_days`, collapsible citations, optional resolution note), `evidenceMeta.ts` (+7th test in `evidenceMeta.test.ts` → **10/10** frontend tests), `GraphCanvas.tsx`, `types.ts`, and `api.ts`.
 
 ## Repo housekeeping (1 Dec)
 All env files are git-ignored, and `.env.example` is no longer in the repo. Setting names are in [[Environment Setup]]. **Never put a real key in any committed file.**

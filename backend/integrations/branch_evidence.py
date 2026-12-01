@@ -39,6 +39,7 @@ LABEL_ALIASES = {
 RECENT_DAYS = 14
 MIN_COMPARISON_GROUP = 3
 SCORE_WINDOWS = (21, 60)
+BEDROCK_WINDOW_DAYS = 60
 # These prompts use the same cutoffs as the demo comparisons they follow.
 DEMO_FACTOR_QUESTIONS = {
     ("headache", "sleep_min"): "Did you sleep less than 6 hours last night?",
@@ -51,6 +52,8 @@ DEMO_OUTCOME_QUESTIONS = {"sleep_min": "Did you sleep less than 6 hours and 50 m
 
 
 def workspace_outcome(payload):
+    if payload.get("draft_provider") == "bedrock" and payload.get("draft_outcome"):
+        return payload["draft_outcome"]
     return question_outcome(payload["title"], payload.get("outcome", "auto"))
 
 
@@ -66,6 +69,8 @@ def workspace_question_guidance(payload: dict) -> dict | None:
             "title": "This question needs clinical advice",
             "message": "RootTrace can compare tracking data. Ask a healthcare professional about diagnoses or treatment.",
         }
+    if payload.get("draft_guidance"):
+        return payload["draft_guidance"]
     if off_topic_question(title) or (
         payload["branch_type"] == "investigation" and outcome == "untracked"
         and not payload.get("metrics")
@@ -129,9 +134,11 @@ def _prior_day(metric: str, outcome: str) -> bool:
 def workspace_test_questions(payload: dict, hypothesis: dict) -> tuple[str, str] | None:
     if payload["branch_type"] != "investigation" or workspace_question_guidance(payload):
         return None
+    if hypothesis.get("factor_question") and hypothesis.get("outcome_question"):
+        return hypothesis["factor_question"], hypothesis["outcome_question"]
     outcome = workspace_outcome(payload)
     metric = _factor_metric(hypothesis.get("label", ""), workspace_metrics(payload, outcome))
-    if not metric or metric == outcome or not CHECK_INS[metric].factor or outcome not in CHECK_INS:
+    if not metric or metric == outcome or metric not in CHECK_INS or not CHECK_INS[metric].factor or outcome not in CHECK_INS:
         return None
     prior_day_prompts = {
         "caffeine_pm": "Did you have caffeine after 4 PM yesterday?",
@@ -159,6 +166,23 @@ def _snapshot(conn, metric_key, end):
         summary = f"Latest linked reading: {metric.display(values.iloc[-1])} on {values.index[-1].date()}."
         ids = ids.iloc[-1:]
     return [{"text": summary, "record_ids": ids.tolist()}]
+
+
+def add_factor_readings(conn, hypothesis: dict, end: date) -> dict:
+    """Show observed factor values when there is no paired comparison to cite."""
+    metric = METRICS.get(hypothesis.get("metric"))
+    if metric is None or hypothesis["claims"] or "confidence" in hypothesis:
+        return hypothesis
+    values, ids = load_series(conn, metric.key, end - timedelta(days=BEDROCK_WINDOW_DAYS - 1), end)
+    if values.empty:
+        return hypothesis
+    if metric.binary:
+        text = f"{metric.display(1)} on {int((values == 1).sum())} of {len(values)} logged days."
+    elif len(values) == 1:
+        text = f"Recorded {metric.label(values.iloc[0])} on {values.index[0].date().isoformat()}."
+    else:
+        text = f"{metric.label(values.median())} was the median across {len(values)} logged days."
+    return {**hypothesis, "claims": [{"text": text, "record_ids": ids.tolist()}]}
 
 
 def _paired_evidence(conn, metric: str, outcome: str, end: date) -> tuple[list[dict], dict]:
@@ -238,6 +262,8 @@ def workspace_hypotheses(conn, payload, clock, *, include_context=False):
     outcome = workspace_outcome(payload)
     if workspace_question_guidance(payload):
         return []
+    if payload.get("draft_provider") == "bedrock":
+        return payload.get("bedrock_hypotheses", [])
     metrics = workspace_metrics(payload, outcome)
     factors = [metric for metric in metrics if metric != outcome]
     drafts = {draft["label"]: draft for draft in payload.get("ai_drafts", [])} if workspace_drafts_match(payload, outcome) else {}
