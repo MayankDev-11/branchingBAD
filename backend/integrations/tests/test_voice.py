@@ -350,3 +350,41 @@ def test_multilingual_red_flags_trigger_locally(phrase):
 ])
 def test_non_emergency_multilingual_questions_do_not_trigger_red_flag(phrase):
     assert is_red_flag(phrase) is False
+
+
+def test_paid_env_voice_falls_back_to_premade_default_for_weekly_and_unspecified_voice_key(monkeypatch, tmp_path):
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "mock-elevenlabs-key")
+    monkeypatch.setenv("ELEVENLABS_VOICE_ID", "WQP7cQUF5aAS6Axh5yaa")
+    monkeypatch.setenv("ELEVENLABS_TTS_MODEL", "eleven_v4_turbo")
+    monkeypatch.setattr(voice, "scrub_question", lambda text, full_name, email: text)
+    monkeypatch.setattr(weekly, "report_lines", lambda *args: [{"text": "Sleep summary line", "record_ids": ["sl_0071"]}])
+
+    called_voices = []
+
+    def provider(url, **kwargs):
+        vid = url.rsplit("/", 1)[-1]
+        called_voices.append(vid)
+        req = httpx.Request("POST", url)
+        if vid == "WQP7cQUF5aAS6Axh5yaa":
+            return httpx.Response(402, request=req, json={"detail": {"status": "paid_plan_required"}})
+        return httpx.Response(200, content=b"fallback mp3", headers={"Content-Type": "audio/mpeg"}, request=req)
+
+    monkeypatch.setattr(voice.httpx, "post", provider)
+    monkeypatch.setattr(weekly.httpx, "post", provider)
+
+    with TestClient(app) as client:
+        client.post("/api/auth/demo").raise_for_status()
+        synth_res = client.post("/api/voice/synthesize", json={"text": "Sleep summary"})
+        assert synth_res.status_code == 200
+        assert synth_res.content == b"fallback mp3"
+
+        weekly_res = client.get("/api/report/weekly")
+        assert weekly_res.status_code == 200
+        assert weekly_res.json()["audio_url"].startswith("/api/report/weekly/audio/")
+
+    assert called_voices == [
+        "WQP7cQUF5aAS6Axh5yaa",
+        voice.VOICE_PRESETS["sarah"]["id"],
+        "WQP7cQUF5aAS6Axh5yaa",
+        weekly.DEFAULT_VOICE_ID,
+    ]

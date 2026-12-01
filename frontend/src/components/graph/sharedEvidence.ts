@@ -38,7 +38,7 @@ export function sharedEvidenceEdges(nodes: Node[], details: Record<string, Branc
     counts.set(right, (counts.get(right) ?? 0) + 1);
     edges.push({
       id: `shared-${source}-${target}`, source, target, type: 'organicBranch',
-      selectable: false, ariaLabel: label, data: { kind: 'cross-mycelium', description: label },
+      zIndex: -1, selectable: false, ariaLabel: label, data: { kind: 'cross-mycelium', description: label },
     });
   }
   return edges;

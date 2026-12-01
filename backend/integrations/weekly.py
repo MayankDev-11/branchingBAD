@@ -136,8 +136,19 @@ def weekly_report(user=None) -> dict:
             if not key:
                 raise AudioUnavailable("Configure ELEVENLABS_API_KEY.", 503)
             try:
-                audio = render_audio(voice, key, payload)
-                conn.execute("INSERT INTO weekly_audio VALUES (%s, %s)", (digest, audio))
+                try:
+                    audio = render_audio(voice, key, payload)
+                except AudioUnavailable as exc:
+                    if exc.status_code in (402, 404) and voice != DEFAULT_VOICE_ID:
+                        voice = DEFAULT_VOICE_ID
+                        digest = hashlib.sha256(json.dumps([voice, payload], sort_keys=True).encode()).hexdigest()
+                        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (digest,))
+                        if conn.execute("SELECT 1 FROM weekly_audio WHERE id = %s", (digest,)).fetchone():
+                            return {"lines": lines, "audio_url": f"/api/report/weekly/audio/{digest}"}
+                        audio = render_audio(voice, key, payload)
+                    else:
+                        raise
+                conn.execute("INSERT INTO weekly_audio VALUES (%s, %s) ON CONFLICT (id) DO NOTHING", (digest, audio))
             except (httpx.HTTPError, OSError) as exc:
                 raise AudioUnavailable("Weekly report audio is temporarily unavailable.") from exc
     return {"lines": lines, "audio_url": f"/api/report/weekly/audio/{digest}"}

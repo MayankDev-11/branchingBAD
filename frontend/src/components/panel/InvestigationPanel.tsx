@@ -778,8 +778,17 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
             onPlaying={() => setSpeakingSummary(true)}
             onPause={() => setSpeakingSummary(false)}
             onEnded={() => setSpeakingSummary(false)}
+            onError={() => {
+              setSpeakingSummary(false);
+              setLoadingAudio(false);
+              setAudioMessage('The browser could not play this audio.');
+            }}
           />
-          {audioMessage && <p role="status" className="text-[12px] text-t2">{audioMessage}</p>}
+          {audioMessage && (
+            <p role="alert" className="text-[12px] font-medium text-change">
+              {audioMessage}
+            </p>
+          )}
 
           {branch.hypotheses.map((hyp) => (
             <HypothesisCard

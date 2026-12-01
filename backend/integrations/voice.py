@@ -173,7 +173,14 @@ def synthesize(body: SpeechRequest, user: User) -> Response:
         payload = {"model_id": tts_model, "text": narration}
         if lang and tts_model != "eleven_multilingual_v2":
             payload["language_code"] = lang
-        audio = render_audio(voice, key, payload)
+        try:
+            audio = render_audio(voice, key, payload)
+        except AudioUnavailable as exc:
+            default_voice = VOICE_PRESETS["sarah"]["id"]
+            if body.voice_key is None and exc.status_code in (402, 404) and voice != default_voice:
+                audio = render_audio(default_voice, key, payload)
+            else:
+                raise
     except AudioUnavailable as exc:
         raise HTTPException(exc.status_code, str(exc)) from None
     return Response(

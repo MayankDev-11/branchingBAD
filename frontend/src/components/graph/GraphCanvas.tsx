@@ -11,7 +11,8 @@ import {
 import '@xyflow/react/dist/style.css';
 import { Clock, FileSearch, GitBranch, Grid3X3, Mic, Plus, RotateCcw, Sparkles, Waves } from 'lucide-react';
 import type { BranchAction, BranchDetailResponse, BranchHypothesis, GraphResponse, InsightsResponse } from '../../types';
-import { alternatingY, dateToX, TRUNK_Y } from './graphMath';
+import { dateToX, TRUNK_Y } from './graphMath';
+import { computeBranchLayout, computeResolutionPositions } from './layoutEngine';
 import {
   AnchorNode,
   BranchHubNode,
@@ -65,7 +66,6 @@ const METRIC_WORD: Record<string, string> = { sl: 'Sleep', hd: 'Headache', wt: '
 const MIN_GRAPH_ZOOM = 0.16;
 const MIN_OVERVIEW_ZOOM = 0.52;
 const MAX_OVERVIEW_ZOOM = 0.74;
-const workspaceBranchX = (index: number) => 1240 + Math.floor(index / 2) * 450 + (index % 2) * 280;
 
 // The guided audio brief: four short lines built only from API numbers (rule 9).
 const buildBriefing = (
@@ -139,15 +139,6 @@ export interface BranchClosure {
   progress: number;
 }
 
-function timelineNotes(graph: GraphResponse) {
-  let lastX = 0;
-  return graph.knowledge.filter(({ id }) => id.startsWith('kn_br_custom_')).map((item) => {
-    const x = Math.max(dateToX(graph.range.start, item.date), lastX + 185);
-    lastX = x;
-    return { ...item, x };
-  });
-}
-
 interface GraphCanvasProps {
   graph: GraphResponse;
   insights: InsightsResponse | null;
@@ -197,18 +188,18 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     const rangeStart = graph.range.start;
     const isLit = (id: string) => spotlightIds.includes(id);
 
-    // 1. Living Organic Main Root Trunk
+    // 1. Living Organic Main Root Trunk & Dynamic Branch Layout
     const trunkStartX = 40;
-    const resolutions = timelineNotes(graph);
+    const layout = computeBranchLayout({
+      graph,
+      branchDetailsMap,
+      extraBranches,
+      showEvidenceNodes,
+    });
     const noteTarget = branchClosure?.action === 'resolve'
-      ? timelineNotes(branchClosure.nextGraph).find(({ id }) => id === `kn_${branchClosure.id}`)?.x
+      ? computeResolutionPositions(branchClosure.nextGraph).find(({ id }) => id === `kn_${branchClosure.id}`)?.x
       : undefined;
-    const trunkEndX = Math.max(
-      1960,
-      ...extraBranches.map((_, index) => workspaceBranchX(index) + 470),
-      1350 + resolutions.length * 185,
-      (resolutions[resolutions.length - 1]?.x ?? 0) + 120
-    );
+    const trunkEndX = Math.max(layout.trunkEndX, (noteTarget ?? 0) + 180);
     n.push(
       { id: 'trunk-start', type: 'anchor', position: { x: trunkStartX, y: TRUNK_Y }, data: {} },
       { id: 'trunk-end', type: 'anchor', position: { x: trunkEndX, y: TRUNK_Y }, data: {} }
@@ -245,7 +236,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
     // 2. Change Event Nodes on Trunk
     graph.change_events.forEach((ce) => {
-      const cx = dateToX(rangeStart, ce.date);
+      const cePos = layout.changeEvents[ce.id] ?? { x: dateToX(rangeStart, ce.date), y: TRUNK_Y };
       const shortDate = new Date(`${ce.date}T00:00:00Z`).toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',
@@ -255,7 +246,8 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       n.push({
         id: `ce-${ce.id}`,
         type: 'changeEvent',
-        position: { x: cx, y: TRUNK_Y },
+        position: cePos,
+        zIndex: 2,
         data: {
           label: ce.metric === 'sleep_min' ? `sleep ${ce.delta} min` : ce.label,
           dateLabel: shortDate,
@@ -276,19 +268,18 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     const br0 = graph.branches.find((b) => b.id === 'br_0');
     const br0Detail = branchDetailsMap['br_0'];
     const kn1 = graph.knowledge.find((k) => k.id === 'kn_1');
-    if (br0 && kn1 && br0Detail) {
+    const br0Layout = layout.br0;
+    if (br0 && kn1 && br0Detail && br0Layout) {
       const br0Hyps = br0Detail.hypotheses.slice(0, 3);
       const br0Exp = br0Detail.experiment;
-      const b0StartX = 240;
-      const b0HubX = 415;
-      const b0HubY = alternatingY(-1, 1);
 
       n.push(
-        { id: 'br0-start', type: 'anchor', position: { x: b0StartX, y: TRUNK_Y }, data: {} },
+        { id: 'br0-start', type: 'anchor', position: br0Layout.start, data: {} },
         {
           id: 'br0-hub',
           type: 'branchHub',
-          position: { x: b0HubX, y: b0HubY },
+          position: br0Layout.hub,
+          zIndex: 2,
           data: {
             id: 'br_0',
             title: br0.title,
@@ -310,17 +301,14 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         data: { kind: 'branch-concluded', animateFlow: animateSap },
       });
 
-      const sub0X = b0HubX + 275;
-      const melt0X = sub0X + 215;
-      const melt0Y = b0HubY;
-
       // Sub-branches, confidences and claim counts all come from GET /api/branches/br_0.
-      const br0Offsets = [-105, 0, 100];
       br0Hyps.forEach((hyp, idx) => {
+        const subPos = br0Layout.subs[idx];
         n.push({
           id: `br0-sub-${idx + 1}`,
           type: 'subHypothesis',
-          position: { x: sub0X, y: b0HubY + br0Offsets[idx] },
+          position: { x: subPos.x, y: subPos.y },
+          zIndex: 2,
           data: {
             rank: hyp.rank,
             label: hyp.label ?? hyp.text ?? 'Hypothesis',
@@ -341,7 +329,8 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         {
           id: 'br0-melt',
           type: 'meltConfluence',
-          position: { x: melt0X, y: melt0Y },
+          position: br0Layout.melt,
+          zIndex: 2,
           data: {
             label: `${br0Hyps.length} melted → 1 truth`,
             onClick: () => onSelectBranch('br_0'),
@@ -350,7 +339,8 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         {
           id: 'br0-knowledge',
           type: 'knowledgeNode',
-          position: { x: melt0X + 245, y: melt0Y },
+          position: br0Layout.knowledge,
+          zIndex: 2,
           data: {
             branchId: 'br_0',
             statement: kn1.statement,
@@ -378,18 +368,17 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     // 4. BRANCH 1 (OPEN — ALTERNATED TO LOWER SIDE OF TRUNK)
     const br1 = graph.branches.find((b) => b.id === 'br_1');
     const br1Detail = branchDetailsMap['br_1'];
-    if (br1 && br1Detail) {
+    const br1Layout = layout.br1;
+    if (br1 && br1Detail && br1Layout) {
       const b1Solved = br1.status === 'concluded';
-      const b1StartX = dateToX(rangeStart, br1.start_date);
-      const b1HubX = b1StartX + 185;
-      const b1HubY = alternatingY(1, 1);
 
       n.push(
-        { id: 'br1-start', type: 'anchor', position: { x: b1StartX, y: TRUNK_Y }, data: {} },
+        { id: 'br1-start', type: 'anchor', position: br1Layout.start, data: {} },
         {
           id: 'br1-hub',
           type: 'branchHub',
-          position: { x: b1HubX, y: b1HubY },
+          position: br1Layout.hub,
+          zIndex: 2,
           data: {
             id: 'br_1',
             title: br1.title,
@@ -413,8 +402,6 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         data: { kind: b1Solved ? 'branch-concluded' : 'branch-open', animateFlow: animateSap },
       });
 
-      const sub1X = b1HubX + 290;
-      const subOffsets = [-120, 0, 120];
       const tones: Array<'emerald' | 'cyan' | 'muted'> = ['emerald', 'cyan', 'muted'];
       const edgeKinds: Array<'sub-emerald' | 'sub-cyan' | 'sub-muted'> = [
         'sub-emerald',
@@ -424,14 +411,15 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
       br1Detail.hypotheses.slice(0, 3).forEach((hyp, idx) => {
         const hid = `br1-sub-${hyp.rank}`;
-        const hy = b1HubY + subOffsets[idx];
+        const subPos = br1Layout.subs[idx];
         const firstRec = hyp.claims[0]?.record_ids[0];
         const detailText = firstRec ? `${claimCount(hyp)} · ${firstRec}` : claimCount(hyp);
 
         n.push({
           id: hid,
           type: 'subHypothesis',
-          position: { x: sub1X, y: hy },
+          position: { x: subPos.x, y: subPos.y },
+          zIndex: 2,
           data: {
             rank: hyp.rank,
             label: hyp.label ?? hyp.text ?? 'Hypothesis',
@@ -452,16 +440,15 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         });
       });
 
-      if (b1Solved) {
-        const melt1X = sub1X + 230;
-        const melt1Y = b1HubY;
+      if (b1Solved && br1Layout.melt && br1Layout.knowledge) {
         const kn2 = graph.knowledge.find((k) => k.id === 'kn_2');
 
         n.push(
           {
             id: 'br1-melt',
             type: 'meltConfluence',
-            position: { x: melt1X, y: melt1Y },
+            position: br1Layout.melt,
+            zIndex: 2,
             data: {
               label: `${br1Detail.hypotheses.length} melted → 1 truth`,
               onClick: () => onSelectBranch('br_1'),
@@ -470,7 +457,8 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           {
             id: 'br1-knowledge',
             type: 'knowledgeNode',
-            position: { x: melt1X + 245, y: melt1Y },
+            position: br1Layout.knowledge,
+            zIndex: 2,
             data: {
               branchId: 'br_1',
               statement: kn2?.statement ?? `${br1.title} Concluded by a locked experiment.`,
@@ -494,12 +482,12 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           { id: 'e-br1-kn', source: 'br1-melt', target: 'br1-knowledge', type: 'organicBranch', data: { kind: 'knowledge-stem', animateFlow: animateSap } }
         );
       } else {
-        const twigX = sub1X + 280;
-        if (br1Detail.experiment) {
+        if (br1Detail.experiment && br1Layout.exp1) {
           n.push({
             id: 'br1-exp-1',
             type: 'experimentLeaf',
-            position: { x: twigX + 20, y: b1HubY - 155 },
+            position: br1Layout.exp1,
+            zIndex: 2,
             data: {
               description: `${br1Detail.experiment.description} (${br1Detail.experiment.duration_days}d)`,
               adherence: br1Detail.experiment.adherence_pct,
@@ -519,16 +507,17 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
         // Proposed (not yet locked) tests for hypotheses 2 and 3, as stored in the database.
         const proposals = [
-          { idx: 1, y: b1HubY + 6, kind: 'sub-cyan' as const },
-          { idx: 2, y: b1HubY + 132, kind: 'sub-muted' as const },
+          { idx: 1, pos: br1Layout.exp2, kind: 'sub-cyan' as const },
+          { idx: 2, pos: br1Layout.exp3, kind: 'sub-muted' as const },
         ];
-        proposals.forEach(({ idx, y, kind }) => {
+        proposals.forEach(({ idx, pos, kind }) => {
           const hyp = br1Detail.hypotheses[idx];
-          if (!hyp?.test) return;
+          if (!hyp?.test || !pos) return;
           n.push({
             id: `br1-exp-${idx + 1}`,
             type: 'experimentLeaf',
-            position: { x: twigX + 20, y },
+            position: pos,
+            zIndex: 2,
             data: {
               // The stored text usually says "for 10 days" already; only add the length if not.
               description: hyp.test_days && !/\bdays?\b/.test(hyp.test) ? `${hyp.test} (${hyp.test_days}d)` : hyp.test,
@@ -550,20 +539,13 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         // Evidence dots: real records cited by hypotheses 1 and 2, with their stored labels.
         if (showEvidenceNodes) {
           const evidenceById = new Map(br1Detail.evidence.map((row) => [row.id, row]));
-          const cited = (hypIdx: number, prefix: string) =>
-            (br1Detail.hypotheses[hypIdx]?.claims[0]?.record_ids ?? []).find((id) => id.startsWith(prefix));
-          const dots = [
-            { id: 'ev-dew-sl1', hyp: 0, rec: cited(0, 'sl_'), y: b1HubY - 94 },
-            { id: 'ev-dew-sl2', hyp: 0, rec: cited(0, 'hd_'), y: b1HubY - 52 },
-            { id: 'ev-dew-wt', hyp: 1, rec: cited(1, 'wt_'), y: b1HubY + 64 },
-          ];
-          dots.forEach((dot) => {
-            if (!dot.rec) return;
+          br1Layout.dewdrops.forEach((dot) => {
             const row = evidenceById.get(dot.rec);
             n.push({
               id: dot.id,
               type: 'evidenceDewdrop',
-              position: { x: twigX, y: dot.y },
+              position: { x: dot.x, y: dot.y },
+              zIndex: 2,
               data: {
                 recordId: dot.rec,
                 summary: row ? row.label.replace(/ (sleep|water)$/, '') : METRIC_WORD[dot.rec.slice(0, 2)] ?? 'Record',
@@ -588,53 +570,60 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           source: 'br0-sub-1',
           target: 'br1-sub-1',
           type: 'organicBranch',
+          zIndex: -1,
           ariaLabel: 'Earlier late caffeine result also involved shorter sleep',
           data: { kind: 'cross-mycelium', description: 'Earlier late caffeine result also involved shorter sleep' },
         });
       }
     }
 
-    // 5. USER-CREATED BRANCHES — ALTERNATE CLEANLY UP (-1) -> DOWN (+1)
-    for (const item of resolutions) {
+    // 5. USER-CREATED BRANCHES — DYNAMICALLY PACKED ACROSS SIDES & VERTICAL TIERS
+    for (const item of layout.resolutions) {
       const branchId = item.id.slice(3);
       const branch = graph.branches.find(({ id }) => id === branchId);
       n.push({
-        id: item.id, type: 'timelineResolution', position: { x: item.x - 14, y: TRUNK_Y - 14 },
-        data: { title: branch?.title ?? item.statement, dateLabel: shortDate(item.date),
-                onClick: () => onSelectBranch(branchId) },
+        id: item.id,
+        type: 'timelineResolution',
+        position: { x: item.x, y: item.y },
+        zIndex: 2,
+        data: {
+          title: branch?.title ?? item.statement,
+          dateLabel: shortDate(item.date),
+          onClick: () => onSelectBranch(branchId),
+        },
       });
     }
-    extraBranches.forEach((cb, idx) => {
+    extraBranches.forEach((cb) => {
       const detail = branchDetailsMap[cb.id];
+      const placed = layout.customBranches[cb.id];
+      if (!placed) return;
       const factorCount = detail?.hypotheses.length;
       const branchKind = cb.branch_type === 'habit' ? 'Habit' : 'Investigation';
       const branchSummary = detail?.guidance ? 'Guidance' : factorCount === undefined
         ? 'Workspace'
         : `${factorCount} ${factorCount === 1 ? 'factor' : 'factors'}`;
-      const side: -1 | 1 = idx % 2 === 0 ? -1 : 1;
-      const startX = workspaceBranchX(idx);
       const closing = branchClosure?.id === cb.id ? branchClosure.progress : 0;
-      const targetX = noteTarget ?? startX;
-      const hubX = startX + 160 + (targetX - startX - 160) * closing;
-      const y = alternatingY(side, 1);
-      const hubY = y + (TRUNK_Y - y) * closing;
+      const targetX = noteTarget ?? placed.start.x;
+      const hubX = placed.hub.x + (targetX - placed.hub.x) * closing;
+      const hubY = placed.hub.y + (TRUNK_Y - placed.hub.y) * closing;
 
       const startId = `cb-start-${cb.id}`;
       const hubId = `cb-hub-${cb.id}`;
 
       n.push(
-        { id: startId, type: 'anchor', position: { x: startX, y: TRUNK_Y }, data: {} },
+        { id: startId, type: 'anchor', position: placed.start, data: {} },
         {
           id: hubId,
           type: 'branchHub',
           position: { x: hubX, y: hubY },
+          zIndex: 2,
           style: closing ? { opacity: 1 - closing } : undefined,
           data: {
             id: cb.id,
             title: cb.title,
             status: cb.status,
             branchType: cb.branch_type,
-            labelSide: side === -1 ? 'above' : 'below',
+            labelSide: placed.labelSide,
             subtitle: `${branchKind} · New · ${branchSummary}`,
             isSelected: selectedBranchId === cb.id,
             onSelect: onSelectBranch,
@@ -651,14 +640,15 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         data: { kind: cb.branch_type === 'habit' ? 'branch-habit' : 'branch-open', animateFlow: animateSap && !closing },
       });
 
-      const subList = detail?.hypotheses ?? [];
-      subList.slice(0, 3).forEach((hyp, sIdx) => {
+      const subList = (detail?.hypotheses ?? []).slice(0, 3);
+      subList.forEach((hyp, sIdx) => {
         const subId = `cb-sub-${cb.id}-${hyp.rank}`;
-        const spread = (sIdx - (subList.length - 1) / 2) * 86;
+        const spread = placed.subs[sIdx]?.spread ?? 0;
         n.push({
           id: subId,
           type: 'subHypothesis',
           position: { x: hubX + 260 * (1 - closing), y: hubY + spread * (1 - closing) },
+          zIndex: 2,
           style: closing ? { opacity: 1 - closing } : undefined,
           data: {
             rank: hyp.rank,
