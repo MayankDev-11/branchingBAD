@@ -231,6 +231,38 @@ export interface InsightsExperimentNight {
   met: boolean | null;
 }
 
+export interface InsightsMetricPoint {
+  date: string;
+  value: number;
+  record_id: string;
+}
+
+export interface InsightsMetricChangeEvent {
+  id: string;
+  date: string;
+  delta: number;
+  label: string;
+  before_median: number;
+  after_median: number;
+  record_ids: string[];
+}
+
+export interface InsightsMetricSeries {
+  metric: string;
+  title: string;
+  unit: string;
+  total_days: number;
+  points: InsightsMetricPoint[];
+  latest: InsightsMetricPoint;
+  median: number;
+  min: number;
+  max: number;
+  normal_low: number | null;
+  normal_high: number | null;
+  normal_median: number | null;
+  change_event: InsightsMetricChangeEvent | null;
+}
+
 export interface InsightsResponse {
   as_of: string;
   sleep_shift: {
@@ -278,6 +310,7 @@ export interface InsightsResponse {
     sources: { source_file: string; device: string; count: number }[];
     weekly: { week_start: string; apple_health: number; other: number }[];
   };
+  metric_series?: InsightsMetricSeries[];
 }
 
 // /api/connect/google/* : Fitbit / Pixel Watch through the Google Health API

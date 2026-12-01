@@ -195,13 +195,13 @@ All `/api/*` data routes need the sign-in cookie. Exact response shapes are in [
 | `POST /api/ask` · `GET /api/report/weekly` · `GET /api/export/obsidian` | AI answers, cited weekly report + audio, and Obsidian vault ZIP |
 | `POST /api/branches` · `GET /api/branches/history` · `POST /api/branches/{id}/transition` · `GET/POST /api/branches/{id}/drafts` · `GET /api/knowledge` | Workspace branch creation, Gemini hypothesis drafts, resolution memory, and replay history |
 | `POST /api/voice/synthesize` · `POST /api/voice/transcribe` | Server-side ElevenLabs TTS narration and Scribe STT transcription |
-| `GET /api/connect/google/status` · `/start` · `/callback` · `POST /sync` · `/disconnect` | Fitbit / Pixel Watch through the Google Health API: sign in, import sleep and steps, revoke |
+| `GET /api/connect/google/status` · `/start` · `/callback` · `POST /sync` · `/disconnect` | Fitbit / Pixel Watch through the Google Health API: sign in, import sleep, activity, heart rate and HRV, revoke |
 
 ## Connecting a Fitbit or Pixel Watch (optional)
 
-The old Fitbit Web API was switched off on 2 Nov 2026. Fitbit and Pixel Watch data now comes from the **Google Health API**, with a Google sign-in. RootTrace reads the last 90 days of **sleep** and **daily steps** (read-only), saves them as records in the signed-in account's own PostgreSQL schema, and runs change detection on them. Sign-in tokens are stored encrypted and **Disconnect** revokes them.
+The old Fitbit Web API was switched off on 2 Nov 2026. Fitbit and Pixel Watch data now comes from the **Google Health API**, with a Google sign-in. RootTrace reads the last 90 days of **sleep**, **activity** (steps, distance, active energy, active minutes), and **health metrics** (heart rate, resting HR, HRV) read-only, saves them as records in the signed-in account's own PostgreSQL schema, and runs change detection on them. Sign-in tokens are stored encrypted and **Disconnect** revokes them.
 
-**Judge Demo needs no setup.** The demo account has no real watch, so its **Connect** goes to a **simulated** sign-in page (labelled SIMULATED, served by our own backend) and imports 90 days of made-up Fitbit sleep and steps that follow the demo story. The real download, import and change-detection code runs on that data. Every other account always uses the real Google sign-in below.
+**Judge Demo needs no setup.** The demo account has no real watch, so its **Connect** goes to a **simulated** sign-in page (labelled SIMULATED, served by our own backend) and imports 90 days of made-up Fitbit sleep, activity, heart rate and HRV that follow the demo story. The real download, import and change-detection code runs on that data. Every other account always uses the real Google sign-in below.
 
 **One-time Google setup (about 10 minutes, needs a Google account):**
 
@@ -210,7 +210,7 @@ The old Fitbit Web API was switched off on 2 Nov 2026. Fitbit and Pixel Watch da
 3. **Google Auth Platform** (OAuth consent screen):
     - **Branding**: app name RootTrace, your email as support and developer contact.
     - **Audience**: User type **External**, publishing status **Testing**. Under **Test users**, add the Gmail of everyone who will connect.
-    - **Data Access**: **Add or remove scopes**, search "Google Health API", tick `googlehealth.sleep.readonly` and `googlehealth.activity_and_fitness.readonly`, then **Update** and **Save**.
+    - **Data Access**: **Add or remove scopes**, search "Google Health API", tick `googlehealth.sleep.readonly`, `googlehealth.activity_and_fitness.readonly`, and `googlehealth.health_metrics_and_measurements.readonly`, then **Update** and **Save**.
 4. **Clients** → **Create client** → type **Web application**. Under **Authorized redirect URIs** add exactly `http://localhost:5173/api/connect/google/callback`. Create, then copy the **Client ID** and **Client secret**.
 5. Add them to `.env` (never commit it) and restart the backend:
     ```

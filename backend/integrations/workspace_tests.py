@@ -125,16 +125,16 @@ SCHEMA = """
         RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = TG_ARGV[0];
     END;
     $$;
-    CREATE TRIGGER workspace_test_lock_plan
+    CREATE OR REPLACE TRIGGER workspace_test_lock_plan
         BEFORE UPDATE OF id, user_id, branch_id, hypothesis_rank, factor, factor_question,
             outcome_label, outcome_question, plan, start_date, minimum_days,
             minimum_days_per_group, threshold_points ON workspace_experiment_tests
         FOR EACH ROW EXECUTE FUNCTION {schema}.rt_reject('Workspace test plan is locked');
-    CREATE TRIGGER workspace_test_lock_result
+    CREATE OR REPLACE TRIGGER workspace_test_lock_result
         BEFORE UPDATE OF finished_date, result ON workspace_experiment_tests
         FOR EACH ROW WHEN (OLD.finished_date IS NOT NULL)
         EXECUTE FUNCTION {schema}.rt_reject('Workspace test result is locked');
-    CREATE TRIGGER workspace_test_lock_check_in
+    CREATE OR REPLACE TRIGGER workspace_test_lock_check_in
         BEFORE UPDATE ON workspace_experiment_check_ins
         FOR EACH ROW EXECUTE FUNCTION {schema}.rt_reject('Workspace check-in is locked');
 """

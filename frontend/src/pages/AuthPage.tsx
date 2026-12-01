@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
@@ -7,7 +7,7 @@ import '../styles/roottrace-public.css';
 
 type AuthMode = 'signin' | 'signup';
 
-const DATA_SOURCES = ['Apple Health', 'Garmin', 'Oura', 'Manual CSV'];
+const DATA_SOURCES = ['Apple Health', 'Fitbit', 'Garmin', 'Oura', 'Manual CSV'];
 
 export const AuthPage: React.FC = () => {
   const { user, login, register, loginDemo } = useAuth();
@@ -17,6 +17,15 @@ export const AuthPage: React.FC = () => {
   const mode = searchParams.get('mode') === 'signup' ? 'signup' : 'signin';
   const signingUp = mode === 'signup';
 
+  const panelRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const animation = panelRef.current?.animate(
+      [{ transform: `translateX(${signingUp ? '100%' : '-100%'})` }, { transform: 'translateX(0)' }],
+      { duration: 480, easing: 'cubic-bezier(0.2, 0.65, 0.35, 1)' },
+    );
+    return () => animation?.cancel();
+  }, [signingUp]);
+
   const [signInEmail, setSignInEmail] = useState('');
   const [signInPassword, setSignInPassword] = useState('');
   const [showSignInPw, setShowSignInPw] = useState(false);
@@ -24,7 +33,7 @@ export const AuthPage: React.FC = () => {
   const [signUpEmail, setSignUpEmail] = useState('');
   const [signUpPassword, setSignUpPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [dataSource, setDataSource] = useState('Apple Health');
+  const [dataSource, setDataSource] = useState('');
   const [showSignUpPw, setShowSignUpPw] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +87,7 @@ export const AuthPage: React.FC = () => {
     setSubmitting(true);
     try {
       if (signingUp) {
-        await register({ full_name: fullName.trim(), email: email.trim(), password, data_source: dataSource });
+        await register({ full_name: fullName.trim(), email: email.trim(), password, data_source: dataSource || undefined });
         navigate('/dashboard', { replace: true });
       } else {
         await login(email.trim(), password);
@@ -123,7 +132,7 @@ export const AuthPage: React.FC = () => {
         </div>
       </aside>
 
-      <main className="rt-auth-panel">
+      <main ref={panelRef} className="rt-auth-panel">
         <Link to="/" className="rt-auth-back">
           <ArrowLeft size={18} aria-hidden="true" /> Back to home
         </Link>
@@ -174,25 +183,26 @@ export const AuthPage: React.FC = () => {
               )}
             </div>
             {showSignupDetails && (
-              <>
-                <div className="rt-auth-field">
-                  <label htmlFor="signup-confirm">Confirm password</label>
-                  <input className="rl-input" id="signup-confirm" type={showPassword ? 'text' : 'password'}
-                    required autoComplete="new-password" placeholder="Re-enter password" value={confirmPassword}
-                    aria-invalid={Boolean(confirmPassword && password !== confirmPassword)}
-                    onChange={(event) => setConfirmPassword(event.target.value)} />
+              <div className="rt-auth-field">
+                <label htmlFor="signup-confirm">Confirm password</label>
+                <input className="rl-input" id="signup-confirm" type={showPassword ? 'text' : 'password'}
+                  required autoComplete="new-password" placeholder="Re-enter password" value={confirmPassword}
+                  aria-invalid={Boolean(confirmPassword && password !== confirmPassword)}
+                  onChange={(event) => setConfirmPassword(event.target.value)} />
+              </div>
+            )}
+            {signingUp && (
+              <fieldset className="rt-source-options">
+                <legend>Primary wearable or source (optional)</legend>
+                <div>
+                  {DATA_SOURCES.map(source => (
+                    <button key={source} type="button" aria-pressed={dataSource === source}
+                      onClick={() => setDataSource(dataSource === source ? '' : source)}>
+                      {source}
+                    </button>
+                  ))}
                 </div>
-                <details className="rt-auth-source">
-                  <summary>Primary wearable or source (optional)</summary>
-                  <div className="rt-auth-field">
-                    <label className="sr-only" htmlFor="signup-source">Primary wearable or source</label>
-                    <select className="rl-input" id="signup-source" value={dataSource}
-                      onChange={(event) => setDataSource(event.target.value)}>
-                      {DATA_SOURCES.map((source) => <option key={source} value={source}>{source}</option>)}
-                    </select>
-                  </div>
-                </details>
-              </>
+              </fieldset>
             )}
             {signingUp && (
               <label className="rt-auth-consent">

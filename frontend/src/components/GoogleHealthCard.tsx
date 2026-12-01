@@ -10,13 +10,13 @@ import type { GoogleHealthStatus, GoogleHealthSync } from '../types';
 
 // What the backend's redirect after Google's sign-in (?connect=google&result=...) means.
 const RESULT_TEXT: Record<string, { ok: boolean; text: string }> = {
-  connected: { ok: true, text: 'Connected. Your last 90 days of sleep and steps were imported.' },
+  connected: { ok: true, text: 'Connected. Your last 90 days of sleep, activity, heart rate and HRV were imported.' },
   denied: { ok: false, text: 'You cancelled the Google sign-in. Nothing was connected.' },
   not_linked: {
     ok: false,
     text: "This Google account isn't linked to Google Health yet. Open the Google Health (Fitbit) app, sign in with the same Google account, then press Connect again.",
   },
-  no_scopes: { ok: false, text: "Google didn't allow reading sleep and activity. Press Connect and tick both." },
+  no_scopes: { ok: false, text: "Google didn't allow reading sleep, activity or health metrics. Press Connect and tick the scopes you want to import." },
   bad_state: { ok: false, text: 'That sign-in link expired. Press Connect again.' },
   signed_out: { ok: false, text: 'You were signed out during the Google sign-in. Sign in, then press Connect again.' },
   expired: { ok: false, text: 'The Google sign-in expired. Press Connect again.' },
@@ -57,7 +57,7 @@ export const GoogleHealthCard: React.FC<{
   const flashBase = result && !flashDismissed ? RESULT_TEXT[result] ?? FALLBACK : null;
   const flash =
     flashBase && simulated && result === 'connected'
-      ? { ok: true, text: 'Connected (simulated). 90 days of made-up Fitbit sleep and steps were imported.' }
+      ? { ok: true, text: 'Connected (simulated). 90 days of made-up Fitbit sleep, activity, heart rate and HRV were imported.' }
       : flashBase;
 
   const connect = async () => {
@@ -116,8 +116,9 @@ export const GoogleHealthCard: React.FC<{
         <div className="space-y-1.5">
           <h2 className="text-[14.5px] font-semibold text-t1">Fitbit / Pixel Watch (Google Health)</h2>
           <p className="text-[12.5px] text-t2 leading-relaxed">
-            Read-only Google sign-in. RootTrace imports your sleep and daily steps from the last 90 days into your own
-            database, never the demo data. Sign-in tokens are stored encrypted; Disconnect revokes them.
+            Read-only Google sign-in. RootTrace imports your sleep, activity (steps, distance, active energy, exercise)
+            and health metrics (heart rate, resting HR, HRV) from the last 90 days into your own database, never the
+            demo data. Sign-in tokens are stored encrypted; Disconnect revokes them.
           </p>
           {simulated && (
             <p className="text-[12px] leading-relaxed" style={{ color: 'var(--change)' }}>

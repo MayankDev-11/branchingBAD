@@ -62,6 +62,8 @@ def test_judge_demo_connects_to_simulated_google_without_keys(no_keys):
     last = s["last_sync"]
     assert last["range"] == {"start": "2026-08-28", "end": "2026-11-25"}
     assert 80 <= last["nights"] < 90 and 80 <= last["step_days"] < 90  # a few unworn days, naps left out
+    for metric in ("distance_km", "active_energy_kcal", "exercise_min", "heart_rate_bpm", "resting_hr_bpm", "hrv_ms"):
+        assert 80 <= last["new_observations"].get(metric, 0) < 90
     # The made-up data follows the demo story: sleep drops from about 3 Nov and detection finds it.
     sleep_events = [e for e in last["change_events"] if e["label"].lower().startswith("sleep")]
     assert sleep_events and date(2026, 10, 31) <= date.fromisoformat(sleep_events[0]["date"]) <= date(2026, 11, 7)

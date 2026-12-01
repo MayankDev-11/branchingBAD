@@ -54,17 +54,21 @@ const NAV_ITEMS = [
 ];
 
 const NAVBAR_HEIGHT = 64;
-const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 let cancelGlide: (() => void) | null = null;
 
 // Glide the window to `top` with our own animation, so it looks the same in every browser.
 // Longer trips take a little longer (450–900 ms). Turning the wheel or touching the screen stops it.
-const glideTo = (top: number) => {
+const ARROW_DURATION_MS = 340;
+const glideTo = (top: number, options: { durationMs?: number; onArrival?: () => void } = {}) => {
   cancelGlide?.();
   const start = window.scrollY;
   const distance = top - start;
-  if (Math.abs(distance) < 2) return;
-  const duration = Math.min(900, Math.max(450, Math.abs(distance) * 0.45));
+  if (Math.abs(distance) < 2) {
+    window.scrollTo(0, top);
+    options.onArrival?.();
+    return;
+  }
+  const duration = options.durationMs ?? Math.min(900, Math.max(450, Math.abs(distance) * 0.45));
   const startTime = performance.now();
   let frame = 0;
 
@@ -77,9 +81,12 @@ const glideTo = (top: number) => {
   };
   const step = (now: number) => {
     const progress = Math.min(1, (now - startTime) / duration);
-    window.scrollTo(0, start + distance * easeInOutCubic(progress));
+    window.scrollTo(0, start + distance * progress);
     if (progress < 1) frame = window.requestAnimationFrame(step);
-    else stop();
+    else {
+      stop();
+      options.onArrival?.();
+    }
   };
 
   window.addEventListener('wheel', stop, { passive: true });
@@ -89,10 +96,8 @@ const glideTo = (top: number) => {
   frame = window.requestAnimationFrame(step);
 };
 
-// Nav links glide to their section instead of jumping, and the section heading lands just
-// below the sticky navbar. This always glides, even when the OS asks for reduced motion
-// (Windows does that whenever "Animation effects" is off), because the team wants the glide.
-const scrollToSection = (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
+// Align section headings below the sticky navigation.
+const scrollToSection = (event: React.MouseEvent<HTMLAnchorElement>, href: string, durationMs?: number) => {
   const target = document.querySelector<HTMLElement>(href);
   if (!target) return;
   event.preventDefault();
@@ -105,7 +110,7 @@ const scrollToSection = (event: React.MouseEvent<HTMLAnchorElement>, href: strin
     maxScroll,
     Math.max(0, target.getBoundingClientRect().top + window.scrollY - headerHeight),
   );
-  glideTo(top);
+  glideTo(top, { durationMs });
 };
 
 // Fills the thin bar under the navbar as the page is scrolled (0% at the top, 100% at the bottom).
@@ -149,6 +154,25 @@ export const LandingPage: React.FC = () => {
   const [lineageOpen, setLineageOpen] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
   const [demoError, setDemoError] = useState<string | null>(null);
+  const [awayFromHero, setAwayFromHero] = useState(false);
+  const heroRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      ([entry]) => setAwayFromHero(entry.intersectionRatio < 0.25),
+      { threshold: 0.25 },
+    );
+    if (heroRef.current) observer.observe(heroRef.current);
+    return () => observer.disconnect();
+  }, []);
+
+  const openAccount = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const { pathname, search } = event.currentTarget;
+    if (pathname !== '/auth') return;
+    event.preventDefault();
+    glideTo(0, { onArrival: () => navigate(pathname + search) });
+  };
+
   const progressRef = useScrollProgress();
   useEffect(() => {
     if (!window.location.hash) window.scrollTo(0, 0);
@@ -174,12 +198,8 @@ export const LandingPage: React.FC = () => {
 
   return (
     <div className="rl-scope min-h-screen flex flex-col">
-      <section className="rt-home-hero" aria-labelledby="rt-home-title">
+      <section ref={heroRef} className="rt-home-hero" aria-labelledby="rt-home-title">
         <div className="rt-home-art" aria-hidden="true"><i /><i /><i /></div>
-        <Link to="/" className="rt-brand rt-home-brand" aria-label="RootTrace home">
-          <RootTraceMark />
-          <RootTraceWordmark />
-        </Link>
         <div className="rt-home-content">
           <p className="rt-home-kicker">Git for your body</p>
           <h1 id="rt-home-title"><span>Your body.</span> <span>Your evidence.</span></h1>
@@ -194,12 +214,13 @@ export const LandingPage: React.FC = () => {
               </>
             ) : (
               <>
-                <Link to="/auth?mode=signin" className="rt-home-button">Sign in</Link>
-                <Link to="/auth?mode=signup" className="rt-home-button rt-home-button--primary">Create account</Link>
+                <Link onClick={openAccount} to="/auth?mode=signin" className="rt-home-button">Sign in</Link>
+                <Link onClick={openAccount} to="/auth?mode=signup" className="rt-home-button rt-home-button--primary">Create account</Link>
               </>
             )}
           </div>
         </div>
+        <a className="rt-scroll-control rt-scroll-down" href="#evidence-graph" onClick={event => scrollToSection(event, "#evidence-graph", ARROW_DURATION_MS)} aria-label="Scroll down to Evidence Graph"><ChevronDown /></a>
         <ul className="rt-home-promises">
           <li>Locked experiments</li>
           <li>Every claim cited</li>
@@ -207,7 +228,6 @@ export const LandingPage: React.FC = () => {
         </ul>
       </section>
 
-      {/* Section navigation follows the opening screen. */}
       <header
         className="sticky top-0 z-30 border-b backdrop-blur-sm"
         style={{
@@ -258,13 +278,13 @@ export const LandingPage: React.FC = () => {
             ) : (
               <>
                 <Link
-                  to="/auth?mode=signin"
+                  onClick={openAccount} to="/auth?mode=signin"
                   className="rl-btn-ghost px-3 sm:px-4 py-2 text-[12.5px] sm:text-[13px] font-medium whitespace-nowrap"
                 >
                   Sign In
                 </Link>
                 <Link
-                  to="/auth?mode=signup"
+                  onClick={openAccount} to="/auth?mode=signup"
                   className="rl-btn-primary px-3 sm:px-4 py-2 text-[12.5px] sm:text-[13px] font-semibold whitespace-nowrap"
                 >
                   New User
@@ -293,7 +313,7 @@ export const LandingPage: React.FC = () => {
         </nav>
 
         {/* Scroll progress: fills left to right over the navbar's bottom border */}
-        <div aria-hidden="true" className="absolute left-0 right-0 -bottom-px h-[2px] pointer-events-none">
+        <div aria-hidden="true" className="absolute left-0 right-0 top-0 h-[2px] pointer-events-none">
           <div
             ref={progressRef}
             className="h-full origin-left"
@@ -302,6 +322,8 @@ export const LandingPage: React.FC = () => {
         </div>
       </header>
 
+
+      {awayFromHero && <button type="button" className="rt-scroll-control rt-scroll-up" aria-label="Back to top" onClick={() => glideTo(0, { durationMs: ARROW_DURATION_MS })}><ChevronUp /></button>}
       <main className="flex-1">
         {/* Interactive demo and existing product sections */}
         <section id="evidence-graph" className="scroll-mt-[104px] md:scroll-mt-16 max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-16 lg:pt-20 lg:pb-24">
@@ -341,14 +363,14 @@ export const LandingPage: React.FC = () => {
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Link
-                  to={user ? '/dashboard' : '/auth?mode=signin'}
+                  onClick={openAccount} to={user ? '/dashboard' : '/auth?mode=signin'}
                   className="rl-btn-primary px-5 py-2.5 text-[13.5px] font-semibold inline-flex items-center gap-2"
                 >
                   <span>{user ? 'Go to Dashboard' : 'Sign In to Dashboard'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
                 <Link
-                  to="/auth?mode=signup"
+                  onClick={openAccount} to="/auth?mode=signup"
                   className="rl-btn-ghost px-5 py-2.5 text-[13.5px] font-semibold"
                 >
                   Create New Account
@@ -692,10 +714,10 @@ export const LandingPage: React.FC = () => {
             </p>
           </div>
           <div className="flex items-center gap-4 text-[13px] font-medium">
-            <Link to="/auth?mode=signin" style={{ color: 'var(--rl-ink-secondary)' }} className="hover:underline">
+            <Link onClick={openAccount} to="/auth?mode=signin" style={{ color: 'var(--rl-ink-secondary)' }} className="hover:underline">
               Sign In
             </Link>
-            <Link to="/auth?mode=signup" style={{ color: 'var(--rl-accent-primary)' }} className="hover:underline">
+            <Link onClick={openAccount} to="/auth?mode=signup" style={{ color: 'var(--rl-accent-primary)' }} className="hover:underline">
               New User
             </Link>
           </div>

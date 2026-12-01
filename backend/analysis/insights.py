@@ -7,6 +7,7 @@ Nothing after the demo clock is used.
 from backend.data.db import Connection
 from collections import defaultdict
 from datetime import date
+from statistics import median
 
 import pandas as pd
 
@@ -19,7 +20,13 @@ from backend.data.db import loads
 from backend.data.metrics import METRICS, num
 
 CHART_DAYS = 28                      # days shown on the sleep chart and the scatter plot
+METRIC_SERIES_LIMIT = 30             # latest recorded points per metric for adaptive Insights charts
 CHART_METRICS = ("sleep_min", "water_ml", "screen_late_min", "headache")
+METRIC_SERIES_ORDER = (
+    "sleep_min", "steps", "active_energy_kcal", "resting_hr_bpm", "hrv_ms", "heart_rate_bpm",
+    "exercise_min", "distance_km", "water_ml", "screen_late_min", "lights_out",
+    "basal_energy_kcal", "stand_min", "flights_climbed", "audio_db", "vo2_max", "body_mass_kg", "mood",
+)
 COVERAGE_METRICS = (
     "sleep_min", "steps", "screen_late_min", "water_ml", "headache", "caffeine_pm", "lights_out", "mood",
     "active_energy_kcal", "basal_energy_kcal", "distance_km", "exercise_min", "stand_min",
@@ -236,6 +243,75 @@ def _coverage(conn: Connection, range_start: date, clock: date) -> dict:
     }
 
 
+def _metric_series(conn: Connection, clock: date) -> list[dict]:
+    """Per-metric recent time series, Python stats, normal band, and latest PELT change event."""
+    placeholders = ",".join(["%s"] * len(METRIC_SERIES_ORDER))
+    by_metric: dict[str, list[dict]] = defaultdict(list)
+    for r in conn.execute(
+        f"SELECT id, metric, date, value FROM observations"
+        f" WHERE is_excluded = 0 AND date <= %s AND metric IN ({placeholders})"
+        f" ORDER BY date ASC, id ASC",
+        (iso(clock), *METRIC_SERIES_ORDER),
+    ):
+        by_metric[r["metric"]].append({
+            "date": r["date"],
+            "value": num(round(float(r["value"]), 2)),
+            "record_id": r["id"],
+        })
+
+    if not by_metric:
+        return []
+
+    latest_ce: dict[str, dict] = {}
+    for r in conn.execute(
+        "SELECT * FROM change_events WHERE date <= %s ORDER BY date ASC, id ASC",
+        (iso(clock),),
+    ):
+        latest_ce[r["metric"]] = r
+
+    out = []
+    for metric in METRIC_SERIES_ORDER:
+        all_points = by_metric.get(metric)
+        if not all_points:
+            continue
+        m = METRICS[metric]
+        points = all_points[-METRIC_SERIES_LIMIT:]
+        vals = [float(p["value"]) for p in points]
+        ce = latest_ce.get(metric)
+        ref_date = ce["date"] if ce is not None else points[-1]["date"]
+        base = get_baseline(conn, metric, ref_date, respect_changes=False, clock=clock) if len(all_points) >= 7 else None
+        half_width = K_MADS * MAD_SCALE * base["mad"] if base else None
+        ce_payload = None
+        if ce is not None:
+            before = float(ce["baseline_median"])
+            delta = float(ce["delta"])
+            ce_payload = {
+                "id": ce["id"],
+                "date": ce["date"],
+                "delta": num(round(delta, 1)),
+                "label": ce["label"],
+                "before_median": num(round(before, 1)),
+                "after_median": num(round(before + delta, 1)),
+                "record_ids": loads(ce["record_ids"], [])[:6],
+            }
+        out.append({
+            "metric": metric,
+            "title": m.title,
+            "unit": m.unit,
+            "total_days": len(all_points),
+            "points": points,
+            "latest": points[-1],
+            "median": num(round(float(median(vals)), 1)),
+            "min": num(round(min(vals), 1)),
+            "max": num(round(max(vals), 1)),
+            "normal_low": None if base is None else num(round(max(0.0, base["median"] - half_width), 1)),
+            "normal_high": None if base is None else num(round(base["median"] + half_width, 1)),
+            "normal_median": None if base is None else num(round(base["median"], 1)),
+            "change_event": ce_payload,
+        })
+    return out
+
+
 def build_insights(conn: Connection, clock, range_start) -> dict:
     clock, range_start = to_date(clock), to_date(range_start)
     ce = _change_event(conn, clock)
@@ -251,4 +327,5 @@ def build_insights(conn: Connection, clock, range_start) -> dict:
         "experiment": _experiment(conn, clock),
         "knowledge_count": int(knowledge),
         "coverage": _coverage(conn, range_start, clock),
+        "metric_series": _metric_series(conn, clock),
     }

@@ -144,11 +144,11 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER source_records_immutable
+CREATE OR REPLACE TRIGGER source_records_immutable
 BEFORE UPDATE ON source_records
 FOR EACH ROW EXECUTE FUNCTION {schema}.rt_reject('source records are immutable');
 
-CREATE TRIGGER observations_immutable
+CREATE OR REPLACE TRIGGER observations_immutable
 BEFORE UPDATE ON observations
 FOR EACH ROW WHEN (NEW.id IS DISTINCT FROM OLD.id
   OR NEW.source_record_id IS DISTINCT FROM OLD.source_record_id
@@ -166,7 +166,7 @@ EXECUTE FUNCTION {schema}.rt_reject('observations are immutable: exclude a bad r
 
 -- Rule 6: once locked, the criterion, the protocol and the frozen baseline can never change,
 -- and the experiment cannot be unlocked or deleted.
-CREATE TRIGGER lock_criterion
+CREATE OR REPLACE TRIGGER lock_criterion
 BEFORE UPDATE ON experiments
 FOR EACH ROW WHEN (OLD.locked = 1 AND (
        NEW.locked <> 1
@@ -181,17 +181,17 @@ FOR EACH ROW WHEN (OLD.locked = 1 AND (
 ))
 EXECUTE FUNCTION {schema}.rt_reject('success criterion is locked and can never change');
 
-CREATE TRIGGER lock_requires_criterion_on_update
+CREATE OR REPLACE TRIGGER lock_requires_criterion_on_update
 BEFORE UPDATE OF locked ON experiments
 FOR EACH ROW WHEN (NEW.locked = 1 AND (NEW.frozen_baseline IS NULL OR NEW.locked_at IS NULL))
 EXECUTE FUNCTION {schema}.rt_reject('an experiment can only be locked with a frozen baseline and a timestamp');
 
-CREATE TRIGGER lock_requires_criterion_on_insert
+CREATE OR REPLACE TRIGGER lock_requires_criterion_on_insert
 BEFORE INSERT ON experiments
 FOR EACH ROW WHEN (NEW.locked = 1 AND (NEW.frozen_baseline IS NULL OR NEW.locked_at IS NULL))
 EXECUTE FUNCTION {schema}.rt_reject('an experiment can only be locked with a frozen baseline and a timestamp');
 
-CREATE TRIGGER locked_experiment_not_deleted
+CREATE OR REPLACE TRIGGER locked_experiment_not_deleted
 BEFORE DELETE ON experiments
 FOR EACH ROW WHEN (OLD.locked = 1)
 EXECUTE FUNCTION {schema}.rt_reject('a locked experiment cannot be deleted');

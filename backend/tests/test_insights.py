@@ -47,6 +47,14 @@ def test_insights_tells_the_demo_story(fresh_store):
     assert cov["total_observations"] == sum(s["count"] for s in cov["sources"])
     assert sum(w["apple_health"] + w["other"] for w in cov["weekly"]) == cov["total_observations"]
 
+    series_by_key = {s["metric"]: s for s in d["metric_series"]}
+    assert {"sleep_min", "steps", "water_ml", "screen_late_min", "lights_out", "mood"} <= set(series_by_key)
+    sleep_series = series_by_key["sleep_min"]
+    assert 1 <= len(sleep_series["points"]) <= 30
+    assert sleep_series["min"] <= sleep_series["median"] <= sleep_series["max"]
+    assert sleep_series["latest"] == sleep_series["points"][-1]
+    assert sleep_series["change_event"] and sleep_series["change_event"]["date"] == "2026-11-03"
+
 
 def test_every_record_id_in_insights_exists(fresh_store):
     """Rule 2 for the charts: every id the page can open is a real record."""
@@ -56,6 +64,11 @@ def test_every_record_id_in_insights_exists(fresh_store):
         ids |= {day[k] for k in ("sleep_id", "water_id", "screen_id", "headache_id") if day[k]}
     for h in d["hypotheses"]:
         ids |= set(h["record_ids"])
+    for s in d["metric_series"]:
+        ids.add(s["latest"]["record_id"])
+        ids.add(s["points"][0]["record_id"])
+        if s["change_event"]:
+            ids |= set(s["change_event"]["record_ids"])
     ids |= {n["record_id"] for n in d["experiment"]["nights"] if n["record_id"]}
     assert ids
     for rid in ids:
@@ -171,3 +184,81 @@ def test_upload_rejects_other_files():
     assert client.post("/api/import/apple-health?filename=notes.pdf", content=b"x").status_code == 400
     assert client.post("/api/import/apple-health?filename=export.xml", content=b"").status_code == 400
     assert client.post("/api/import/apple-health?filename=export.xml", content=b"<not xml").status_code == 400
+
+
+def test_watch_only_apple_export_populates_metric_series_on_insights(fresh_store):
+    watch_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <HealthData>
+      <Record type="HKQuantityTypeIdentifierStepCount" sourceName="Apple Watch" unit="count"
+              startDate="2026-11-18 09:00:00 +0530" endDate="2026-11-18 18:00:00 +0530" value="7200"/>
+      <Record type="HKQuantityTypeIdentifierStepCount" sourceName="Apple Watch" unit="count"
+              startDate="2026-11-19 09:00:00 +0530" endDate="2026-11-19 18:00:00 +0530" value="9100"/>
+      <Record type="HKQuantityTypeIdentifierActiveEnergyBurned" sourceName="Apple Watch" unit="kcal"
+              startDate="2026-11-18 09:00:00 +0530" endDate="2026-11-18 18:00:00 +0530" value="410"/>
+      <Record type="HKQuantityTypeIdentifierActiveEnergyBurned" sourceName="Apple Watch" unit="kcal"
+              startDate="2026-11-19 09:00:00 +0530" endDate="2026-11-19 18:00:00 +0530" value="530"/>
+      <Record type="HKQuantityTypeIdentifierHeartRate" sourceName="Apple Watch" unit="count/min"
+              startDate="2026-11-19 10:00:00 +0530" endDate="2026-11-19 10:01:00 +0530" value="76"/>
+      <Record type="HKQuantityTypeIdentifierRestingHeartRate" sourceName="Apple Watch" unit="count/min"
+              startDate="2026-11-19 07:00:00 +0530" endDate="2026-11-19 07:01:00 +0530" value="61"/>
+      <Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" sourceName="Apple Watch" unit="ms"
+              startDate="2026-11-19 07:00:00 +0530" endDate="2026-11-19 07:01:00 +0530" value="48.5"/>
+      <Record type="HKQuantityTypeIdentifierAppleExerciseTime" sourceName="Apple Watch" unit="min"
+              startDate="2026-11-19 08:00:00 +0530" endDate="2026-11-19 08:35:00 +0530" value="35"/>
+      <Record type="HKQuantityTypeIdentifierDistanceWalkingRunning" sourceName="Apple Watch" unit="km"
+              startDate="2026-11-19 08:00:00 +0530" endDate="2026-11-19 08:35:00 +0530" value="5.4"/>
+    </HealthData>"""
+
+    user = TestClient(app)
+    user.post("/api/auth/register", json={
+        "email": "watch-insights@example.test", "password": "Watch-Test-2026!",
+        "full_name": "Watch Owner", "data_source": "apple_health",
+    }).raise_for_status()
+
+    user.post("/api/import/apple-health?filename=export.xml", content=watch_xml).raise_for_status()
+    ins = user.get("/api/insights").raise_for_status().json()
+    assert ins["days"] == []
+    assert ins["sleep_shift"] is None
+
+    by_key = {s["metric"]: s for s in ins["metric_series"]}
+    expected = {
+        "steps": 9100,
+        "active_energy_kcal": 530,
+        "heart_rate_bpm": 76,
+        "resting_hr_bpm": 61,
+        "hrv_ms": 48.5,
+        "exercise_min": 35,
+        "distance_km": 5.4,
+    }
+    assert set(expected) == set(by_key)
+    for key, latest_val in expected.items():
+        series = by_key[key]
+        assert series["latest"]["value"] == latest_val
+        rid = series["latest"]["record_id"]
+        assert user.get(f"/api/records/{rid}").status_code == 200
+
+
+def test_concurrent_first_load_on_new_account_has_no_ddl_race(fresh_store):
+    """Parallel GET /api/graph + GET /api/insights on a brand-new user must never 500."""
+    import concurrent.futures
+
+    user_client = TestClient(app)
+    r = user_client.post("/api/auth/register", json={
+        "email": "concurrent-first-load@example.test", "password": "Race-Test-2026!",
+        "full_name": "Concurrent User", "data_source": "apple_health",
+    })
+    assert r.status_code == 201, r.text
+    cookies = dict(user_client.cookies)
+
+    def fetch(path: str):
+        c = TestClient(app, cookies=cookies)
+        resp = c.get(path)
+        assert resp.status_code == 200, f"{path} failed: {resp.status_code} {resp.text}"
+        return resp.json()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        futs = [pool.submit(fetch, p) for p in ("/api/graph", "/api/insights", "/api/graph", "/api/insights")]
+        results = [f.result() for f in futs]
+
+    assert results[0]["trunk"] == []
+    assert results[1]["coverage"]["total_observations"] == 0

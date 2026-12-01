@@ -180,8 +180,8 @@ export const ProfileView: React.FC<{
               ? 'Sign-in expired · reconnect in Data & help'
               : 'Not linked · connect in Data & help',
             detail: google?.simulated
-              ? 'Demo account: simulated Google sign-in with made-up Fitbit sleep and steps'
-              : 'Read-only Google sign-in for Fitbit & Pixel Watch sleep and steps',
+              ? 'Demo account: simulated Google sign-in with made-up Fitbit sleep, activity, heart rate and HRV'
+              : 'Read-only Google sign-in for Fitbit & Pixel Watch sleep, activity, heart rate and HRV',
             connected: Boolean(google?.connected),
           },
           {
@@ -573,7 +573,7 @@ export const ConnectDataView: React.FC<{
                 {Object.keys(importResult.observations).length === 0
                   ? importResult.already_present > 0
                     ? `Nothing new: all ${importResult.already_present} days were already imported.`
-                    : 'No sleep, steps, water, caffeine or headache records found in this file.'
+                    : 'No supported Apple Health metrics found in this file.'
                   : Object.entries(importResult.observations)
                       .map(([metric, n]) => `${metric}: ${n} days`)
                       .join(' · ')}

@@ -68,11 +68,20 @@ def connect(store: str | None = None) -> Connection:
         raise
 
 
+def _table_exists(conn: Connection, table: str) -> bool:
+    """Check pg_class directly in current_schema() to avoid search_path/regclass cache races."""
+    return conn.execute(
+        "SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = current_schema() AND c.relname = %s",
+        (table,),
+    ).fetchone() is not None
+
+
 def initialize(conn, table, ddl):
     """Serialize first-use DDL across workers within the calling transaction."""
-    if conn.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0] is None:
+    if not _table_exists(conn, table):
         conn.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema()))")
-        if conn.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0] is None:
+        if not _table_exists(conn, table):
             # Temporary schemas require an explicit qualifier when resolving functions.
             namespace = conn.execute("SELECT current_schema()").fetchone()[0]
             ddl = ddl.replace("{schema}", sql.Identifier(namespace).as_string(conn))
