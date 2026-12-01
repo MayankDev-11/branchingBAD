@@ -1,9 +1,11 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ReactFlow,
   ReactFlowProvider,
   Background,
   BackgroundVariant,
+  useReactFlow,
+  useUpdateNodeInternals,
   type ReactFlowInstance,
   type Node,
   type Edge,
@@ -11,8 +13,8 @@ import {
 import '@xyflow/react/dist/style.css';
 import { Clock, FileSearch, GitBranch, Grid3X3, Mic, Plus, RotateCcw, Sparkles, Waves } from 'lucide-react';
 import type { BranchAction, BranchDetailResponse, BranchHypothesis, GraphResponse, InsightsResponse } from '../../types';
-import { dateToX, TRUNK_Y } from './graphMath';
-import { computeBranchLayout, computeResolutionPositions } from './layoutEngine';
+import { dateToX, MIN_GRAPH_ZOOM, TRUNK_Y, viewportForBranch, type LocalRect } from './graphMath';
+import { computeBranchLayout, computeResolutionPositions, customBranchBounds } from './layoutEngine';
 import {
   AnchorNode,
   BranchHubNode,
@@ -63,7 +65,6 @@ const firstClaimIds = (hyp: BranchHypothesis | undefined, count: number) =>
   (hyp?.claims[0]?.record_ids ?? []).slice(0, count);
 const METRIC_WORD: Record<string, string> = { sl: 'Sleep', hd: 'Headache', wt: 'Water', sc: 'Screen', cf: 'Caffeine' };
 
-const MIN_GRAPH_ZOOM = 0.16;
 const MIN_OVERVIEW_ZOOM = 0.52;
 const MAX_OVERVIEW_ZOOM = 0.74;
 
@@ -154,6 +155,42 @@ interface GraphCanvasProps {
   onOpenNewBranch: (mode: 'manual' | 'voice') => void;
 }
 
+const BranchViewport: React.FC<{
+  bounds: LocalRect | undefined;
+  containerRef: React.RefObject<HTMLDivElement>;
+}> = ({ bounds, containerRef }) => {
+  const { getNodes, getInternalNode, setViewport, viewportInitialized } = useReactFlow();
+  const updateNodeInternals = useUpdateNodeInternals();
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!bounds || !container || !viewportInitialized) return;
+
+    const frame = () => {
+      const { clientWidth, clientHeight } = container;
+      if (!clientWidth || !clientHeight) return;
+      void setViewport(viewportForBranch(bounds, clientWidth, clientHeight));
+    };
+
+    // Frame again as the investigation drawer takes up space beside the canvas.
+    const observer = new ResizeObserver(frame);
+    observer.observe(container);
+    frame();
+
+    // Imported graphs can receive their factors after the viewport has initialized.
+    const measurement = requestAnimationFrame(() => {
+      const unmeasured = getNodes().filter(({ id }) => !getInternalNode(id)?.measured.width);
+      if (unmeasured.length) updateNodeInternals(unmeasured.map(({ id }) => id));
+    });
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(measurement);
+    };
+  }, [bounds, containerRef, getNodes, getInternalNode, setViewport, updateNodeInternals, viewportInitialized]);
+
+  return null;
+};
+
 export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   graph,
   insights,
@@ -178,9 +215,17 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   const extraBranches = useMemo(() => graph.branches
     .filter(({ id, status }) => id.startsWith('br_custom_') && status === 'open')
     .sort((a, b) => a.lane - b.lane), [graph.branches]);
-  // Keep the branch animation in the old canvas. Reinitialize React Flow after the saved
-  // branch list changes so old measurements and viewport transitions cannot carry over.
-  const layoutKey = extraBranches.map(({ id }) => id).join('|');
+  const layout = useMemo(() => computeBranchLayout({
+    graph,
+    branchDetailsMap,
+    extraBranches,
+    showEvidenceNodes,
+  }), [graph, branchDetailsMap, extraBranches, showEvidenceNodes]);
+  const branchToFrame = selectedBranchId ?? (!isDemo ? extraBranches[extraBranches.length - 1]?.id : undefined);
+  const branchBounds = useMemo(
+    () => branchToFrame ? customBranchBounds(layout, branchToFrame) : undefined,
+    [layout, branchToFrame]
+  );
 
   const { nodes, edges } = useMemo(() => {
     const n: Node[] = [];
@@ -190,12 +235,6 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
     // 1. Living Organic Main Root Trunk & Dynamic Branch Layout
     const trunkStartX = 40;
-    const layout = computeBranchLayout({
-      graph,
-      branchDetailsMap,
-      extraBranches,
-      showEvidenceNodes,
-    });
     const noteTarget = branchClosure?.action === 'resolve'
       ? computeResolutionPositions(branchClosure.nextGraph).find(({ id }) => id === `kn_${branchClosure.id}`)?.x
       : undefined;
@@ -675,6 +714,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     return { nodes: n, edges: e };
   }, [
     graph,
+    layout,
     extraBranches,
     branchClosure,
     branchDetailsMap,
@@ -689,6 +729,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   ]);
 
   const frameActiveGraph = (flow: ReactFlowInstance) => {
+    if (branchBounds) return;
     const canvas = flowContainerRef.current;
     if (!canvas) return;
     const { width, height } = canvas.getBoundingClientRect();
@@ -791,7 +832,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         </div>
       </div>
 
-      <ReactFlowProvider key={layoutKey}>
+      <ReactFlowProvider>
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -818,6 +859,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
             />
           )}
         </ReactFlow>
+        <BranchViewport bounds={branchBounds} containerRef={flowContainerRef} />
         <SmoothZoomControls containerRef={flowContainerRef} />
       </ReactFlowProvider>
 
