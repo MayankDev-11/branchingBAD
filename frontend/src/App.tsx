@@ -439,6 +439,8 @@ export const App: React.FC = () => {
                           branch={selectedBranch}
                           askResult={askResult}
                           askQuestion={askQuestion}
+                          rangeStart={graph?.range.start}
+                          insightDays={insights?.days}
                           onClose={() => {
                             setSelectedBranchId(null);
                             setSelectedBranch(null);
