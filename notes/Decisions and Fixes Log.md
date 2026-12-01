@@ -12,7 +12,9 @@ Back to [[00 Home]]
 - **Confidence is never stored.** It's computed from counts each time (rule 9).
 - **Samples not regenerated:** the doc asked to regenerate `contracts/sample_*.json` from real data. That wasn't done, because it would change the frontend mock copies. Shapes match; only values differ (e.g. 60% vs 72%).
 - **Data routes need sign-in** since `combined-ui`, matching Satwik's design. Tests sign in via `/api/auth/demo`.
-- **Apple Health import** runs via both `POST /api/import/apple-health` (upload) and CLI into its own `apple_health.db`, separate from the demo DB.
+- **Apple Health import** runs via both `POST /api/import/apple-health` (into the signed-in user's own PostgreSQL schema `rt_user_<hash>`) and CLI (`rt_apple_cli`), separate from `rt_demo`.
+- **PostgreSQL multi-schema architecture (PR #19):** Kept one PostgreSQL database with isolated schemas (`rt_auth`, `rt_demo`, `rt_user_<hash>`, `rt_workspace`, `rt_connections`, `rt_audio`) instead of separate databases per user, so cloud hosts like Neon can pool cleanly. Unified Apple Health and Google Health per user in `rt_user_<hash>` (returning `null` for unlogged metrics) so all of a user's wearables feed one timeline while Google `disconnect(delete_data=true)` deletes only Google rows.
+- **No AWS Bedrock credits:** Hackathon sponsors gave ElevenLabs and n8n credits (not AWS). Active LLM path stays on Gemini (free tier) + Microsoft Presidio locally (planned by Mayank) + Python citation validator; n8n planned for async check-in nudges and weekly report delivery.
 
 ## Bugs hit and fixes
 - **uvloop won't build on Windows:** added a platform marker.
@@ -38,5 +40,9 @@ Back to [[00 Home]]
 - **Fitbit in the demo without a watch:** a simulated Google, only for the Judge Demo account, feeding the real import code.
 - **Env files:** all git-ignored; no `.env.example` in the repo. Setting names are in [[Environment Setup]].
 - **Custom branches overlapped `br_1` twigs and each other on the same date (`layoutengine`):** moved placement into `frontend/src/components/graph/layoutEngine.ts` (`computeBranchLayout`, `computeResolutionPositions`) using exact `nodeOrigin={[0.5, 0.5]}` AABBs, single-tier `alternatingY(side, 1)` (`245`/`695`), uniform `STEM_DX = 160`, `BRANCH_GAP_X = 96`, `COLLAR_STAGGER_X = 56`, and `zIndex: -1` on `cross-mycelium` edges behind `zIndex: 2` cards. Chose horizontal trunk spacing over multi-tier vertical stacking so branch stems never overextend.
-- **Long voice titles & zoom floor (`layoutengine`):** capped `BranchHubNode` title width with `max-w-[320px] truncate` + `title` tooltip (`CustomNodes.tsx`) and lowered `SmoothZoomControls.tsx` min wheel zoom from `0.28` to `0.16` to match `MIN_GRAPH_ZOOM`.
+- **Long voice titles & zoom floor (`layoutengine`, PR #18):** capped `BranchHubNode` title width with `max-w-[320px] truncate` + `title` tooltip (`CustomNodes.tsx`) and lowered `SmoothZoomControls.tsx` min wheel zoom from `0.28` to `0.16` to match `MIN_GRAPH_ZOOM`.
+- **ElevenLabs paid env voice (PR #18):** if `ELEVENLABS_VOICE_ID` returns 402/404, `voice.py` and `weekly.py` fall back to the premade default voice.
+- **Data & Help 60-week bar chart bug (PR #19):** `SecondaryViews.tsx` used fixed `bw = slotW - 14`, which went negative on 60-week Apple exports and hid all bars; switched to proportional bar width and label stepping.
+- **Bulk Apple Health import speed (PR #19):** switched `_flush_raw` from `executemany` to `psycopg2.extras.execute_values` (~5.5s for 138k XML records).
+- **Public pages redesign (PR #20, Mayank) & evidence day chips (PR #21, Satwik):** refreshed landing/auth pages + themed `RootTraceMark`, and added paired day chips via `evidenceMeta.ts` in `InvestigationPanel.tsx`.
 

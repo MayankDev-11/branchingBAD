@@ -44,6 +44,11 @@ Back to [[00 Home]]
 
 ## Now (1 Dec)
 - The hardcoded numbers found on 24 Nov were replaced with real data in PR #5.
-- Fonts are bundled with @fontsource; nothing loads from Google Fonts.
-- New since: Fitbit card (`GoogleHealthCard.tsx`), voice picker (`VoiceControl.tsx`), daily check-in tests (`WorkspaceTests.tsx`), evidence links (`graph/sharedEvidence.ts`). See [[Latest Changes]].
+- Fonts are bundled with `@fontsource`; nothing loads from Google Fonts.
 - `USE_MOCK = false`; the frontend calls `/api/...`, which Vite proxies to port 8000.
+- New since 24 Nov:
+  - Fitbit card (`GoogleHealthCard.tsx`), voice picker (`VoiceControl.tsx`), daily check-in tests (`WorkspaceTests.tsx`), evidence links (`graph/sharedEvidence.ts`).
+  - **PR #18 (Satwik):** Dynamic single-tier graph layout engine (`graph/layoutEngine.ts`), `zIndex: -1` cross-mycelium edges, `BranchHubNode` truncation, `0.16` min wheel zoom.
+  - **PR #19 (Parikshit):** Real-account empty state (`App.tsx` loads only branches present in `graph.branches` instead of hard-fetching `br_0`/`br_1`), live refresh after Apple upload & Google sync/disconnect, scaled weekly chart bars for 60+ week exports, demo replay/reset controls gated to `user?.is_demo`.
+  - **PR #20 (Mayank):** Redesigned public `LandingPage.tsx`, `AuthPage.tsx`, `roottrace-public.css`, and themed `RootTraceMark` logo.
+  - **PR #21 (Satwik):** Evidence day chips (`panel/evidenceMeta.ts`, `InvestigationPanel.tsx`, 6 tests in `frontend/tests/evidenceMeta.test.ts`). See [[Latest Changes]].

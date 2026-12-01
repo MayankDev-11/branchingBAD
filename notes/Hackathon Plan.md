@@ -25,8 +25,12 @@ Sources: the team's "RootTrace — Build Plan, Architecture & Pitch" PDF (the **
 
 **Stretch, only after all six work:** cross-branch dotted lines, confidence rings, a "what I was wrong about" list, merge animation, lab-report upload. (Some evidence links and branch animation already exist.)
 
-## Biggest product gap
-Imported Apple Health data goes to `apple_health.db` and Google Health data to a per-user database. **The graph, investigations and Ask do not read either one**; they run on the demo store. Connecting a user's own data safely (one store per user, never mixed with demo data) is the main step from demo to product.
+## Biggest product gap (updated after PR #19)
+- **Solved in PR #19:** PostgreSQL storage + unified per-user schemas (`rt_user_<hash>`). New/real accounts start at 0 readings with zero demo data; Apple Health and Google Health both write to `rt_user_<hash>`, and Graph, Insights, Data & Help, Records, Weekly Report, and Obsidian Export now read that user's own schema.
+- **Still open for real users:**
+  1. `InsightsView.tsx` charts are still hardcoded to sleep/water/screen/headache (need dynamic charts for Watch metrics like steps, HR, HRV, active energy).
+  2. Gemini Ask (`_ask_demo` in `ask.py`) still reads synthetic demo evidence instead of the signed-in user's `rt_user_<hash>` scrubbed summaries.
+  3. Natural-language manual logging (text → parsed preview → user confirm → write to `rt_user_<hash>`) and optional n8n check-in nudges.
 
 ## Plan vs built
 | Plan | Today |
