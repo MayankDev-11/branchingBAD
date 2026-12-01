@@ -7,6 +7,7 @@ import type {
 import {
   alternatingY,
   buildTimelineScale,
+  LEFT_MARGIN,
   TRUNK_Y,
   type CompressedSpan,
   type LocalRect,
@@ -220,9 +221,9 @@ function staggerTrunkX(candidateX: number, usedTrunkXs: number[], minClearance =
  * Resolves `kn_br_custom_*` timeline notes along `TRUNK_Y` without overlapping `ce_*`
  * change events or adjacent resolution notes.
  */
-export function computeResolutionPositions(graph: GraphResponse): ResolutionLayout[] {
+export function computeResolutionPositions(graph: GraphResponse, compactWorkspace = false): ResolutionLayout[] {
   const scale = buildTimelineScale(graph);
-  const occupied: Array<{ minX: number; maxX: number }> = graph.change_events.map((ce) => {
+  const occupied: Array<{ minX: number; maxX: number }> = (compactWorkspace ? [] : graph.change_events).map((ce) => {
     const cx = scale.toX(ce.date);
     return { minX: cx + CHANGE_EVENT_ENVELOPE.minX, maxX: cx + CHANGE_EVENT_ENVELOPE.maxX };
   });
@@ -230,7 +231,7 @@ export function computeResolutionPositions(graph: GraphResponse): ResolutionLayo
   return graph.knowledge
     .filter(({ id }) => id.startsWith('kn_br_custom_'))
     .map((item) => {
-      const preferredX = scale.toX(item.date);
+      const preferredX = compactWorkspace ? LEFT_MARGIN - TIMELINE_RESOLUTION_ENVELOPE.minX : scale.toX(item.date);
       const x = findClearedX(
         preferredX,
         TIMELINE_RESOLUTION_ENVELOPE.minX,
@@ -258,6 +259,7 @@ export interface BranchLayoutInput {
   branchDetailsMap: Record<string, BranchDetailResponse>;
   extraBranches: GraphBranch[];
   showEvidenceNodes: boolean;
+  compactWorkspace?: boolean;
 }
 
 /**
@@ -270,13 +272,14 @@ export function computeBranchLayout({
   branchDetailsMap,
   extraBranches,
   showEvidenceNodes,
+  compactWorkspace = false,
 }: BranchLayoutInput): BranchLayoutResult {
   const scale = buildTimelineScale(graph);
   const boxes: LayoutBox[] = [];
   const changeEvents: Record<string, Point> = {};
   const usedTrunkXs: number[] = [];
 
-  for (const ce of graph.change_events) {
+  for (const ce of compactWorkspace ? [] : graph.change_events) {
     const cx = scale.toX(ce.date);
     changeEvents[ce.id] = { x: cx, y: TRUNK_Y };
     usedTrunkXs.push(cx);
@@ -287,7 +290,7 @@ export function computeBranchLayout({
     });
   }
 
-  const resolutions = computeResolutionPositions(graph);
+  const resolutions = computeResolutionPositions(graph, compactWorkspace);
   for (const res of resolutions) {
     boxes.push({
       id: res.id,
@@ -485,7 +488,7 @@ export function computeBranchLayout({
       })),
     ];
     const localAabb = unionRects(localNodes);
-    const anchorX = scale.toX(cb.start_date);
+    const anchorX = compactWorkspace ? LEFT_MARGIN : scale.toX(cb.start_date);
     const sideRightmost = rightmost[side];
     const minStartForStem = sideRightmost + BRANCH_GAP_X;
     const minStartForCard = sideRightmost + BRANCH_GAP_X - (STEM_DX + localAabb.minX);
@@ -513,7 +516,7 @@ export function computeBranchLayout({
   }
 
   const maxPlacedRightX = boxes.reduce((max, b) => Math.max(max, b.maxX), 0);
-  const minTrunkWidth = br0Layout || br1Layout ? 1960 : 1200;
+  const minTrunkWidth = compactWorkspace ? 480 : br0Layout || br1Layout ? 1960 : 1200;
   const trunkEndX = Math.max(minTrunkWidth, maxPlacedRightX + 220);
 
   return {
@@ -522,7 +525,7 @@ export function computeBranchLayout({
     br1: br1Layout,
     resolutions,
     customBranches,
-    compressedSpans: scale.compressedSpans,
+    compressedSpans: compactWorkspace ? [] : scale.compressedSpans,
     trunkEndX,
     boxes,
   };

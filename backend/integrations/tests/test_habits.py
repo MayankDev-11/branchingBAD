@@ -538,4 +538,3 @@ def test_habit_target_metric_auto_inference():
         )
         assert cfg.target_metric == expected_metric
         assert cfg.target_op == expected_op
-

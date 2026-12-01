@@ -17,7 +17,7 @@ Base URL is `http://localhost:8000`. The frontend calls `/api` through the Vite 
 | `POST /api/experiments/{id}/lock` | lock the success criterion; 409 after the start date |
 | `POST /api/demo/advance` `{"days": n}`, `POST /api/demo/reset` | Judge Demo clock only (`403` for non-demo accounts) |
 | `POST /api/ask` `{"branch_id", "question"}` | see [[Mayank AI Integration]]; 422 for off-topic or untracked, 503 if the AI is unavailable |
-| `GET /api/report/weekly`, `GET /api/report/weekly/audio/{audio_id}`, `GET /api/export/obsidian` | weekly report + cached audio stream; Obsidian ZIP |
+| `GET /api/report/weekly`, `GET /api/report/weekly/audio/{audio_id}`, `GET /api/export/account` | weekly report + cached audio stream; account ZIP with linked HTML and CSVs |
 | `POST /api/branches`, `GET/POST /api/branches/{id}/drafts`, `POST /api/branches/{id}/transition`, `GET /api/branches/history`, `GET /api/knowledge` | user-created branches, Bedrock/Gemini drafts (`provider`, `guidance`, `draft_summary`, `comparison`, `paired_days`, `sent_to_ai`), optional `resolution` (`user_note` → `completed_test` → `status_only`) |
 | `/api/branches/{id}/tests...` | daily check-in tests ([[Latest Changes]]) |
 | `GET/PUT /api/branches/{id}/habit`, `POST .../habit/check-ins`, `.../habit/status`, `.../habit/nudge-now` | Habit Branch config, check-ins, status updates, and on-demand n8n nudge |

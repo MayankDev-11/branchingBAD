@@ -258,12 +258,20 @@ def _scored_comparisons(conn, template: dict, definitions: list[dict], end: date
     return scores
 
 
+def bedrock_test_plan(hypothesis: dict) -> str:
+    factor = hypothesis.get("factor_question")
+    outcome = hypothesis.get("outcome_question")
+    if factor and outcome:
+        return f"{factor}\n{outcome}"
+    return "Choose an outcome you can log daily."
+
+
 def workspace_hypotheses(conn, payload, clock, *, include_context=False):
     outcome = workspace_outcome(payload)
     if workspace_question_guidance(payload):
         return []
     if payload.get("draft_provider") == "bedrock":
-        return payload.get("bedrock_hypotheses", [])
+        return [{**item, "test": bedrock_test_plan(item)} for item in payload.get("bedrock_hypotheses", [])]
     metrics = workspace_metrics(payload, outcome)
     factors = [metric for metric in metrics if metric != outcome]
     drafts = {draft["label"]: draft for draft in payload.get("ai_drafts", [])} if workspace_drafts_match(payload, outcome) else {}
@@ -314,14 +322,13 @@ def workspace_hypotheses(conn, payload, clock, *, include_context=False):
                        "comparison_group_days": result["n"] + result["m"] - result["k"] - result["j"]}
         extra = {"context": {**context, "comparison_ready": bool(result or paired)}} if include_context else {}
         if payload["branch_type"] == "habit":
-            guidance = "Use the linked readings as a starting point and log whether you completed the habit."
+            guidance = "Log whether you completed the habit each day."
         elif questions:
-            review_logs = bool(result or paired) and drafts.get(label, {}).get("approach") != "track_prospectively"
             guidance = prospective_test(
-                outcome, questions[0], review_logs=review_logs, lunch_context=around_lunch(payload["title"]),
+                outcome, questions[0], lunch_context=around_lunch(payload["title"]),
             )
         else:
-            guidance = "Choose a measurable factor, such as sleep, steps, or water intake, to compare in a daily check-in."
+            guidance = "Choose a factor you can log daily."
         item = {"label": label, "test": guidance, **extra}
         if result is not None:
             item.update(confidence=result["confidence"], claims=result["claims"])

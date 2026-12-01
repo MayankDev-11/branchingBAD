@@ -50,7 +50,7 @@ def test_paired_claims_link_both_readings_and_have_a_measurable_plan(demo_conn):
     assert workspace_test_questions(payload, activity) == (
         "Did you record fewer steps than usual?", "Was your mood rating lower than usual?",
     )
-    assert "Inconclusive: similar rates or too few days" in activity["test"]
+    assert activity["test"] == "Each day, log your mood rating.\nDid you record fewer steps than usual?"
 
 
 def test_named_factor_takes_priority_and_saved_drafts_use_current_protocol(demo_conn):

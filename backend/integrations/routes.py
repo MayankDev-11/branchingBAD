@@ -5,7 +5,9 @@ from typing import Annotated
 
 from dotenv import load_dotenv
 from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, ValidationError, field_validator
+from starlette.background import BackgroundTask
 
 from backend.ai.ask import Answer, Hypothesis, ModelUnavailable, ask
 from backend.ai.demo_questions import MEDICAL, interpret_demo_question
@@ -14,9 +16,9 @@ from backend.ai.gemini import GeminiUnavailable
 from backend.ai.knowledge_catalog import DEMO_OUTCOMES, TOPICS, URINARY, off_topic_question, question_outcome
 from backend.auth.dependencies import CurrentUser, get_current_user
 from backend.data.store import health_connection, store
+from backend.integrations.account_export import build_account_export
 from backend.integrations.branch_evidence import workspace_hypotheses
 from backend.integrations.branches import _detail, workspace_branch
-from backend.integrations.obsidian import build_vault
 from backend.integrations.weekly import AudioUnavailable, cached_audio, weekly_report
 from backend.privacy.questions import PrivacyUnavailable, is_red_flag
 
@@ -145,9 +147,17 @@ def report_audio_route(audio_id: str) -> Response:
     return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "private, no-store"})
 
 
-@router.get("/export/obsidian")
-def obsidian_route(user: User) -> Response:
-    return Response(build_vault(user), media_type="application/zip", headers={
-        "Content-Disposition": 'attachment; filename="roottrace-obsidian.zip"',
-        "Cache-Control": "no-store",
-    })
+@router.get("/export/account")
+def account_export_route(user: User) -> StreamingResponse:
+    archive = build_account_export(user)
+
+    def chunks():
+        with archive:
+            while chunk := archive.read(64 * 1024):
+                yield chunk
+
+    return StreamingResponse(chunks(), media_type="application/zip", headers={
+        "Content-Disposition": 'attachment; filename="roottrace-account.zip"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    }, background=BackgroundTask(archive.close))

@@ -11,7 +11,7 @@ import {
   type Edge,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { AlertTriangle, Clock, FileSearch, GitBranch, Grid3X3, Mic, Plus, RotateCcw, Sparkles, Waves, X } from 'lucide-react';
+import { AlertTriangle, Clock, FileSearch, GitBranch, Mic, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import type { BranchAction, BranchDetailResponse, BranchHypothesis, ChangeEvent, GraphResponse, InsightsResponse } from '../../types';
 import { buildTimelineScale, MIN_GRAPH_ZOOM, TRUNK_Y, viewportForBranch, type LocalRect } from './graphMath';
 import { computeBranchLayout, computeResolutionPositions, customBranchBounds } from './layoutEngine';
@@ -138,6 +138,7 @@ const longDate = (iso: string) =>
 export interface BranchClosure {
   id: string;
   action: BranchAction;
+  previousGraph: GraphResponse;
   nextGraph: GraphResponse;
   progress: number;
 }
@@ -147,6 +148,7 @@ interface GraphCanvasProps {
   insights: InsightsResponse | null;
   branchDetailsMap: Record<string, BranchDetailResponse>;
   selectedBranchId: string | null;
+  growingBranchId: string | null;
   isDemo?: boolean;
   replaying: boolean;
   branchClosure: BranchClosure | null;
@@ -161,7 +163,8 @@ interface GraphCanvasProps {
 const BranchViewport: React.FC<{
   bounds: LocalRect | undefined;
   containerRef: React.RefObject<HTMLDivElement>;
-}> = ({ bounds, containerRef }) => {
+  alignLeft: boolean;
+}> = ({ bounds, containerRef, alignLeft }) => {
   const { getNodes, getInternalNode, setViewport, viewportInitialized } = useReactFlow();
   const updateNodeInternals = useUpdateNodeInternals();
 
@@ -172,7 +175,7 @@ const BranchViewport: React.FC<{
     const frame = () => {
       const { clientWidth, clientHeight } = container;
       if (!clientWidth || !clientHeight) return;
-      void setViewport(viewportForBranch(bounds, clientWidth, clientHeight));
+      void setViewport(viewportForBranch(bounds, clientWidth, clientHeight, alignLeft));
     };
 
     // Frame again as the investigation drawer takes up space beside the canvas.
@@ -189,7 +192,7 @@ const BranchViewport: React.FC<{
       observer.disconnect();
       cancelAnimationFrame(measurement);
     };
-  }, [bounds, containerRef, getNodes, getInternalNode, setViewport, updateNodeInternals, viewportInitialized]);
+  }, [alignLeft, bounds, containerRef, getNodes, getInternalNode, setViewport, updateNodeInternals, viewportInitialized]);
 
   return null;
 };
@@ -199,6 +202,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   insights,
   branchDetailsMap,
   selectedBranchId,
+  growingBranchId,
   isDemo = false,
   replaying,
   branchClosure,
@@ -211,8 +215,6 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 }) => {
   const [showEvidenceNodes, setShowEvidenceNodes] = useState(true);
   const [showSharedMycelium, setShowSharedMycelium] = useState(false);
-  const [animateSap, setAnimateSap] = useState(true);
-  const [showGrid, setShowGrid] = useState(true);
   const flowContainerRef = useRef<HTMLDivElement | null>(null);
   const [spotlightIds, setSpotlightIds] = useState<string[]>([]);
   const [activeChangeEvent, setActiveChangeEvent] = useState<ChangeEvent | null>(null);
@@ -238,8 +240,10 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     branchDetailsMap,
     extraBranches,
     showEvidenceNodes,
-  }), [graph, branchDetailsMap, extraBranches, showEvidenceNodes]);
-  const branchToFrame = selectedBranchId ?? (!isDemo ? extraBranches[extraBranches.length - 1]?.id : undefined);
+    compactWorkspace: !isDemo,
+  }), [graph, branchDetailsMap, extraBranches, isDemo, showEvidenceNodes]);
+  const branchToFrame = branchClosure ? undefined
+    : selectedBranchId ?? (!isDemo ? extraBranches[extraBranches.length - 1]?.id : undefined);
   const branchBounds = useMemo(
     () => branchToFrame ? customBranchBounds(layout, branchToFrame) : undefined,
     [layout, branchToFrame]
@@ -255,7 +259,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     const trunkStartX = 40;
     const endTickX = scale.toX(graph.range.end);
     const noteTarget = branchClosure?.action === 'resolve'
-      ? computeResolutionPositions(branchClosure.nextGraph).find(({ id }) => id === `kn_${branchClosure.id}`)?.x
+      ? computeResolutionPositions(branchClosure.nextGraph, !isDemo).find(({ id }) => id === `kn_${branchClosure.id}`)?.x
       : undefined;
     const trunkEndX = Math.max(layout.trunkEndX, (noteTarget ?? 0) + 180, endTickX + 155);
     n.push(
@@ -265,7 +269,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
     // Ticks at the dates that matter (first day, branch starts, change events, conclusions,
     // today), skipping any closer than 7 days or 68px to the previous one so labels never overlap.
-    const tickDates = [
+    const tickDates = isDemo ? [
       graph.range.start,
       ...graph.branches.map((b) => b.start_date),
       ...graph.change_events.map((ce) => ce.date),
@@ -273,7 +277,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       graph.range.end,
     ]
       .filter((d, i, all) => all.indexOf(d) === i)
-      .sort();
+      .sort() : [];
     const dateTicks: { x: number; label: string }[] = [];
     let lastTick = '';
     for (const d of tickDates) {
@@ -292,11 +296,11 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       source: 'trunk-start',
       target: 'trunk-end',
       type: 'trunk',
-      data: { kind: 'trunk', dateTicks, compressedSpans: layout.compressedSpans, animateFlow: animateSap },
+      data: { kind: 'trunk', dateTicks },
     });
 
     // 2. Change Event Nodes on Trunk
-    graph.change_events.forEach((ce) => {
+    if (isDemo) graph.change_events.forEach((ce) => {
       const cePos = layout.changeEvents[ce.id] ?? { x: scale.toX(ce.date), y: TRUNK_Y };
       const shortDate = new Date(`${ce.date}T00:00:00Z`).toLocaleDateString('en-US', {
         month: 'short',
@@ -359,7 +363,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         source: 'br0-start',
         target: 'br0-hub',
         type: 'organicBranch',
-        data: { kind: 'branch-concluded', animateFlow: animateSap },
+        data: { kind: 'branch-concluded' },
       });
 
       // Sub-branches, confidences and claim counts all come from GET /api/branches/br_0.
@@ -416,13 +420,13 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       );
 
       e.push(
-        { id: 'e-br0-s1', source: 'br0-hub', target: 'br0-sub-1', type: 'organicBranch', data: { kind: 'sub-emerald', animateFlow: animateSap } },
+        { id: 'e-br0-s1', source: 'br0-hub', target: 'br0-sub-1', type: 'organicBranch', data: { kind: 'sub-emerald' } },
         { id: 'e-br0-s2', source: 'br0-hub', target: 'br0-sub-2', type: 'organicBranch', data: { kind: 'sub-muted', animateFlow: false } },
         { id: 'e-br0-s3', source: 'br0-hub', target: 'br0-sub-3', type: 'organicBranch', data: { kind: 'sub-muted', animateFlow: false } },
-        { id: 'e-br0-m1', source: 'br0-sub-1', target: 'br0-melt', type: 'organicBranch', data: { kind: 'melt-converge', animateFlow: animateSap } },
+        { id: 'e-br0-m1', source: 'br0-sub-1', target: 'br0-melt', type: 'organicBranch', data: { kind: 'melt-converge' } },
         { id: 'e-br0-m2', source: 'br0-sub-2', target: 'br0-melt', type: 'organicBranch', data: { kind: 'melt-converge', animateFlow: false } },
         { id: 'e-br0-m3', source: 'br0-sub-3', target: 'br0-melt', type: 'organicBranch', data: { kind: 'melt-converge', animateFlow: false } },
-        { id: 'e-br0-kn', source: 'br0-melt', target: 'br0-knowledge', type: 'organicBranch', data: { kind: 'knowledge-stem', animateFlow: animateSap } }
+        { id: 'e-br0-kn', source: 'br0-melt', target: 'br0-knowledge', type: 'organicBranch', data: { kind: 'knowledge-stem' } }
       );
     }
 
@@ -460,7 +464,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         source: 'br1-start',
         target: 'br1-hub',
         type: 'organicBranch',
-        data: { kind: b1Solved ? 'branch-concluded' : 'branch-open', animateFlow: animateSap },
+        data: { kind: b1Solved ? 'branch-concluded' : 'branch-open' },
       });
 
       const tones: Array<'emerald' | 'cyan' | 'muted'> = ['emerald', 'cyan', 'muted'];
@@ -497,7 +501,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           source: 'br1-hub',
           target: hid,
           type: 'organicBranch',
-          data: { kind: edgeKinds[idx], animateFlow: animateSap },
+          data: { kind: edgeKinds[idx] },
         });
       });
 
@@ -537,10 +541,10 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         );
 
         e.push(
-          { id: 'e-br1-m1', source: 'br1-sub-1', target: 'br1-melt', type: 'organicBranch', data: { kind: 'melt-converge', animateFlow: animateSap } },
+          { id: 'e-br1-m1', source: 'br1-sub-1', target: 'br1-melt', type: 'organicBranch', data: { kind: 'melt-converge' } },
           { id: 'e-br1-m2', source: 'br1-sub-2', target: 'br1-melt', type: 'organicBranch', data: { kind: 'melt-converge', animateFlow: false } },
           { id: 'e-br1-m3', source: 'br1-sub-3', target: 'br1-melt', type: 'organicBranch', data: { kind: 'melt-converge', animateFlow: false } },
-          { id: 'e-br1-kn', source: 'br1-melt', target: 'br1-knowledge', type: 'organicBranch', data: { kind: 'knowledge-stem', animateFlow: animateSap } }
+          { id: 'e-br1-kn', source: 'br1-melt', target: 'br1-knowledge', type: 'organicBranch', data: { kind: 'knowledge-stem' } }
         );
       } else {
         if (br1Detail.experiment && br1Layout.exp1) {
@@ -562,7 +566,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
             source: 'br1-sub-1',
             target: 'br1-exp-1',
             type: 'organicBranch',
-            data: { kind: 'sub-exp', animateFlow: animateSap },
+            data: { kind: 'sub-exp' },
           });
         }
 
@@ -664,9 +668,14 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         ? 'Workspace'
         : `${factorCount} ${factorCount === 1 ? 'factor' : 'factors'}`;
       const closing = branchClosure?.id === cb.id ? branchClosure.progress : 0;
+      const dissolving = branchClosure?.id === cb.id && branchClosure.action === 'dissolve';
+      const leafFade = dissolving ? Math.min(1, closing / 0.68) : closing;
+      const hubFade = dissolving ? Math.max(0, (closing - 0.22) / 0.78) : closing;
+      const retract = dissolving ? closing * 0.65 : closing;
+      const growing = growingBranchId === cb.id && !closing;
       const targetX = noteTarget ?? placed.start.x;
-      const hubX = placed.hub.x + (targetX - placed.hub.x) * closing;
-      const hubY = placed.hub.y + (TRUNK_Y - placed.hub.y) * closing;
+      const hubX = placed.hub.x + (targetX - placed.hub.x) * retract;
+      const hubY = placed.hub.y + (TRUNK_Y - placed.hub.y) * retract;
 
       const startId = `cb-start-${cb.id}`;
       const hubId = `cb-hub-${cb.id}`;
@@ -678,15 +687,16 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           type: 'branchHub',
           position: { x: hubX, y: hubY },
           zIndex: 2,
-          style: closing ? { opacity: 1 - closing } : undefined,
+          style: closing ? { opacity: 1 - hubFade, pointerEvents: 'none' } : undefined,
           data: {
             id: cb.id,
             title: cb.title,
             status: cb.status,
             branchType: cb.branch_type,
             labelSide: placed.labelSide,
-            subtitle: `${branchKind} · New · ${branchSummary}`,
+            subtitle: `${branchKind} · ${shortDate(cb.start_date)} · ${branchSummary}`,
             isSelected: selectedBranchId === cb.id,
+            animateIn: growing,
             onSelect: onSelectBranch,
           },
         }
@@ -697,8 +707,8 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         source: startId,
         target: hubId,
         type: 'organicBranch',
-        style: closing ? { opacity: 1 - closing } : undefined,
-        data: { kind: cb.branch_type === 'habit' ? 'branch-habit' : 'branch-open', animateFlow: animateSap && !closing },
+        style: closing ? { opacity: 1 - hubFade } : undefined,
+        data: { kind: cb.branch_type === 'habit' ? 'branch-habit' : 'branch-open', animateFlow: !closing, isNewStep: growing },
       });
 
       const subList = (detail?.hypotheses ?? []).slice(0, 3);
@@ -708,16 +718,17 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         n.push({
           id: subId,
           type: 'subHypothesis',
-          position: { x: hubX + 260 * (1 - closing), y: hubY + spread * (1 - closing) },
+          position: { x: hubX + 260 * (1 - retract), y: hubY + spread * (1 - retract) },
           zIndex: 2,
-          style: closing ? { opacity: 1 - closing } : undefined,
+          style: closing ? { opacity: 1 - leafFade, pointerEvents: 'none' } : undefined,
           data: {
             rank: hyp.rank,
             label: hyp.label ?? hyp.text ?? 'Sub-branch',
             confidence: hyp.confidence,
-            detail: hyp.claims[0]?.text ?? (hyp.metric_label ? 'No linked readings yet' : hyp.test),
+            detail: hyp.claims.some((claim) => claim.record_ids.length > 0) ? 'Linked readings' : 'No linked readings',
             tone: sIdx === 0 ? 'emerald' : 'cyan',
             compact: true,
+            animateIn: growing,
             onClick: () => onSelectFactor(cb.id, hyp.rank),
           },
         });
@@ -726,8 +737,8 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           source: hubId,
           target: subId,
           type: 'organicBranch',
-          style: closing ? { opacity: 1 - closing } : undefined,
-          data: { kind: sIdx === 0 ? 'sub-emerald' : 'sub-cyan', animateFlow: animateSap && !closing },
+          style: closing ? { opacity: 1 - leafFade } : undefined,
+          data: { kind: sIdx === 0 ? 'sub-emerald' : 'sub-cyan', animateFlow: !closing, isNewStep: growing },
         });
       });
     });
@@ -736,14 +747,15 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     return { nodes: n, edges: e };
   }, [
     graph,
+    isDemo,
     layout,
     extraBranches,
     branchClosure,
     branchDetailsMap,
     selectedBranchId,
+    growingBranchId,
     showEvidenceNodes,
     showSharedMycelium,
-    animateSap,
     spotlightIds,
     onSelectBranch,
     onSelectFactor,
@@ -775,6 +787,10 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     () => buildBriefing(graph, branchDetailsMap, insights),
     [graph, branchDetailsMap, insights]
   );
+  const chronologicalEvents = useMemo(
+    () => [...graph.change_events].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)),
+    [graph.change_events],
+  );
 
   return (
     <div ref={flowContainerRef} className="relative w-full h-full overflow-hidden">
@@ -799,23 +815,13 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
               icon: <GitBranch className="w-3.5 h-3.5" />,
               label: 'Evidence Links',
             },
-            {
-              active: animateSap,
-              onClick: () => setAnimateSap((v) => !v),
-              icon: <Waves className="w-3.5 h-3.5" />,
-              label: 'Living Flow',
-            },
-            {
-              active: showGrid,
-              onClick: () => setShowGrid((v) => !v),
-              icon: <Grid3X3 className="w-3.5 h-3.5" />,
-              label: 'Grid',
-            },
           ].map((pill) => (
             <button
               key={pill.label}
               type="button"
               onClick={pill.onClick}
+              aria-pressed={pill.active}
+              data-onboarding-target={pill.label === 'Evidence Links' ? 'branching' : undefined}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-mono text-[10.5px] font-medium transition-all"
               style={{
                 backgroundColor: pill.active ? 'var(--s2)' : 'var(--s1)',
@@ -833,6 +839,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           <button
             type="button"
             onClick={() => onOpenNewBranch('manual')}
+            data-onboarding-target="investigate"
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11.5px] font-semibold transition-all hover:opacity-90"
             style={{ backgroundColor: 'var(--trunk)', color: 'var(--btn-ink)' }}
           >
@@ -852,6 +859,34 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
             <span>Speak (ElevenLabs)</span>
           </button>
         </div>
+        {!isDemo && chronologicalEvents.length > 0 && (
+          <section
+            aria-label="Health change timeline"
+            className="pointer-events-auto flex w-fit max-w-full items-center gap-3 rounded-xl border border-border bg-s1 px-3 py-1.5"
+          >
+            <span className="shrink-0 text-[10.5px] font-semibold text-t2">Health changes</span>
+            <ol className="flex min-w-0 items-center gap-1 overflow-x-auto">
+              {chronologicalEvents.map((event) => {
+                const label = `${event.date} · ${event.label}`;
+                return (
+                  <li key={event.id} className="shrink-0">
+                    <button
+                      type="button"
+                      title={label}
+                      aria-label={label}
+                      aria-haspopup="dialog"
+                      onClick={() => setActiveChangeEvent(event)}
+                      className="flex min-h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-[10.5px] text-t2 hover:bg-s2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-change"
+                    >
+                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-change" />
+                      <time dateTime={event.date}>{shortDate(event.date)}</time>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        )}
       </div>
 
       <ReactFlowProvider>
@@ -873,16 +908,14 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           elementsSelectable={true}
           proOptions={{ hideAttribution: true }}
         >
-          {showGrid && (
-            <Background
-              variant={BackgroundVariant.Dots}
-              gap={26}
-              size={1.35}
-              color="var(--grid-dot)"
-            />
-          )}
+          <Background
+            variant={BackgroundVariant.Dots}
+            gap={26}
+            size={1.35}
+            color="var(--grid-dot)"
+          />
         </ReactFlow>
-        <BranchViewport bounds={branchBounds} containerRef={flowContainerRef} />
+        <BranchViewport bounds={branchBounds} containerRef={flowContainerRef} alignLeft={!isDemo} />
         <SmoothZoomControls containerRef={flowContainerRef} />
       </ReactFlowProvider>
 
@@ -890,7 +923,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         <div
           role="dialog"
           aria-label="Change event actions"
-          className="absolute top-16 left-1/2 -translate-x-1/2 z-20 w-[340px] max-w-[calc(100%-2rem)] rounded-2xl p-4 shadow-2xl space-y-3"
+          className="absolute top-16 left-1/2 -translate-x-1/2 z-20 w-[340px] max-w-[calc(100%_-_2rem)] rounded-2xl p-4 shadow-2xl space-y-3"
           style={{
             backgroundColor: 'var(--s1)',
             border: '1px solid rgba(255, 77, 109, 0.45)',

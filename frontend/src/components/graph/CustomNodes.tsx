@@ -310,7 +310,7 @@ export const SubHypothesisNode: React.FC<NodeProps> = ({ data }) => {
             className="shrink-0 font-mono text-[10.5px]"
             style={{ color: d.confidence === undefined ? 'var(--t3)' : accent.text }}
           >
-            {d.confidence === undefined ? 'Unscored' : `${d.confidence}%`}
+            {d.confidence === undefined ? 'No score yet' : `${d.confidence}%`}
           </span>
         </div>
         <p className="mt-0.5 font-mono text-[9px] text-t3 truncate">{d.detail}</p>

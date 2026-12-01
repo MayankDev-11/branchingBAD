@@ -79,7 +79,7 @@ def test_workspace_scores_only_when_the_outcome_is_tracked(monkeypatch, tmp_path
         factor = branch["hypotheses"][0]
         assert "confidence" not in factor
         assert "Linked sleep averaged" in factor["claims"][0]["text"]
-        assert "Afternoon energy is missing" in factor["test"]
+        assert "rate your afternoon energy each day" in factor["test"]
         assert factor["claims"][0]["record_ids"]
         assert client.get(f"/api/branches/{branch['id']}").json() == branch
 
@@ -119,7 +119,7 @@ def test_existing_afternoon_branch_gets_unscored_factors_without_gemini(monkeypa
         for factor in detail["hypotheses"]:
             assert "confidence" not in factor
             assert "Log lunch time" in factor["test"]
-            assert "Inconclusive" in factor["test"]
+            assert len(factor["test"].splitlines()) == 2
             assert all(client.get(f"/api/records/{record_id}").status_code == 200
                        for claim in factor["claims"] for record_id in claim["record_ids"])
 
@@ -209,7 +209,7 @@ def test_gemini_drafts_use_synthetic_evidence_and_keep_resolution_memory_local(m
             "Short sleep", "Low water intake", "Late screen time",
         }
         assert detail["experiment"] is None
-        assert all("Would support" in item["test"] and "Would weaken" in item["test"]
+        assert all("log whether you had a headache" in item["test"] and len(item["test"].splitlines()) == 2
                    for item in detail["hypotheses"])
         assert all(item["claims"] for item in detail["hypotheses"])
         assert detail["evidence"]

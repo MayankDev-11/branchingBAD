@@ -58,6 +58,7 @@ def test_bedrock_new_branch_checks_evidence_and_reuses_only_account_memory(monke
         comparison = top["comparison"]
         gap = Fraction(comparison["k"], comparison["n"]) - Fraction(comparison["j"], comparison["m"])
         assert top["confidence"] == max(0, round(100 * gap))
+        assert top["test"].splitlines() == [top["factor_question"], top["outcome_question"]]
         assert top["claims"][0]["text"] in detail["draft_summary"]
         assert all(client.get(f"/api/records/{rid}").status_code == 200
                    for claim in top["claims"] for rid in claim["record_ids"])

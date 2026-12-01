@@ -76,3 +76,11 @@ New Branch accepts an empty Claude ranking and shows guidance. Unknown selection
 - **Noisy-sleep change detection (`change_detection.py`):** Rolling baseline window excludes active same-direction run-flagged days when ≥14 clean baseline days remain, preventing MAD inflation from masking real wearable sleep drops.
 - **Weekly report & Insights real-user resilience (`weekly.py`, `insights.py`):** `GET /api/report/weekly` returns HTTP 200 with cited `lines` and `audio_url: null` if TTS is unavailable; `GET /api/insights` extends its sleep window back to `shift_date - 14d` (up to 60d) when a shift is older than 28 days and computes candidate headache drivers from `observations` when no branches exist yet.
 - **Full account wipe (`DELETE /api/account/data`) & cross-origin cookies (`auth/router.py`):** Real users can wipe all rows across `rt_user_<hash>`, `rt_workspace`, and `rt_connections` (`403` on Judge Demo). Cookie `SameSite`/`Secure` flags now read `ROOTTRACE_COOKIE_SAMESITE` / `ROOTTRACE_COOKIE_SECURE`.
+
+## Signup tour and dissolve state
+
+The onboarding guide spotlights live import and theme controls. The example question and trend are previews. Branch closure applies the returned graph immediately, and the short dissolve only animates a temporary snapshot while the graph is visible.
+
+## Personal timeline and account export
+
+Keep dated change events outside the zoomable branch graph so the timeline stays legible. Serve the account export as a private ZIP with an offline HTML index, stable links to observation IDs, and spreadsheet-safe CSV files.

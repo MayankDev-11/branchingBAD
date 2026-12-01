@@ -1,8 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { animate, AnimatePresence, motion } from 'framer-motion';
 import { api, USE_MOCK } from './api';
 import { useAuth } from './auth/AuthContext';
-import { buildObsidianNote } from './obsidianExport';
 import { Sidebar } from './components/Sidebar';
 import { Topbar } from './components/Topbar';
 import { GraphCanvas, type BranchClosure } from './components/graph/GraphCanvas';
@@ -11,6 +10,7 @@ import { RecordModal } from './components/modal/RecordModal';
 import { NewBranchModal, type NewBranchPrefill } from './components/modal/NewBranchModal';
 import { InsightsView } from './components/InsightsView';
 import { HistoryReplayView } from './components/HistoryReplayView';
+import { initialOnboardingStep, ONBOARDING_VIEWS, OnboardingTour, type OnboardingStep } from './components/OnboardingTour';
 import {
   ConnectDataView,
   PrivacyView,
@@ -45,7 +45,7 @@ export const App: React.FC = () => {
   const isDemo = Boolean(user?.is_demo);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     const saved = localStorage.getItem('roottrace_theme') as ThemeMode | null;
-    return saved && VALID_THEMES.includes(saved) ? saved : 'slate-pro';
+    return saved && VALID_THEMES.includes(saved) ? saved : 'ppt-light';
   });
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
@@ -60,16 +60,23 @@ export const App: React.FC = () => {
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
+  const [tourStep, setTourStep] = useState(() => initialOnboardingStep(user?.id, isDemo));
+  const [tourQuestionOpen, setTourQuestionOpen] = useState(false);
   // After Google's sign-in the backend redirects to /dashboard?connect=google&result=<code>:
   // open Data & help, show the result once, and clean the address bar.
   const [googleResult] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('connect') === 'google' ? params.get('result') ?? 'google_error' : null;
   });
-  const [activeView, setActiveView] = useState<NavView>(googleResult ? 'connect' : 'dashboard');
+  const [activeView, setActiveView] = useState<NavView>(
+    tourStep ? ONBOARDING_VIEWS[tourStep] : googleResult ? 'connect' : 'dashboard',
+  );
   useEffect(() => {
-    if (googleResult) window.history.replaceState(null, '', window.location.pathname);
+    if (googleResult) window.history.replaceState(window.history.state, '', window.location.pathname);
   }, [googleResult]);
+  useEffect(() => {
+    if (user && tourStep) sessionStorage.setItem(`roottrace-onboarding:${user.id}`, tourStep);
+  }, [user, tourStep]);
   const [searchQuery, setSearchQuery] = useState('');
 
   const [graph, setGraph] = useState<GraphResponse | null>(null);
@@ -94,18 +101,50 @@ export const App: React.FC = () => {
   const [askAuditModalOpen, setAskAuditModalOpen] = useState(false);
 
   const [newBranchOpen, setNewBranchOpen] = useState(false);
+  const [growingBranchId, setGrowingBranchId] = useState<string | null>(null);
   const [newBranchMode, setNewBranchMode] = useState<'manual' | 'voice'>('manual');
   const [newBranchPrefill, setNewBranchPrefill] = useState<NewBranchPrefill | null>(null);
 
   const [replaying, setReplaying] = useState(false);
   const [branchClosure, setBranchClosure] = useState<BranchClosure | null>(null);
   const closingBranch = useRef(false);
+  const closureAnimation = useRef<ReturnType<typeof animate> | null>(null);
+  const graphVisible = useRef(true);
+  const dissolvedBranches = useRef(new Set<string>());
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // An Ask failure keeps its question, so the banner's Retry re-asks it (not a page reload).
   const [askError, setAskError] = useState<{ message: string; question: string; retryable: boolean } | null>(null);
   const [savedDraftNotice, setSavedDraftNotice] = useState<{ branchId: string; message: string } | null>(null);
+  const isGraphView = activeView === 'dashboard' || activeView === 'investigations';
+
+  const endBranchAnimation = useCallback(() => {
+    closureAnimation.current?.stop();
+    closureAnimation.current = null;
+    setBranchClosure(null);
+  }, []);
 
   useEffect(() => {
+    graphVisible.current = isGraphView;
+    if (!isGraphView) endBranchAnimation();
+    const onVisibilityChange = () => {
+      if (document.hidden) endBranchAnimation();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      closureAnimation.current?.stop();
+      closureAnimation.current = null;
+    };
+  }, [endBranchAnimation, isGraphView]);
+
+  const applyGraph = useCallback((nextGraph: GraphResponse) => {
+    setGraph({
+      ...nextGraph,
+      branches: nextGraph.branches.filter(({ id }) => !dissolvedBranches.current.has(id)),
+    });
+  }, []);
+
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('roottrace_theme', theme);
   }, [theme]);
@@ -126,7 +165,7 @@ export const App: React.FC = () => {
         }));
       });
       const g = await api.getGraph();
-      setGraph(g);
+      applyGraph(g);
       const branchIds = g.branches.map((b) => b.id);
       if (branchIds.length > 0) {
         const details = await Promise.allSettled(branchIds.map((id) => api.getBranch(id)));
@@ -142,7 +181,7 @@ export const App: React.FC = () => {
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load RootTrace data');
     }
-  }, []);
+  }, [applyGraph]);
 
   useEffect(() => {
     loadInitialData();
@@ -187,6 +226,24 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleTourStep = (step: OnboardingStep) => {
+    setTourStep(step);
+    setTourQuestionOpen(false);
+    setActiveView(ONBOARDING_VIEWS[step]);
+  };
+
+  const finishTour = useCallback(() => {
+    if (user) sessionStorage.removeItem(`roottrace-onboarding:${user.id}`);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('onboarding');
+    window.history.replaceState(window.history.state, '', url);
+    setTourStep(null);
+    setTourQuestionOpen(false);
+    setActiveView('dashboard');
+    setSelectedBranch(null);
+    setSelectedBranchId(null);
+  }, [user]);
+
   const handleOpenRecord = useCallback(async (recordId: string, tab: 'raw' | 'ai' = 'raw') => {
     try {
       const rec = await api.getRecord(recordId);
@@ -229,16 +286,36 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleCreateBranch = async (input: CreateBranchInput, habitConfig?: HabitConfigInput) => {
+  useEffect(() => {
+    if (!growingBranchId) return;
+    const endGrowth = window.setTimeout(() => setGrowingBranchId(null), 700);
+    return () => window.clearTimeout(endGrowth);
+  }, [growingBranchId]);
+
+  const handleCreateBranch = async (input: CreateBranchInput, onSaved: () => void, habitConfig?: HabitConfigInput) => {
     const { branch, detail, draft_error } = await api.createBranch(input);
+    let notice: string | null = null;
     if (habitConfig) {
-      await api.saveHabit(branch.id, habitConfig);
+      try {
+        await api.saveHabit(branch.id, habitConfig);
+      } catch {
+        notice = 'Branch saved. Habit settings could not be saved.';
+      }
     }
-    setErrorMsg(null);
+    onSaved();
+    try {
+      applyGraph(await api.getGraph());
+    } catch {
+      setGraph((previous) => previous && ({
+        ...previous,
+        branches: [...previous.branches.filter(({ id }) => id !== branch.id), branch],
+      }));
+      notice ??= 'Branch saved. The full timeline refresh failed.';
+    }
+    setErrorMsg(notice);
     setSavedDraftNotice(draft_error ? { branchId: branch.id, message: draft_error } : null);
-    const updatedGraph = await api.getGraph();
-    setGraph(updatedGraph);
     setBranchDetailsMap((prev) => ({ ...prev, [branch.id]: detail }));
+    setGrowingBranchId(branch.id);
     setSelectedBranchId(branch.id);
     setSelectedBranch(detail);
     setFocusedHypothesisRank(null);
@@ -246,7 +323,7 @@ export const App: React.FC = () => {
     setAskQuestion(null);
     setActiveView('investigations');
     void api.getBranchHistory().then(setWorkspaceHistory).catch(() => {
-      setErrorMsg('Branch saved. Refresh if it does not appear in History.');
+      setErrorMsg((previous) => previous ?? 'Branch saved. Refresh if it does not appear in History.');
     });
   };
 
@@ -263,21 +340,24 @@ export const App: React.FC = () => {
     closingBranch.current = true;
     try {
       const { graph: updatedGraph, detail, history } = await api.transitionBranch(id, action, resolution);
-      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches && !document.hidden) {
-        const closure = { id, action, nextGraph: updatedGraph };
-        await animate(0, 1, {
-          duration: 0.78,
-          ease: 'easeInOut',
-          onUpdate: (progress) => setBranchClosure({ ...closure, progress }),
-        });
-      }
-      setGraph(updatedGraph);
+      endBranchAnimation();
+      if (action === 'dissolve') dissolvedBranches.current.add(id);
+      applyGraph(updatedGraph);
       setWorkspaceHistory(history);
       setBranchDetailsMap((prev) => ({ ...prev, [id]: detail }));
       setSelectedBranchId((prev) => prev === id && action === 'dissolve' ? null : prev);
       setSelectedBranch((prev) => prev?.id === id ? action === 'resolve' ? detail : null : prev);
+      if (graph && graphVisible.current && !document.hidden && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const closure = { id, action, previousGraph: graph, nextGraph: updatedGraph };
+        setBranchClosure({ ...closure, progress: 0 });
+        closureAnimation.current = animate(0, 1, {
+          duration: action === 'dissolve' ? 0.56 : 0.78,
+          ease: action === 'dissolve' ? 'easeOut' : 'easeInOut',
+          onUpdate: (progress) => setBranchClosure({ ...closure, progress }),
+          onComplete: endBranchAnimation,
+        });
+      }
     } finally {
-      setBranchClosure(null);
       closingBranch.current = false;
     }
   };
@@ -301,7 +381,7 @@ export const App: React.FC = () => {
     try {
       setErrorMsg(null);
       const updatedGraph = await api.advanceClock(days);
-      setGraph(updatedGraph);
+      applyGraph(updatedGraph);
       const branchIds = updatedGraph.branches.map((b) => b.id);
       const [ins, branchResults] = await Promise.all([
         api.getInsights(),
@@ -373,7 +453,7 @@ export const App: React.FC = () => {
   const refreshGraphState = async () => {
     try {
       const updatedGraph = await api.getGraph();
-      setGraph(updatedGraph);
+      applyGraph(updatedGraph);
       if (selectedBranchId) {
         const refreshedBranch = await api.getBranch(selectedBranchId);
         setSelectedBranch(refreshedBranch);
@@ -478,10 +558,11 @@ export const App: React.FC = () => {
                   <div className="flex-1 min-w-0 h-full">
                     {graph ? (
                       <GraphCanvas
-                        graph={graph}
+                        graph={branchClosure?.previousGraph ?? graph}
                         insights={insights}
                         branchDetailsMap={branchDetailsMap}
                         selectedBranchId={selectedBranchId}
+                        growingBranchId={growingBranchId}
                         isDemo={isDemo}
                         replaying={replaying}
                         branchClosure={branchClosure}
@@ -489,7 +570,7 @@ export const App: React.FC = () => {
                         onSelectFactor={(id, rank) => { void handleSelectBranch(id, undefined, rank); }}
                         onOpenRecord={handleOpenRecord}
                         onAdvanceDemo={handleAdvanceDemo}
-                        onOpenNewBranch={openNewBranch}
+                        onOpenNewBranch={(mode) => tourStep === 'investigate' ? setTourQuestionOpen(true) : openNewBranch(mode)}
                         onInvestigateChangeEvent={handleInvestigateChangeEvent}
                       />
                     ) : (
@@ -511,6 +592,7 @@ export const App: React.FC = () => {
                         className="h-full overflow-hidden shrink-0"
                       >
                         <InvestigationPanel
+                          isDemo={isDemo}
                           branch={selectedBranch}
                           askResult={askResult}
                           askQuestion={askQuestion}
@@ -590,14 +672,8 @@ export const App: React.FC = () => {
                     isDataConnected={hasActiveData}
                     isDemo={isDemo}
                     onThemeChange={setTheme}
-                    onInspectPayload={() => {
-                      const firstId = insights?.sleep_shift?.record_ids[0] ?? insights?.days[insights.days.length - 1]?.sleep_id;
-                      if (firstId) handleOpenRecord(firstId, 'ai');
-                    }}
+                    onInspectPayload={handleOpenAskAudit}
                     onDeleteAllData={handleDeleteAllData}
-                    getExportMarkdown={() =>
-                      graph ? buildObsidianNote(graph, branchDetailsMap, insights) : '# RootTrace\n\nData not loaded yet.\n'
-                    }
                     onReloadDemo={loadInitialData}
                   />
                 </div>
@@ -629,6 +705,18 @@ export const App: React.FC = () => {
         }}
         onCreate={handleCreateBranch}
       />
+      {tourStep && (
+        <OnboardingTour
+          step={tourStep}
+          onStep={handleTourStep}
+          onFinish={finishTour}
+          hasData={hasActiveData}
+          questionOpen={tourQuestionOpen}
+          onPreviewQuestion={() => setTourQuestionOpen(true)}
+          onDataChanged={loadInitialData}
+          googleResult={googleResult}
+        />
+      )}
     </div>
   );
 };

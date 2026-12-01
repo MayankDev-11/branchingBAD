@@ -43,10 +43,10 @@ Stop the existing backend if it is running, then start the combined app on port 
 .venv/bin/python -m uvicorn backend.integrations.app:app --reload --port 8000
 ```
 
-The Vite dev server still runs on port 5173. Open the Judge Demo and use the Ask box in an investigation. The weekly report and Obsidian ZIP are available at the following same-origin URLs after sign-in.
+The Vite dev server still runs on port 5173. Open the Judge Demo and use the Ask box in an investigation. The weekly report and account ZIP are available at the following same-origin URLs after sign-in.
 
 - `/api/report/weekly` supplies five Python-generated report lines and an audio URL. Cached audio is stored in the PostgreSQL audio schema (`weekly_audio`).
-- `/api/export/obsidian` downloads a ZIP. Extract it and open the extracted directory as an Obsidian vault. Start at `RootTrace.md`.
+- `/api/export/account` downloads the same ZIP as **Download my data**. Extract it and open `index.html` for the linked history. The CSV files can be opened in a spreadsheet.
 - The existing frontend exposes its own audio brief and single-file Markdown export. The new weekly report and ZIP endpoints can be opened directly after sign-in.
 
 Run the mocked tests with `.venv/bin/python -m pytest backend/integrations/tests -q`. The tests use synthetic demo data and make no external AI or voice requests.

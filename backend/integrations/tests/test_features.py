@@ -1,10 +1,8 @@
 import importlib
 import json
 from copy import deepcopy
-from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import Mock
-from zipfile import ZipFile
 
 import httpx
 import pytest
@@ -128,28 +126,11 @@ def test_weekly_audio_is_cached_and_authenticated(browser, monkeypatch, tmp_path
     assert browser.get(report["audio_url"]).status_code == 401
 
 
-def test_obsidian_zip_has_resolvable_links(browser):
-    response = browser.get("/api/export/obsidian")
-    assert response.status_code == 200
-    assert response.headers["content-type"] == "application/zip"
-    with ZipFile(BytesIO(response.content)) as archive:
-        import re
-
-        names = archive.namelist()
-        assert "RootTrace.md" in names
-        assert any(name.startswith("Investigations/") for name in names)
-        assert any(name.startswith("Knowledge/") for name in names)
-        assert any(name.startswith("Records/") for name in names)
-        for name in names:
-            for target in re.findall(r"\[\[([^|\]]+)", archive.read(name).decode()):
-                assert f"{target}.md" in names
-
-
 def test_new_routes_require_sign_in():
     with TestClient(app) as client:
         assert client.post("/api/ask", json={"branch_id": None, "question": "Sleep?"}).status_code == 401
         assert client.get("/api/report/weekly").status_code == 401
-        assert client.get("/api/export/obsidian").status_code == 401
+        assert client.get("/api/export/account").status_code == 401
 
 
 def _seed_real_user_observations(user_id: str, rows: list[tuple[str, str, str, float, str]]):

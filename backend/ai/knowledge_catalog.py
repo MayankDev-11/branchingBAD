@@ -167,19 +167,11 @@ def suggested_factors(question: str, outcome: str) -> list[str]:
 
 
 def prospective_test(
-    outcome: str, factor_question: str, *, review_logs: bool = False, lunch_context: bool = False,
+    outcome: str, factor_question: str, *, lunch_context: bool = False,
 ) -> str:
     topic = TOPICS[outcome]
-    setup = f"Log {topic.observation}."
     if outcome == "afternoon_energy" and lunch_context:
-        setup = (
-            "Afternoon energy is missing from the demo. Log lunch time and a same-day afternoon energy rating."
-        )
-    elif outcome not in METRICS:
-        setup = f"The demo has no {topic.label.lower()} readings. {setup}"
-    elif review_logs:
-        setup = f"Review the cited days. {setup}"
-    return (f"{setup} Keep your routines as usual. For each daily check-in, answer: {factor_question}\n"
-            "Would support the idea: the outcome is more frequent on factor days.\n"
-            "Would weaken it: the outcome is less frequent on factor days.\n"
-            "Inconclusive: similar rates or too few days in either group.")
+        setup = "Log lunch time and rate your afternoon energy each day."
+    else:
+        setup = f"Each day, log {topic.observation}."
+    return f"{setup}\n{factor_question}"

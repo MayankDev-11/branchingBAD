@@ -61,3 +61,13 @@ Back to [[00 Home]]
 ## 2026-12-01 landing and signup updates
 
 Merged into `main` in PR #24 (`feat/landing-navigation` through `a48838d`): the down arrow opens Evidence Graph and the up arrow returns to the hero. Desktop sign-in places the cream panel on the left and signup places it on the right. Signup immediately shows optional source buttons for Apple Health, Fitbit, Garmin, Oura and Manual CSV. Clicking the selected source clears it. Skipping the field omits `data_source` from registration. Selecting Fitbit saves a profile preference and does not initiate Google authorization.
+
+## First signup walkthrough
+
+Successful signup opens the RootTrace welcome screen, then the five guided stops from the supplied design. The tour ends on the dashboard and can be skipped from any guide screen. Returning sessions open the normal workspace unless a tour is still in progress in that browser tab.
+
+The walkthrough stays on the right and uses a rounded spotlight. The finish screen can import an Apple Health export or open Google Health sign-in. Editorial Cream is the default, and the dashboard shows the timeline grid and flow automatically.
+
+Personal workspaces show health changes in a fixed chronological strip. Branches start at the left of a compact graph and display their original opening dates. Data & help shows Apple Health readings already stored on the account, including imports made during onboarding.
+
+Investigation cards show concise proposed check-ins. Linked readings, the branch evidence summary, and the score breakdown open in dialogs. Branch cards show evidence availability, and missing scores read “No score yet.”

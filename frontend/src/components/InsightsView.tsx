@@ -630,14 +630,14 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
   const visibleFeed = insightFeed.filter((item) => filterType === 'all' || item.type === filterType);
 
   return (
-    <div className="h-full overflow-y-auto p-6 lg:p-7 space-y-6">
+    <div className="h-full w-full max-w-[1440px] mx-auto overflow-y-auto px-4 py-6 sm:px-6 lg:px-8 space-y-6">
       {/* Top Header Strip */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
+      <div className="flex flex-col items-center gap-4 text-center">
+        <div className="w-fit max-w-full px-2">
           <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-branchOpen">
             Deterministic Python Analytics · As of {shortDate(insights.as_of)}
           </div>
-          <h1 className="mt-1 font-serif text-[28px] text-t1 leading-tight">
+          <h1 data-onboarding-target="insights" className="mt-1 font-serif text-[28px] text-t1 leading-tight">
             Personal Health Insights &amp; Evidence Charts
           </h1>
         </div>
