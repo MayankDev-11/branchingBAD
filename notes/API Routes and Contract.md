@@ -10,12 +10,12 @@ Base URL is `http://localhost:8000`. The frontend calls `/api` through the Vite 
 
 | Route | What |
 |---|---|
-| `GET /api/graph` | timeline, change events, branches, knowledge (plus the signed-in user's own branches) |
-| `GET /api/branches/{id}`, `GET /api/records/{id}` | branch detail; raw record provenance |
-| `GET /api/insights` | numbers for the Insights, Profile and Data pages |
-| `POST /api/import/apple-health?filename=` | upload an Apple Health export |
+| `GET /api/graph` | timeline (partial days return `null` for unlogged metrics), change events, branches, knowledge — reads `rt_demo` for Judge Demo or `rt_user_<hash>` for real accounts (+ user's workspace branches) |
+| `GET /api/branches/{id}`, `GET /api/records/{id}` | branch detail; raw record provenance (account-scoped) |
+| `GET /api/insights` | numbers for the Insights, Profile and Data pages (account-scoped) |
+| `POST /api/import/apple-health?filename=` | upload an Apple Health export into `rt_user_<hash>` and run change detection |
 | `POST /api/experiments/{id}/lock` | lock the success criterion; 409 after the start date |
-| `POST /api/demo/advance` `{"days": n}`, `POST /api/demo/reset` | demo clock |
+| `POST /api/demo/advance` `{"days": n}`, `POST /api/demo/reset` | Judge Demo clock only (`403` for non-demo accounts) |
 | `POST /api/ask` `{"branch_id", "question"}` | see [[Mayank AI Integration]]; 422 for off-topic or untracked, 503 if the AI is unavailable |
 | `GET /api/report/weekly`, `GET /api/export/obsidian` | weekly report + audio; Obsidian ZIP |
 | `POST /api/branches`, `.../{id}/drafts`, `.../{id}/transition`, `GET /api/branches/history`, `GET /api/knowledge` | user-created branches |

@@ -2,9 +2,9 @@
 tags: [roottrace, changes]
 updated: 2026-12-01
 ---
-# Latest changes: PRs 14-16 (merged 26-27 Nov)
+# Latest changes: PRs 14-21 (through 1 Dec)
 
-Back to [[00 Home]]. Code checked at `d74c756` on 1 Dec: **189 backend tests pass**, `tsc -b` and `vite build` pass.
+Back to [[00 Home]]. Code checked on `main` (`35b46d9`) on 1 Dec: **196 backend PostgreSQL tests pass**, **8/8 frontend tests pass** (`layoutEngine.test.ts` + `evidenceMeta.test.ts`), `tsc -b` and `vite build` pass.
 
 ## Voice (PR #14 UI, PR #15 backend, Satwik)
 - New defaults: speech-to-text `scribe_v3`, text-to-speech `eleven_v4_turbo` (override with `ELEVENLABS_STT_MODEL` / `ELEVENLABS_TTS_MODEL`). Tests mock ElevenLabs; **these models were not tried live in this check**.
@@ -40,13 +40,23 @@ New `backend/integrations/workspace_tests.py` and UI `WorkspaceTests.tsx`.
 ### Presentation mode (not in the README)
 `ROOTTRACE_CAFFEINE_PRESENTATION=1` shows **only the caffeine investigation** (`br_0`): no change events, no experiment, and a separate workspace database. **Leave it unset** for the normal headache demo.
 
-### Graph layout engine (branch `layoutengine`, Satwik)
+### Graph layout engine & voice fallback (PR #18, Satwik)
 - **What changed:** Replaced hardcoded `workspaceBranchX` and `timelineNotes` placement in `frontend/src/components/graph/GraphCanvas.tsx` with a pure-frontend layout module `frontend/src/components/graph/layoutEngine.ts` (`computeBranchLayout`, `computeResolutionPositions`).
 - **Why:** With 3+ custom branches on the same date and `Evidence Twigs` / `Evidence Links` on, `cb-hub-*` overlapped `br1-exp-*` / `ev-dew-*`, floating `BranchHubNode` title cards overlapped `br0-knowledge`, and `cb-sub-*` extended past `trunkEndX`.
 - **Approach (single-tier horizontal spacing):** Every branch stays on Tier 0 (`alternatingY(side, 1)` = `245` above / `695` below `TRUNK_Y = 470`) with uniform `STEM_DX = 160` on custom branches (`hubX = startX + 160`). `br_0` (`-1`) and `br_1` (`+1`) seed each side's `rightmost` X; each open custom branch picks the side with smaller `rightmost` X, clears it by `BRANCH_GAP_X = 96` using exact `nodeOrigin={[0.5, 0.5]}` AABB envelopes (including `BranchHubNode` title width `clamp(180, len*8.2+48, 320)`), staggers trunk collars by `>= 56px` from existing branch starts and `ce_*` nodes, and extends `trunkEndX = Math.max(1960, maxPlacedRightX + 200)`. `timelineResolution` (`kn_br_custom_*`) notes also clear `ce_*` nodes on `TRUNK_Y`.
 - **Visual & edge polish:** Fixed `subList.slice(0, 3)` vertical spread calculation; routed `cross-mycelium` edges (`e-mycelium-shared` and `sharedEvidenceEdges` in `sharedEvidence.ts`) at `zIndex: -1` behind `zIndex: 2` card/pill nodes; added `max-w-[320px] truncate` + `title` tooltip on `BranchHubNode` (`CustomNodes.tsx`); lowered `SmoothZoomControls.tsx` minimum wheel zoom from `0.28` to `0.16` to match `MIN_GRAPH_ZOOM`.
-- **Preserved:** All node IDs (`ElevenLabsBriefingDock` spotlight, `BranchClosure` merge animation), `backend/`, `contracts/`, and `HistoryReplayView.tsx` are untouched.
-- **Checks:** `node --test frontend/tests/layoutEngine.test.ts` (2/2 pass for 5-branch 36-node and 8-branch stress cases), `tsc --noEmit`, and `vite build` pass on `layoutengine`. Live browser click-through and merge to `main` are pending.
+- **ElevenLabs paid-voice fallback:** In `voice.py` and `weekly.py`, if an env-configured `ELEVENLABS_VOICE_ID` returns 402/404, synthesis falls back to the premade default voice instead of failing.
+
+### PostgreSQL storage, per-user isolation & Apple Health expansion (PR #19, Parikshit)
+- **PostgreSQL migration (Phase 1):** Replaced all SQLite stores and disk MP3 audio cache with isolated PostgreSQL schemas (`rt_auth`, `rt_demo`, `rt_workspace`, `rt_connections`, `rt_audio`, `pg_temp`) preserving Rules 5 & 6 via PL/pgSQL triggers (`rt_reject()`). Added read-only offline transfer CLI (`backend/data/migrate_legacy.py`) and removed legacy local SQLite files.
+- **Per-user health isolation (Phase 2):** Unified Apple Health and Google Health into one private schema per user (`rt_user_<sha256(user_id)[:32]>`). New/real accounts (`is_demo = false`) start with 0 observations and zero demo data; `build_graph()` returns `null` for unlogged metrics on partial days; Apple upload runs `refresh_change_events()` and refreshes Data & Help, Insights, and Graph live; Google `disconnect(delete_data=true)` deletes only Google rows while keeping Apple rows; demo clock/reset controls are gated to Judge Demo (`is_demo = true`, `403` otherwise).
+- **Apple Health expansion:** Added 12 Watch/iPhone metrics (`active_energy_kcal`, `basal_energy_kcal`, `distance_km`, `exercise_min`, `stand_min`, `flights_climbed`, `heart_rate_bpm`, `resting_hr_bpm`, `hrv_ms`, `audio_db`, `vo2_max`, `body_mass_kg`), switched raw inserts to `psycopg2.extras.execute_values`, and fixed Data & Help weekly SVG bar width scaling for 60+ week exports.
+
+### Public pages & themed logo redesign (PR #20, Mayank)
+- Redesigned `LandingPage.tsx`, `AuthPage.tsx`, `roottrace-public.css`, `index.css`, `Sidebar.tsx`, and `RootTraceMark.tsx` with a themed logo and refreshed public styling.
+
+### Evidence day chips (PR #21, Satwik)
+- Added `frontend/src/components/panel/evidenceMeta.ts` and updated `InvestigationPanel.tsx` + `App.tsx` (`rangeStart`, `insightDays`) to pair related daily record IDs (e.g., `sl_0071` + `hd_0071`) into readable day chips and structured confidence breakdowns. Added 6 unit tests in `frontend/tests/evidenceMeta.test.ts` (all passing).
 
 ## Repo housekeeping (1 Dec)
 All env files are git-ignored, and `.env.example` is no longer in the repo. Setting names are in [[Environment Setup]]. **Never put a real key in any committed file.**
