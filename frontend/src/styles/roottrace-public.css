@@ -170,8 +170,7 @@
   isolation: isolate;
   display: grid;
   place-items: center;
-  min-height: 100vh;
-  min-height: 100svh;
+  min-height: calc(100svh - 4rem);
   overflow: hidden;
   padding: 7.5rem 1.5rem 8.5rem;
   background: var(--rt-forest);
@@ -688,4 +687,32 @@
   .rt-auth-panel { min-height: auto; padding: 5rem 1.5rem 3rem; }
   .rt-auth-back { top: 1.3rem; left: 1.5rem; }
   .rt-auth--signin .rt-auth-form { margin-top: 1.6rem; }
+}
+
+.rt-scroll-control {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  left: clamp(1rem, 3vw, 3rem);
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: var(--rt-forest);
+  color: var(--rt-cream);
+}
+.rt-scroll-down { position: absolute; bottom: 1rem; }
+.rt-scroll-up { position: fixed; bottom: 1rem; z-index: 25; }
+@media (max-width: 767px) {
+  .rt-home-hero { min-height: calc(100svh - 6.5rem); }
+  .rt-home-promises { bottom: 4.5rem; }
+}
+@keyframes rt-auth-arrive {
+  from { transform: translateX(var(--rt-entry-x)); }
+  to { transform: translateX(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rt-auth { animation: rt-auth-arrive 570ms cubic-bezier(.22,.68,.12,1) both; }
+  .rt-auth--signin { --rt-entry-x: -100%; }
+  .rt-auth--signup { --rt-entry-x: 100%; }
+  body:has(.rt-auth) { overflow-x: clip; }
 }
