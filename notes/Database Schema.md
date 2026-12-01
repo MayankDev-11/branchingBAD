@@ -1,0 +1,37 @@
+---
+tags: [roottrace, database]
+updated: 2026-12-01
+---
+# Database schema (`backend/data/schema.sql`)
+
+Back to [[00 Home]]
+
+## 9 tables
+
+| Table | Holds |
+|---|---|
+| `source_records` | Raw imported values, untouched. `id` = SHA-256(source_id \| recorded_at \| raw_type \| raw_value), so re-imports add nothing. Columns: source_id, source_file, device, raw_type, raw_value, raw_unit, recorded_at, **ended_at** (added 24 Nov for sleep segments; NULL otherwise), imported_at. |
+| `observations` | Cleaned daily values, one row per reading (`sl_0071`...). Columns: source_record_id FK, metric, value, unit, date, time, device, source_id, source_file, data_quality 0-1, normalization, is_excluded, exclusion_reason. CHECK: excluded ⇒ reason not null. |
+| `notes` | Voice and typed logs (kind voice\|typed). |
+| `change_events` | Derived: id ce_N, metric, date (PELT start), detected_on, delta, baseline_median, label, record_ids JSON. |
+| `branches` | Investigations: status open\|concluded\|inconclusive, branch_type, start/end date, lane, change_event_id, outcome_metric/op/threshold, outcome_text ("headache days"), control_text. |
+| `hypotheses` | label, metric, op, threshold, lag_days, exposure_text, claim_template, control_template, test, test_days. **Confidence is never stored.** |
+| `experiments` | description, start_date, duration_days, success_criterion (sentence), criterion (JSON), adherence_rule (JSON), frozen_baseline, locked, locked_at, status draft\|active\|supported\|not_supported\|insufficient_data, outcome JSON, knowledge_template. |
+| `evidence` | branch, hypothesis, observation, relation supporting\|counterexample\|confounder. |
+| `knowledge` | Lessons merged back to the trunk: statement, confidence low\|medium\|high, record_ids, invalidated_at. |
+
+## Triggers
+- `source_records_immutable`: any UPDATE aborts ("source records are immutable").
+- `observations_immutable`: an UPDATE of any column except `is_excluded`/`exclusion_reason` aborts ("observations are immutable: exclude a bad reading with a reason instead"). **Rule 5.**
+- `lock_criterion`: when OLD.locked = 1, changing locked, locked_at, success_criterion, criterion, adherence_rule, frozen_baseline, hypothesis_id, start_date or duration_days aborts. Status and outcome can still be written. **Rule 6.**
+- `lock_requires_criterion_on_update` / `_on_insert`: locking needs a frozen_baseline and locked_at.
+- `locked_experiment_not_deleted`: a locked experiment can't be deleted.
+
+All of these are tested in `backend/tests/test_schema_triggers.py`.
+
+## Login DB (separate file)
+`backend/auth/database.py`: tables `users` (id, full_name, email unique, password_hash Argon2id, data_source, is_demo, created_at) and `sessions` (session_id, user_id, created_at, expires_at; 7 days). Kept apart from the health DB on purpose.
+
+## User workspace database (separate file, `data/roottrace_workspace.db`)
+User-created branches, resolution notes, and daily check-in tests (`workspace_experiment_tests`, `workspace_experiment_check_ins`). Triggers `workspace_test_lock_plan`, `workspace_test_lock_result` and `workspace_test_lock_check_in` stop a locked plan, a result or a saved check-in from changing. One active test per branch.
+

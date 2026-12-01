@@ -90,3 +90,7 @@ Backend (currently `backend/main.py`, `schemas.py`, `generators/demo_data.py`):
 - Never paste API keys into a chat. Keys live in a git-ignored `.env` only.
 - Only edit your own area; ask the owner for changes elsewhere.
 - Work on your own branch and merge to `main` through a pull request. Pull `main` before you start each session.
+
+## Team notes
+
+Shared background lives in `notes/`. Start with `notes/00 Home.md`, then `notes/Status and Next Steps.md`. If a note disagrees with the code or `contracts/`, the code and contracts win. The repo is public: never put keys, `.env` values or personal data in a note.

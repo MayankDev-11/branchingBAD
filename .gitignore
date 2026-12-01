@@ -3,7 +3,6 @@ __pycache__/
 *.py[cod]
 .env
 .env.*
-!.env.example
 *.db
 *.db-wal
 *.db-shm
@@ -22,8 +21,11 @@ export.xml
 export_cda.xml
 apple_health_export/
 
-# personal Obsidian notes (local only, never pushed)
-notes/
+# team notes in notes/ are shared; media and personal pages stay local
+notes/recordings/
+notes/screenshots/
+notes/private/
+notes/User - *.md
 .obsidian/
 
 # frontend
