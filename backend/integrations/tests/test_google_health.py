@@ -134,7 +134,7 @@ def test_consent_url_asks_read_only_sleep_and_activity_with_pkce(google):
     url = client.get("/api/connect/google/start").json()["url"]
     assert url.startswith(gh.AUTH_URL)
     q = parse_qs(urlparse(url).query)
-    assert set(q["scope"][0].split()) == {gh.SCOPE_SLEEP, gh.SCOPE_ACTIVITY}
+    assert set(q["scope"][0].split()) == {gh.SCOPE_SLEEP, gh.SCOPE_ACTIVITY, gh.SCOPE_HEALTH_METRICS}
     assert q["access_type"] == ["offline"] and q["response_type"] == ["code"]
     assert q["code_challenge_method"] == ["S256"] and len(q["state"][0]) > 30
     assert q["redirect_uri"] == ["http://localhost:5173/api/connect/google/callback"]
@@ -233,8 +233,10 @@ def test_only_sleep_allowed_still_works(google):
     _, r = connect(client, google)
     assert r.headers["location"].endswith("result=connected")
     s = client.get("/api/connect/google/status").json()["last_sync"]
-    assert s["nights"] == 3 and s["step_days"] == 0 and s["missing_scopes"] == ["activity_and_fitness"]
+    assert s["nights"] == 3 and s["step_days"] == 0
+    assert s["missing_scopes"] == ["activity_and_fitness", "health_metrics_and_measurements"]
     assert not any("dailyRollUp" in c[1] for c in google.calls)
+    assert not any("daily-resting-heart-rate" in c[1] or "daily-heart-rate-variability" in c[1] for c in google.calls)
 
 
 def _expire_access_token(user_id):
@@ -293,3 +295,85 @@ def test_demo_database_is_untouched(google):
     client, _ = signed_in_client("isolation@example.test")
     connect(client, google)
     assert demo.get("/api/insights").json()["coverage"]["total_observations"] == before
+
+
+def test_health_metrics_and_activity_extras_import_and_chunk_14_days(monkeypatch):
+    class FullFakeGoogle(FakeGoogle):
+        def __init__(self):
+            super().__init__()
+            self.scope = " ".join(gh.SCOPES)
+
+        def __call__(self, method, url, **kw):
+            resp = super().__call__(method, url, **kw)
+            if resp.status_code != 404:
+                return resp
+            req = httpx.Request(method, url)
+            if url.endswith("/dataTypes/distance/dataPoints:dailyRollUp"):
+                return httpx.Response(200, json={"rollupDataPoints": [
+                    {"civilStartTime": civil("2026-11-25"), "distance": {"millimetersSum": "6250000"}},
+                ]}, request=req)
+            if url.endswith("/dataTypes/calories-in-heart-rate-zone/dataPoints:dailyRollUp"):
+                return httpx.Response(200, json={"rollupDataPoints": [
+                    {"civilStartTime": civil("2026-11-25"), "caloriesInHeartRateZone": {"kcalSum": 420.5}},
+                ]}, request=req)
+            if url.endswith("/dataTypes/active-minutes/dataPoints:dailyRollUp"):
+                return httpx.Response(200, json={"rollupDataPoints": [
+                    {"civilStartTime": civil("2026-11-25"), "activeMinutes": {"minutesSum": "48"}},
+                ]}, request=req)
+            if url.endswith("/dataTypes/heart-rate/dataPoints:dailyRollUp"):
+                return httpx.Response(200, json={"rollupDataPoints": [
+                    {"civilStartTime": civil("2026-11-25"), "heartRate": {"beatsPerMinuteAverage": 74.2}},
+                ]}, request=req)
+            if url.endswith("/dataTypes/daily-resting-heart-rate/dataPoints"):
+                return httpx.Response(200, json={"dataPoints": [
+                    {"dailyRestingHeartRate": {"date": {"year": 2026, "month": 11, "day": 25}, "beatsPerMinute": 62.5}},
+                ]}, request=req)
+            if url.endswith("/dataTypes/daily-heart-rate-variability/dataPoints"):
+                return httpx.Response(200, json={"dataPoints": [
+                    {"dailyHeartRateVariability": {
+                        "date": {"year": 2026, "month": 11, "day": 25},
+                        "averageHeartRateVariabilityMilliseconds": 44.8,
+                    }},
+                ]}, request=req)
+            return resp
+
+    fake = FullFakeGoogle()
+    monkeypatch.setattr(gh.httpx, "request", fake)
+    monkeypatch.setattr(gh, "_sleep", lambda s: None)
+    monkeypatch.setenv("GOOGLE_HEALTH_CLIENT_ID", "client-123.apps.googleusercontent.com")
+    monkeypatch.setenv("GOOGLE_HEALTH_CLIENT_SECRET", "shh")
+    real_sync = gh.sync
+    monkeypatch.setattr(gh, "sync", lambda user_id, today=None: real_sync(user_id, today or TODAY))
+
+    client, user_id = signed_in_client("vitals@example.test")
+    _, r = connect(client, fake)
+    assert r.status_code == 303 and r.headers["location"].endswith("result=connected")
+
+    status = client.get("/api/connect/google/status").json()
+    last = status["last_sync"]
+    assert last["missing_scopes"] == []
+    for metric in ("distance_km", "active_energy_kcal", "exercise_min", "heart_rate_bpm", "resting_hr_bpm", "hrv_ms"):
+        assert last["new_observations"].get(metric) == 1
+
+    # High-frequency dailyRollUp endpoints must stay within Google's 14-day max range per request.
+    for data_type in ("calories-in-heart-rate-zone", "active-minutes", "heart-rate"):
+        calls = [c for c in fake.calls if c[1].endswith(f"/dataTypes/{data_type}/dataPoints:dailyRollUp")]
+        assert len(calls) == 7  # ceil(90 / 14) = 7 chunks
+        for _, _, kw in calls:
+            r_start = gh._civil_date(kw["json"]["range"]["start"])
+            r_end = gh._civil_date(kw["json"]["range"]["end"])
+            assert 1 <= (r_end - r_start).days <= gh.HIGH_FREQ_MAX_DAYS
+
+    with closing(storage.connect(gh.import_store(user_id))) as db:
+        rows = {(m, d): v for m, d, v in db.execute("SELECT metric, date, value FROM observations WHERE is_excluded = 0")}
+        assert rows[("distance_km", "2026-11-25")] == pytest.approx(6.25)
+        assert rows[("active_energy_kcal", "2026-11-25")] == pytest.approx(420.5)
+        assert rows[("exercise_min", "2026-11-25")] == pytest.approx(48.0)
+        assert rows[("heart_rate_bpm", "2026-11-25")] == pytest.approx(74.2)
+        assert rows[("resting_hr_bpm", "2026-11-25")] == pytest.approx(62.5)
+        assert rows[("hrv_ms", "2026-11-25")] == pytest.approx(44.8)
+
+    # Re-sync must not duplicate any of the 6 new metrics (Rule 5).
+    again = client.post("/api/connect/google/sync").json()
+    assert again["new_observations"] == {}
+    assert again["already_present"] == 14  # 8 baseline (sleep/lights_out/steps) + 6 new vitals/activity metrics

@@ -69,6 +69,46 @@ def steps(day: date) -> int | None:
     return max(600, int(r.gauss(6400 if day >= DROP_DATE else 8100, 1300)))
 
 
+def distance_mm(day: date) -> int | None:
+    s = steps(day)
+    return int(s * 740) if s is not None else None
+
+
+def active_energy_kcal(day: date) -> float | None:
+    if not worn(day):
+        return None
+    r = _rng(day, 5)
+    return round(max(80.0, r.gauss(340 if day >= DROP_DATE else 460, 75)), 1)
+
+
+def exercise_min(day: date) -> float | None:
+    if not worn(day):
+        return None
+    r = _rng(day, 6)
+    return round(max(5.0, r.gauss(22 if day >= DROP_DATE else 36, 9)), 1)
+
+
+def heart_rate_bpm(day: date) -> float | None:
+    if not worn(day):
+        return None
+    r = _rng(day, 7)
+    return round(r.gauss(75 if day >= DROP_DATE else 71, 3.5), 1)
+
+
+def resting_hr_bpm(day: date) -> float | None:
+    if not worn(day):
+        return None
+    r = _rng(day, 8)
+    return round(r.gauss(65 if day >= DROP_DATE else 60, 1.8), 1)
+
+
+def hrv_ms(day: date) -> float | None:
+    if not worn(day):
+        return None
+    r = _rng(day, 9)
+    return round(max(15.0, r.gauss(39 if day >= DROP_DATE else 48, 3.5)), 1)
+
+
 # ---------------------------------------------------------------------------------------------
 # Google's answers, in Google Health API v4 shapes
 # ---------------------------------------------------------------------------------------------
@@ -134,6 +174,33 @@ def _steps_rollup(body: dict) -> dict:
     return {"rollupDataPoints": points}
 
 
+def _generic_rollup(body: dict, fn, builder) -> dict:
+    first = gh._civil_date(body["range"]["start"])
+    end_exclusive = gh._civil_date(body["range"]["end"])
+    points = []
+    day = first
+    while day < end_exclusive:
+        point = {"civilStartTime": _civil(day), "civilEndTime": _civil(day + timedelta(days=1))}
+        val = fn(day)
+        if val is not None:
+            point.update(builder(val))
+        points.append(point)
+        day += timedelta(days=1)
+    return {"rollupDataPoints": points}
+
+
+def _daily_points(params: dict, fn, builder) -> dict:
+    first, last = _filter_dates(params["filter"])
+    points = []
+    day = first
+    while day <= last:
+        val = fn(day)
+        if val is not None:
+            points.append(builder(day, val))
+        day += timedelta(days=1)
+    return {"dataPoints": points, "nextPageToken": ""}
+
+
 def _reply(method: str, url: str, status: int, body: dict) -> httpx.Response:
     return httpx.Response(status, json=body, request=httpx.Request(method, url))
 
@@ -165,6 +232,24 @@ def handle(method: str, url: str, params: dict | None = None, data: dict | None 
         return _reply(method, url, 200, _sleep_page(params or {}))
     if method == "POST" and url == f"{gh.API}/dataTypes/steps/dataPoints:dailyRollUp":
         return _reply(method, url, 200, _steps_rollup(json or {}))
+    if method == "POST" and url == f"{gh.API}/dataTypes/distance/dataPoints:dailyRollUp":
+        return _reply(method, url, 200, _generic_rollup(json or {}, distance_mm, lambda v: {"distance": {"millimetersSum": str(v)}}))
+    if method == "POST" and url == f"{gh.API}/dataTypes/calories-in-heart-rate-zone/dataPoints:dailyRollUp":
+        return _reply(method, url, 200, _generic_rollup(json or {}, active_energy_kcal, lambda v: {"caloriesInHeartRateZone": {"kcalSum": v}}))
+    if method == "POST" and url == f"{gh.API}/dataTypes/active-minutes/dataPoints:dailyRollUp":
+        return _reply(method, url, 200, _generic_rollup(json or {}, exercise_min, lambda v: {"activeMinutes": {"minutesSum": v}}))
+    if method == "POST" and url == f"{gh.API}/dataTypes/heart-rate/dataPoints:dailyRollUp":
+        return _reply(method, url, 200, _generic_rollup(json or {}, heart_rate_bpm, lambda v: {"heartRate": {"beatsPerMinuteAverage": v}}))
+    if method == "GET" and url == f"{gh.API}/dataTypes/daily-resting-heart-rate/dataPoints":
+        return _reply(method, url, 200, _daily_points(
+            params or {}, resting_hr_bpm,
+            lambda d, v: {"dailyRestingHeartRate": {"date": _civil(d)["date"], "beatsPerMinute": v}},
+        ))
+    if method == "GET" and url == f"{gh.API}/dataTypes/daily-heart-rate-variability/dataPoints":
+        return _reply(method, url, 200, _daily_points(
+            params or {}, hrv_ms,
+            lambda d, v: {"dailyHeartRateVariability": {"date": _civil(d)["date"], "averageHeartRateVariabilityMilliseconds": v}},
+        ))
     return _reply(method, url, 404, {"error": {"status": "NOT_FOUND"}})
 
 
@@ -199,8 +284,12 @@ def consent_page(state: str, account: str) -> str:
  <h1>RootTrace wants read-only access to your Google Health data</h1>
  <div class="acct">{escape(account)}</div>
  <p>This would allow RootTrace to:</p>
- <ul><li>See your <b>sleep</b> (read-only)</li><li>See your <b>activity and fitness</b>, such as steps (read-only)</li></ul>
- <p class="muted">The demo account has no real Fitbit, so Allow imports 90 days of made-up Fitbit sleep and steps.
+ <ul>
+  <li>See your <b>sleep</b> (read-only)</li>
+  <li>See your <b>activity and fitness</b> — steps, distance, active minutes &amp; calories (read-only)</li>
+  <li>See your <b>health metrics</b> — heart rate, resting heart rate &amp; HRV (read-only)</li>
+ </ul>
+ <p class="muted">The demo account has no real Fitbit, so Allow imports 90 days of made-up Fitbit sleep, activity, and heart-rate vitals.
  Real accounts go to the real Google sign-in instead.</p>
  <div class="btns"><a class="btn" id="cancel" href="{cancel}">Cancel</a><a class="btn" id="allow" href="{allow}">Allow</a></div>
 </div>

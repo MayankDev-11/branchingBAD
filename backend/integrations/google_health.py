@@ -54,10 +54,12 @@ SIMULATED_AUTH_URL = "/api/connect/google/simulated-consent"   # Judge Demo only
 SIMULATED_REDIRECT = "/api/connect/google/callback"
 SCOPE_SLEEP = "https://www.googleapis.com/auth/googlehealth.sleep.readonly"
 SCOPE_ACTIVITY = "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly"
-SCOPES = (SCOPE_SLEEP, SCOPE_ACTIVITY)
+SCOPE_HEALTH_METRICS = "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly"
+SCOPES = (SCOPE_SLEEP, SCOPE_ACTIVITY, SCOPE_HEALTH_METRICS)
 DEFAULT_REDIRECT = "http://localhost:5173/api/connect/google/callback"
 
-SYNC_DAYS = 90            # one dailyRollUp request covers at most 90 days
+SYNC_DAYS = 90            # standard dailyRollUp request covers at most 90 days
+HIGH_FREQ_MAX_DAYS = 14   # Google Health v4 caps high-frequency rollups (HR, active min, calories) at 14 days
 STATE_TTL_SECONDS = 600   # a sign-in must finish within 10 minutes
 SOURCE_FILE = "google_health_api"
 DEFAULT_DEVICE = "Fitbit / Pixel (Google Health)"
@@ -72,6 +74,12 @@ NORMALIZATION = {
     "sleep_min": "Google Health sleep (reconcile, main sleep of the night) -> summary.minutesAsleep",
     "lights_out": "Google Health main sleep interval start -> minutes after 12:00",
     "steps": "Google Health steps dailyRollUp -> countSum for the civil day",
+    "distance_km": "Google Health distance dailyRollUp -> millimetersSum / 1,000,000 (km)",
+    "active_energy_kcal": "Google Health calories-in-heart-rate-zone dailyRollUp -> kcalSum",
+    "exercise_min": "Google Health active-minutes dailyRollUp -> active minutes sum",
+    "heart_rate_bpm": "Google Health heart-rate dailyRollUp -> beatsPerMinuteAverage",
+    "resting_hr_bpm": "Google Health daily-resting-heart-rate -> beatsPerMinute",
+    "hrv_ms": "Google Health daily-heart-rate-variability -> averageHeartRateVariabilityMilliseconds",
 }
 
 LINK_SCHEMA = """
@@ -460,6 +468,151 @@ def fetch_steps(token: str, first: date, last: date) -> dict[date, int]:
     return dict(sorted(totals.items()))
 
 
+def _fetch_daily_rollup(token: str, data_type: str, first: date, last: date, extractor,
+                        max_days: int = SYNC_DAYS, optional: bool = True) -> dict[date, float]:
+    """Query POST /dataTypes/{data_type}/dataPoints:dailyRollUp in API-safe date chunks."""
+    totals: dict[date, float] = {}
+    start = first
+    while start <= last:
+        stop = min(last, start + timedelta(days=max_days - 1))
+        end_exclusive = stop + timedelta(days=1)
+        body = {
+            "range": {"start": _civil(start), "end": _civil(end_exclusive)},
+            "windowSizeDays": 1,
+        }
+        for _ in range(50):
+            response = _request(
+                "POST", f"{API}/dataTypes/{data_type}/dataPoints:dailyRollUp", headers=_auth(token), json=body
+            )
+            if optional and response.status_code in (403, 404):
+                return {}
+            _raise_for_api(response, data_type)
+            payload = response.json()
+            for point in payload.get("rollupDataPoints", []) or []:
+                day = _civil_date(point.get("civilStartTime"))
+                if day is None:
+                    continue
+                val = extractor(point)
+                if val is not None:
+                    totals[day] = val
+            page = payload.get("nextPageToken")
+            if not page:
+                break
+            body["pageToken"] = page
+        start = end_exclusive
+    return dict(sorted(totals.items()))
+
+
+def _fetch_daily_points(token: str, data_type: str, filter_prefix: str, first: date, last: date,
+                        extractor, optional: bool = True) -> dict[date, float]:
+    """Query GET /dataTypes/{data_type}/dataPoints for daily health-metrics records."""
+    values: dict[date, float] = {}
+    params = {
+        "filter": f'{filter_prefix}.date >= "{first.isoformat()}" AND {filter_prefix}.date <= "{last.isoformat()}"',
+        "pageSize": 100,
+    }
+    for _ in range(50):
+        response = _request("GET", f"{API}/dataTypes/{data_type}/dataPoints", headers=_auth(token), params=params)
+        if optional and response.status_code in (403, 404):
+            return {}
+        _raise_for_api(response, data_type)
+        payload = response.json()
+        for item in payload.get("dataPoints", []) or []:
+            parsed = extractor(item)
+            if parsed is None:
+                continue
+            day, val = parsed
+            if first <= day <= last:
+                values[day] = val
+        page = payload.get("nextPageToken")
+        if not page:
+            break
+        params["pageToken"] = page
+    return dict(sorted(values.items()))
+
+
+def _float_of(*candidates) -> float | None:
+    for val in candidates:
+        if val is not None:
+            try:
+                return float(val)
+            except (TypeError, ValueError):
+                continue
+    return None
+
+
+def fetch_distance(token: str, first: date, last: date) -> dict[date, float]:
+    def extract(point: dict) -> float | None:
+        dist = point.get("distance") or {}
+        mm = _float_of(dist.get("millimetersSum"))
+        if mm is not None:
+            return round(mm / 1_000_000.0, 2)
+        meters = _float_of(dist.get("metersSum"), dist.get("distanceMetersSum"))
+        if meters is not None:
+            return round(meters / 1000.0, 2)
+        return None
+    return _fetch_daily_rollup(token, "distance", first, last, extract, max_days=SYNC_DAYS)
+
+
+def fetch_active_energy(token: str, first: date, last: date) -> dict[date, float]:
+    def extract(point: dict) -> float | None:
+        zone = point.get("caloriesInHeartRateZone") or {}
+        kcal = _float_of(zone.get("kcalSum"), zone.get("caloriesSum"))
+        if kcal is not None:
+            return round(kcal, 1)
+        by_zone = zone.get("caloriesInHeartRateZones") or zone.get("zones")
+        if isinstance(by_zone, list):
+            parts = [_float_of(z.get("kcalSum"), z.get("kcal")) for z in by_zone if isinstance(z, dict)]
+            valid = [p for p in parts if p is not None]
+            return round(sum(valid), 1) if valid else None
+        return None
+    return _fetch_daily_rollup(token, "calories-in-heart-rate-zone", first, last, extract, max_days=HIGH_FREQ_MAX_DAYS)
+
+
+def fetch_exercise_min(token: str, first: date, last: date) -> dict[date, float]:
+    def extract(point: dict) -> float | None:
+        am = point.get("activeMinutes") or {}
+        mins = _float_of(am.get("minutesSum"), am.get("activeMinutesSum"), am.get("totalMinutes"))
+        if mins is not None:
+            return round(mins, 1)
+        by_level = am.get("activeMinutesByActivityLevel") or am.get("levels")
+        if isinstance(by_level, list):
+            parts = [_float_of(lv.get("activeMinutesSum"), lv.get("minutesSum")) for lv in by_level if isinstance(lv, dict)]
+            valid = [p for p in parts if p is not None]
+            return round(sum(valid), 1) if valid else None
+        return None
+    return _fetch_daily_rollup(token, "active-minutes", first, last, extract, max_days=HIGH_FREQ_MAX_DAYS)
+
+
+def fetch_heart_rate(token: str, first: date, last: date) -> dict[date, float]:
+    def extract(point: dict) -> float | None:
+        hr = point.get("heartRate") or {}
+        bpm = _float_of(hr.get("beatsPerMinuteAverage"), hr.get("average"))
+        return round(bpm, 1) if bpm is not None else None
+    return _fetch_daily_rollup(token, "heart-rate", first, last, extract, max_days=HIGH_FREQ_MAX_DAYS)
+
+
+def fetch_resting_hr(token: str, first: date, last: date) -> dict[date, float]:
+    def extract(item: dict) -> tuple[date, float] | None:
+        rhr = item.get("dailyRestingHeartRate") or {}
+        day = _civil_date(rhr.get("date"))
+        bpm = _float_of(rhr.get("beatsPerMinute"), rhr.get("restingHeartRate"))
+        return (day, round(bpm, 1)) if day is not None and bpm is not None else None
+    return _fetch_daily_points(token, "daily-resting-heart-rate", "daily_resting_heart_rate", first, last, extract)
+
+
+def fetch_hrv(token: str, first: date, last: date) -> dict[date, float]:
+    def extract(item: dict) -> tuple[date, float] | None:
+        hrv = item.get("dailyHeartRateVariability") or {}
+        day = _civil_date(hrv.get("date"))
+        ms = _float_of(
+            hrv.get("averageHeartRateVariabilityMilliseconds"),
+            hrv.get("deepSleepRootMeanSquareOfSuccessiveDifferencesMilliseconds"),
+        )
+        return (day, round(ms, 1)) if day is not None and ms is not None else None
+    return _fetch_daily_points(token, "daily-heart-rate-variability", "daily_heart_rate_variability", first, last, extract)
+
+
 def _civil(day: date) -> dict:
     return {"date": {"year": day.year, "month": day.month, "day": day.day},
             "time": {"hours": 0, "minutes": 0, "seconds": 0, "nanos": 0}}
@@ -482,7 +635,18 @@ def _raise_for_api(response: httpx.Response, what: str) -> None:
 # Import into this user's own database
 # ---------------------------------------------------------------------------------------------
 
-def import_points(conn: Connection, nights: list[dict], steps: dict[date, int], imported_at: str) -> dict:
+EXTRA_RAW_TYPES = {
+    "distance_km": "googlehealth.distance.dailyRollUp",
+    "active_energy_kcal": "googlehealth.caloriesInHeartRateZone.dailyRollUp",
+    "exercise_min": "googlehealth.activeMinutes.dailyRollUp",
+    "heart_rate_bpm": "googlehealth.heartRate.dailyRollUp",
+    "resting_hr_bpm": "googlehealth.dailyRestingHeartRate",
+    "hrv_ms": "googlehealth.dailyHeartRateVariability",
+}
+
+
+def import_points(conn: Connection, nights: list[dict], steps: dict[date, int], imported_at: str,
+                  extras: dict[str, dict[date, float]] | None = None) -> dict:
     """Write raw records + daily observations. Existing days are never changed (rule 5)."""
     init_schema(conn)
     conn.execute("LOCK TABLE observations IN SHARE ROW EXCLUSIVE MODE")
@@ -529,6 +693,11 @@ def import_points(conn: Connection, nights: list[dict], steps: dict[date, int], 
     for day, count in steps.items():
         add("steps", day, count, "googlehealth.steps.dailyRollUp.countSum", str(count), DEFAULT_DEVICE,
             f"{day.isoformat()}T00:00:00", f"{(day + timedelta(days=1)).isoformat()}T00:00:00", "23:59:59")
+    for metric, by_day in (extras or {}).items():
+        raw_type = EXTRA_RAW_TYPES[metric]
+        for day, val in by_day.items():
+            add(metric, day, val, raw_type, str(val), DEFAULT_DEVICE,
+                f"{day.isoformat()}T00:00:00", f"{(day + timedelta(days=1)).isoformat()}T00:00:00", "23:59:59")
     return {"added": added, "already_present": already, "excluded": excluded}
 
 
@@ -540,12 +709,22 @@ def sync(user_id: str, today: date | None = None) -> dict:
     first = last - timedelta(days=SYNC_DAYS - 1)
     nights = fetch_sleep(token, first, last) if SCOPE_SLEEP in scopes else []
     steps = fetch_steps(token, first, last) if SCOPE_ACTIVITY in scopes else {}
+    extras: dict[str, dict[date, float]] = {}
+    if SCOPE_ACTIVITY in scopes:
+        extras["distance_km"] = fetch_distance(token, first, last)
+        extras["active_energy_kcal"] = fetch_active_energy(token, first, last)
+        extras["exercise_min"] = fetch_exercise_min(token, first, last)
+    if SCOPE_HEALTH_METRICS in scopes:
+        extras["heart_rate_bpm"] = fetch_heart_rate(token, first, last)
+        extras["resting_hr_bpm"] = fetch_resting_hr(token, first, last)
+        extras["hrv_ms"] = fetch_hrv(token, first, last)
 
     from backend.analysis.change_detection import refresh_change_events
 
+    has_data = bool(nights or steps or any(extras.values()))
     with closing(connect(import_store(user_id))) as conn, conn:
-        result = import_points(conn, nights, steps, _now_iso())
-        events = refresh_change_events(conn, last) if (nights or steps) else []
+        result = import_points(conn, nights, steps, _now_iso(), extras=extras)
+        events = refresh_change_events(conn, last) if has_data else []
         summary = _summary(conn, result, events, first, last, scopes)
     with closing(_links_db()) as conn, conn:
         conn.execute("UPDATE google_health_links SET last_sync_at = %s, last_sync = %s WHERE user_id = %s",
