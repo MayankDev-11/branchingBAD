@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, StrictBool
 
 from backend.ai.knowledge_catalog import TOPICS, URINARY
 from backend.auth.dependencies import CurrentUser, get_current_user
+from backend.data.metrics import METRICS
 from backend.integrations.branch_evidence import workspace_outcome, workspace_test_questions
 from backend.privacy.questions import is_red_flag
 
@@ -183,6 +184,20 @@ def cancel_active_workspace_test(conn: Connection, user_id: str, branch_id: str)
         )
 
 
+def latest_completed_test(conn: Connection, user_id: str, branch_id: str) -> dict | None:
+    if conn.execute("SELECT to_regclass('workspace_experiment_tests')").fetchone()[0] is None:
+        return None
+    row = conn.execute("""
+        SELECT factor, result FROM workspace_experiment_tests
+        WHERE user_id = %s AND branch_id = %s AND result IS NOT NULL
+        ORDER BY finished_date DESC, sequence DESC LIMIT 1
+    """, (user_id, branch_id)).fetchone()
+    if row is None:
+        return None
+    result = TestResult.model_validate_json(row["result"])
+    return {"factor": row["factor"], **result.model_dump()}
+
+
 def _branch_payload(conn: Connection, user_id: str, branch_id: str, *, write: bool = False) -> dict:
     row = conn.execute(
         "SELECT payload FROM workspace_branches WHERE user_id = %s AND id = %s", (user_id, branch_id),
@@ -265,7 +280,8 @@ def _proposals(branch_id: str, payload: dict, outcome: str, user: CurrentUser | 
     from backend.integrations.branches import _detail
 
     if (payload.get("lifecycle", "open") != "open" or payload["branch_type"] != "investigation"
-            or outcome not in TOPICS or outcome == URINARY or is_red_flag(payload["title"])):
+            or (outcome not in TOPICS and outcome not in METRICS)
+            or outcome == URINARY or is_red_flag(payload["title"])):
         return []
     proposals = []
     for hypothesis in _detail(branch_id, payload, user)["hypotheses"]:
@@ -324,7 +340,8 @@ def start_workspace_test(branch_id: str, body: StartTest, user: User) -> Workspa
                 id, user_id, branch_id, hypothesis_rank, factor, factor_question, outcome_label,
                 outcome_question, plan, start_date, minimum_days, minimum_days_per_group, threshold_points
             ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-        """, (test_id, user.id, branch_id, proposal.rank, proposal.factor, proposal.factor_question, TOPICS[outcome].label,
+        """, (test_id, user.id, branch_id, proposal.rank, proposal.factor, proposal.factor_question,
+              TOPICS[outcome].label if outcome in TOPICS else METRICS[outcome].title,
               proposal.outcome_question, proposal.plan, today.isoformat(), MINIMUM_DAYS,
               MINIMUM_DAYS_PER_GROUP, THRESHOLD_POINTS))
         return _view(conn, _test_row(conn, user.id, branch_id, test_id), today)

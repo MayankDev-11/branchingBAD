@@ -339,7 +339,7 @@ export const api = {
 
   async getBranchDraftContext(id: string): Promise<BranchDraftContext> {
     const res = await fetch(`${API_BASE}/api/branches/${encodeURIComponent(id)}/drafts`, { credentials: 'include' });
-    if (!res.ok) throw new Error('Could not load Gemini drafts.');
+    if (!res.ok) throw new Error('Could not load AI drafts.');
     return res.json();
   },
 
@@ -348,7 +348,7 @@ export const api = {
       method: 'POST', credentials: 'include',
     });
     if (!res.ok) {
-      throw new Error(await errorDetail(res, 'Could not generate Gemini drafts.'));
+      throw new Error(await errorDetail(res, 'Could not generate AI drafts.'));
     }
     return res.json();
   },

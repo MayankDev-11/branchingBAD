@@ -155,8 +155,9 @@ const ConfidenceRing: React.FC<{ value: number; rank: number }> = ({ value, rank
 
 const MathExplainerPanel: React.FC<{
   breakdown: ScoreBreakdown;
+  pairedDays?: number;
   onClose: () => void;
-}> = ({ breakdown, onClose }) => {
+}> = ({ breakdown, pairedDays, onClose }) => {
   const headerText =
     breakdown.kind === 'unscored'
       ? 'WHY THIS HYPOTHESIS IS UNSCORED'
@@ -191,6 +192,10 @@ const MathExplainerPanel: React.FC<{
 
       {breakdown.kind === 'unscored' ? (
         <div className="space-y-2 text-[11.5px] leading-relaxed text-t2">
+          {pairedDays !== undefined && (
+            <p>When this draft was generated, <strong className="text-t1">{pairedDays}</strong>{' '}
+              {pairedDays === 1 ? 'day had' : 'days had'} both the factor and outcome recorded.</p>
+          )}
           <p>
             RootTrace only computes a pattern score once at least <strong className="text-t1">10 observed days</strong>{' '}
             and <strong className="text-t1">3 outcome days</strong> (plus control days) are logged in Python.
@@ -216,13 +221,19 @@ const MathExplainerPanel: React.FC<{
                   </>
                 ) : (
                   <>
-                    <strong>{breakdown.factorLabel}</strong> happened before{' '}
+                    <strong>{breakdown.factorLabel}</strong> was recorded {breakdown.timing ?? 'before'}{' '}
                     <strong>{breakdown.exposedPct}%</strong> of your {breakdown.outcomeLabel}, compared to only{' '}
                     <strong>{breakdown.controlPct}%</strong> of your {breakdown.controlLabel} — a{' '}
                     <strong>+{breakdown.score} point</strong> separation.
                   </>
                 )}
               </p>
+              {breakdown.factorCondition && (
+                <dl className="text-[11px] text-t2 space-y-1">
+                  <div><dt className="inline font-semibold text-t1">Factor </dt><dd className="inline">{breakdown.factorCondition}</dd></div>
+                  <div><dt className="inline font-semibold text-t1">Outcome </dt><dd className="inline">{breakdown.outcomeCondition}</dd></div>
+                </dl>
+              )}
 
               <div className="space-y-1.5 text-[11px]">
                 <div className="space-y-1">
@@ -320,8 +331,7 @@ const MathExplainerPanel: React.FC<{
                   className="pt-1.5 border-t text-[10.5px] text-t1"
                   style={{ borderColor: 'var(--border)' }}
                 >
-                  100 × ({breakdown.k}/{breakdown.n} − {breakdown.j}/{breakdown.m}) = 100 × (
-                  {(breakdown.k / breakdown.n).toFixed(2)} − {(breakdown.j / breakdown.m).toFixed(2)}) ={' '}
+                  max(0, round(100 × ({breakdown.k}/{breakdown.n} − {breakdown.j}/{breakdown.m}))) ={' '}
                   <strong>{breakdown.score}%</strong>
                 </div>
               </>
@@ -355,12 +365,14 @@ const MathExplainerPanel: React.FC<{
 
 const ClaimCitations: React.FC<{
   annotated: AnnotatedClaim;
+  collapseCitations?: boolean;
   showRawIds: boolean;
   onOpenRecord: (id: string) => void;
-}> = ({ annotated, showRawIds, onOpenRecord }) => {
-  const [expandedDuplicates, setExpandedDuplicates] = useState(false);
+}> = ({ annotated, collapseCitations, showRawIds, onOpenRecord }) => {
+  const [expandedCitations, setExpandedCitations] = useState(false);
   const { claim, isCounterexample, redundantCitations, chips } = annotated;
   const isNightClaim = /\bnights?\b|\bsleep\b/i.test(claim.text);
+  const collapsible = redundantCitations || (collapseCitations && chips.length > 7);
 
   if (chips.length === 0) {
     return <p className="text-[11.5px] text-t1">{claim.text}</p>;
@@ -370,10 +382,10 @@ const ClaimCitations: React.FC<{
     <div className="space-y-1.5">
       <p className="text-[11.5px] text-t1">{claim.text}</p>
 
-      {redundantCitations && !expandedDuplicates ? (
+      {collapsible && !expandedCitations ? (
         <button
           type="button"
-          onClick={() => setExpandedDuplicates(true)}
+          onClick={() => setExpandedCitations(true)}
           aria-expanded={false}
           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[10px] text-t2 hover:text-t1 transition-colors"
           style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--border)' }}
@@ -384,14 +396,14 @@ const ClaimCitations: React.FC<{
         </button>
       ) : (
         <div className="space-y-1.5">
-          {redundantCitations && (
+          {collapsible && (
             <button
               type="button"
-              onClick={() => setExpandedDuplicates(false)}
+              onClick={() => setExpandedCitations(false)}
               aria-expanded={true}
               className="inline-flex items-center gap-1 font-mono text-[9.5px] text-t3 hover:text-t1"
             >
-              Hide duplicate citations ▾
+              Hide citations ▾
             </button>
           )}
           <div className="flex flex-wrap gap-1.5">
@@ -544,8 +556,9 @@ const HypothesisCard: React.FC<{
                 {badge.label}
               </span>}
             </div>
+            {hyp.metric_label && <p className="mt-1 text-[11px] text-t2">Metric · {hyp.metric_label}</p>}
             {!expanded && <p className="mt-1 text-[11.5px] text-t2 leading-relaxed">
-              {hyp.claims[0]?.text ?? `No direct claims yet · Proposed: ${hyp.test}`}
+              {hyp.claims[0]?.text ?? (hyp.metric_label ? 'No linked readings yet' : `No direct claims yet · Proposed: ${hyp.test}`)}
             </p>}
           </div>
         </div>
@@ -577,7 +590,7 @@ const HypothesisCard: React.FC<{
         </div>
       </div>
 
-      {isMathOpen && <MathExplainerPanel breakdown={breakdown} onClose={onToggleMath} />}
+      {isMathOpen && <MathExplainerPanel breakdown={breakdown} pairedDays={hyp.paired_days} onClose={onToggleMath} />}
 
       {expanded && (
         <div className="mt-3 pt-2.5 border-t space-y-2.5" style={{ borderColor: 'var(--border)' }}>
@@ -586,13 +599,14 @@ const HypothesisCard: React.FC<{
               <ClaimCitations
                 key={item.index}
                 annotated={item}
+                collapseCitations={Boolean(hyp.metric_label) && pct === undefined}
                 showRawIds={showRawIds}
                 onOpenRecord={onOpenRecord}
               />
             ))
           ) : (
             <p className="font-mono text-[10.5px] text-t3">
-              No matching record links yet.
+              {hyp.metric_label ? 'No linked readings for this factor yet.' : 'No matching record links yet.'}
             </p>
           )}
           {hyp.test && <div
@@ -973,7 +987,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
       const context = await onGenerateDrafts(id);
       if (currentDraftBranch.current === id) setDraftContext(context);
     } catch (error) {
-      setDraftError({ id, message: error instanceof Error ? error.message : 'Could not generate Gemini drafts.' });
+      setDraftError({ id, message: error instanceof Error ? error.message : 'Could not generate AI drafts.' });
     } finally {
       setDraftRequestId((current) => current === id ? null : current);
     }
@@ -984,7 +998,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
     setClosing(true);
     setActionError('');
     try {
-      await onBranchTransition(branch.id, action, action === 'resolve' ? resolutionNote.trim() : undefined);
+      await onBranchTransition(branch.id, action, action === 'resolve' ? resolutionNote.trim() || undefined : undefined);
       setAction(null);
       setResolutionNote('');
     } catch (error) {
@@ -1075,7 +1089,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
               <>
                 {action === 'resolve' ? (
                   <label className="block space-y-1 text-[12px] font-semibold text-t1">
-                    Resolution note
+                    Resolution note (optional)
                     <textarea
                       value={resolutionNote}
                       onChange={(event) => setResolutionNote(event.target.value)}
@@ -1091,7 +1105,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
                 {actionError && <p role="alert" className="text-[12px] text-change">{actionError}</p>}
                 <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
                   <button type="button" onClick={confirmTransition}
-                    disabled={closing || (action === 'resolve' && !resolutionNote.trim())}
+                    disabled={closing}
                     className="rounded-lg bg-s2 px-3 py-1.5 text-branchOpen disabled:opacity-40">
                     {closing ? 'Saving…' : action === 'resolve' ? 'Save to main timeline' : 'Confirm dissolve'}
                   </button>
@@ -1110,22 +1124,24 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
           </section>
         )}
 
-        {workspace && !guidance && draftContext && (draftContext.can_generate || draftContext.sent_to_ai) && (
+        {workspace && draftContext && ((!guidance && draftContext.can_generate) || draftContext.sent_to_ai) && (
           <section className="space-y-2 rounded-xl border border-border p-3.5">
-            <h3 className="text-[12px] font-semibold text-t1">Gemini drafts</h3>
+            <h3 className="text-[12px] font-semibold text-t1">{draftContext.provider === 'bedrock' ? 'Claude drafts' : 'Gemini drafts'}</h3>
             <p className="text-[11.5px] leading-relaxed text-t2">
-              Suggested factors and possible test results use synthetic demo evidence.
+              {draftContext.provider === 'bedrock'
+                ? 'Claude ranks suggested factors. RootTrace computes scores from the linked readings.'
+                : 'Suggested factors and possible test results use synthetic demo evidence.'}
             </p>
-            {draftContext.can_generate && branch.status === 'open' && (
+            {!guidance && draftContext.can_generate && branch.status === 'open' && (
               <button type="button" onClick={generateDrafts} disabled={draftRequestId === branch.id}
                 className="rounded-lg bg-s2 px-3 py-1.5 text-[11px] font-semibold text-branchOpen disabled:opacity-40">
                 {draftRequestId === branch.id ? 'Generating drafts…' :
-                  draftContext.sent_to_ai ? 'Regenerate Gemini drafts' : 'Generate Gemini drafts'}
+                  draftContext.sent_to_ai ? 'Regenerate drafts' : 'Generate drafts'}
               </button>
             )}
             {draftContext.sent_to_ai && (
               <details className="rounded-lg border border-border px-3 py-2 text-[11px] text-t2">
-                <summary className="cursor-pointer font-semibold">View Gemini draft request</summary>
+                <summary className="cursor-pointer font-semibold">What the AI saw</summary>
                 <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
                   {draftContext.sent_to_ai}
                 </pre>
@@ -1256,6 +1272,12 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
                 : undefined}
             />
           ))}
+          {branch.draft_summary && (
+            <section className="rounded-xl border border-border bg-s2 p-3.5">
+              <h3 className="text-[12px] font-semibold text-t1">Investigation summary</h3>
+              <p className="mt-1 text-[11.5px] leading-relaxed text-t2">{branch.draft_summary}</p>
+            </section>
+          )}
         </div>}
 
         {workspace && !USE_MOCK && !guidance && branch.branch_type === 'habit' && (

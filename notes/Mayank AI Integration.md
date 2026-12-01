@@ -60,3 +60,9 @@ The weekly report and Obsidian ZIP had no UI button when checked on 26 Nov: open
 
 ## Settings
 Keys live only in a local `.env` (git-ignored). Setting names are in [[Environment Setup]]. Never print or commit key values.
+
+## New Branch with Bedrock
+
+The first request sends a scrubbed question, measurement choices, and coverage. The second sends Python-computed comparisons and up to three scrubbed same-account resolutions for the selected outcome. The draft card exposes both requests in What the AI saw. Record identifiers stay local and link back to the readings used in the score.
+
+Unscored factors show a cited summary when the factor has readings of its own. Branch details build these summaries from the account's current records, so existing drafts can show them without another Bedrock request.

@@ -154,3 +154,26 @@ test('confidence undefined/null returns kind unscored', () => {
   assert.equal(breakdown.kind, 'unscored');
   assert.equal(breakdown.factorLabel, 'Track sleep');
 });
+
+test('workspace score reads the structured comparison even without legacy claim wording', () => {
+  const breakdown = extractScoreBreakdown({
+    rank: 1,
+    label: 'Short sleep',
+    confidence: 74,
+    claims: [],
+    test: 'Track sleep and headaches.',
+    comparison: {
+      k: 4, n: 5, j: 1, m: 16,
+      outcome_label: 'headache days', control_label: 'headache-free days',
+      factor_condition: 'sleep below 380 minutes', outcome_condition: 'headache reported', lag_days: 0,
+    },
+  });
+  assert.equal(breakdown.kind, 'full');
+  if (breakdown.kind === 'full') {
+    assert.equal(breakdown.exposedPct, 80);
+    assert.equal(breakdown.controlPct, 6);
+    assert.equal(breakdown.score, 74);
+    assert.equal(breakdown.factorCondition, 'sleep below 380 minutes');
+    assert.equal(breakdown.timing, 'on the same day as');
+  }
+});

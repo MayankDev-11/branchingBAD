@@ -85,6 +85,9 @@ def test_workspace_test_compares_actual_paired_check_ins_and_locks_result(worksp
             conn.execute("UPDATE workspace_experiment_check_ins SET outcome = 0 WHERE test_id = %s", (started["id"],))
         with pytest.raises(IntegrityError, match="test result is locked"):
             conn.execute("UPDATE workspace_experiment_tests SET result = NULL WHERE id = %s", (started["id"],))
+    branch_url, _ = url.rsplit("/", 1)
+    client.post(f"{branch_url}/transition", json={"action": "resolve"}).raise_for_status()
+    assert finished["result"]["summary"] in client.get("/api/knowledge").json()[0]["note"]
 
 
 def test_workspace_test_can_cancel_and_survives_branch_closure(workspace):

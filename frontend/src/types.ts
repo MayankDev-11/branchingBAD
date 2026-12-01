@@ -56,6 +56,19 @@ export interface BranchHypothesis {
   claims: ClaimItem[];
   test: string;
   test_days?: number;
+  metric_label?: string;
+  paired_days?: number;
+  comparison?: {
+    k: number;
+    n: number;
+    j: number;
+    m: number;
+    outcome_label: string;
+    control_label: string;
+    factor_condition: string;
+    outcome_condition: string;
+    lag_days: number;
+  };
 }
 
 export interface ExperimentInfo {
@@ -93,11 +106,13 @@ export interface BranchDetailResponse {
   experiment?: ExperimentInfo;
   evidence: EvidenceRow[];
   guidance?: { title: string; message: string };
+  draft_summary?: string;
 }
 
 export interface BranchDraftContext {
   can_generate: boolean;
   sent_to_ai: string;
+  provider?: string;
   related_resolutions: Array<{ id: string; title: string; date: string; note: string }>;
 }
 

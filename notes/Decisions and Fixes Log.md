@@ -58,3 +58,8 @@ Keep the opening green hero full-screen with section navigation below it. Both a
 - **Host-repo domain isolation in README analyzer:** Embedded `whackiest/` analyzer files are excluded from host-repo keyword scanning when application source files exist, preventing self-referential fintech/AI keyword lists from biasing a host repo's detected category.
 - **Preservation-first README safety:** Rich existing READMEs default to `preserve-first` mode (updating only the managed `<!-- whackiest:auto-section:start/end -->` block), while `full` mode adapts section blueprints per project archetype (`ai_ml`, `fintech`, `web_app`, `dev_tool`, hybrids) and enforces a post-generation heading & `<!-- whackiest:preserve:start/end -->` guard.
 
+## Bedrock investigation decisions
+
+Claude chooses the outcome, candidate metrics, direction, and draft order. Python compares paired days over up to 60 days and requires at least 10 pairs with at least three observations in each comparison group before scoring. Branch closures save an optional note, completed test result, or status for future account-scoped drafts.
+
+New Branch accepts an empty Claude ranking and shows guidance. Unknown selections are discarded individually, and a recognized question with an untracked outcome does not produce factor cards. The prior-day buffer is used for alignment and excluded from reported coverage.

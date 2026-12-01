@@ -52,3 +52,7 @@ The revised landing navigation and optional signup source buttons (`feat/landing
   - Backend (`backend/integrations/habits.py`, mounted in `backend/main.py`): PostgreSQL tables (`workspace_habits`, `workspace_habit_check_ins`, `workspace_habit_notifications` in `rt_workspace`; Fernet-encrypted `habit_channel_links` in `rt_connections`), biometric auto-verification, idempotent n8n Telegram reminder dispatch with one-use expiring `done_token`/`skip_token` callbacks, and PII-scrubbed audit payloads.
   - Frontend (`HabitPanel.tsx`, `NewBranchModal.tsx`, `InvestigationPanel.tsx`, `api.ts`, `types.ts`, `App.tsx`, plus SQLite → PostgreSQL copy fixes in `ProtectedRoute.tsx`, `HistoryReplayView.tsx`, `SecondaryViews.tsx`).
   - Verified: 4/4 `backend/integrations/tests/test_habits.py`, 9/9 frontend unit tests, `tsc -b`, `vite build`, and 24/24 `whackiest/tests` all pass.
+
+## Bedrock New Branch on the integration branch
+
+New Branch uses the configured Bedrock model to select and rank factors from account-scoped summaries. Python computes the scores and preserves the citations. The integration tests use mocked Bedrock requests. The Ask flow has its own evidence path.

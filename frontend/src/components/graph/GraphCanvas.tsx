@@ -91,7 +91,9 @@ const buildBriefing = (
   if (openBranch && top?.claims[0]) {
     beats.push({
       id: 'beat-cause',
-      text: `For "${openBranch.title}", the strongest pattern is ${(top.label ?? '').toLowerCase()}: ${top.claims[0].text}.`,
+      text: top.confidence === undefined
+        ? `For "${openBranch.title}", here's what was recorded. ${top.claims[0].text}`
+        : `For "${openBranch.title}", the strongest pattern is ${(top.label ?? '').toLowerCase()}: ${top.claims[0].text}.`,
       recordIds: top.claims[0].record_ids.slice(0, 2),
       highlightNodes: [`br1-hub`, 'br1-sub-1', 'ev-dew-sl1'],
     });
@@ -693,7 +695,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
             rank: hyp.rank,
             label: hyp.label ?? hyp.text ?? 'Sub-branch',
             confidence: hyp.confidence,
-            detail: hyp.claims[0]?.text ?? hyp.test,
+            detail: hyp.claims[0]?.text ?? (hyp.metric_label ? 'No linked readings yet' : hyp.test),
             tone: sIdx === 0 ? 'emerald' : 'cyan',
             compact: true,
             onClick: () => onSelectFactor(cb.id, hyp.rank),

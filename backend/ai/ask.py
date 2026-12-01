@@ -8,6 +8,7 @@ from decimal import Decimal
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend.ai.bedrock import new_bedrock_client
 from backend.ai.demo_questions import interpret_demo_question
 from backend.ai.evidence import TOOLS, UnknownBranch, collect_evidence, synthetic_hypotheses
 from backend.ai.gemini import select_ranks
@@ -98,12 +99,7 @@ def validate_answer(answer: Answer, candidates: list[dict], valid_ids: set[str],
 
 
 def _new_client():
-    from boto3 import client
-    from botocore.config import Config
-
-    return client("bedrock-runtime", region_name="ap-south-1", config=Config(
-        connect_timeout=5, read_timeout=35, retries={"total_max_attempts": 2},
-    ))
+    return new_bedrock_client(read_timeout=35)
 
 
 def ask(question: str, branch_id: str | None, full_name: str = "", email: str = "") -> Answer:

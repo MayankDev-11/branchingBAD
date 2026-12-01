@@ -82,3 +82,9 @@ On `feat/landing-navigation` (merged into `feat/insights-metric-charts`), commit
 - Built zero-dependency Python 3 package `whackiest/` (`commit_classifier.py`, `hooks_runner.py`, `readme_analyzer.py`, `readme_generator.py`, `llm.py`, `cli.py`), shareable Git hooks in `.githooks/` (`pre-commit`, `prepare-commit-msg`, `commit-msg`), `.pre-commit-hooks.yaml`, `.whackiest.json`, reusable Composite GitHub Action (`.github/actions/personalized-readme/action.yml`), and automatic workflow (`.github/workflows/personalized-readme.yml`).
 - Added 24 unit + real-Git E2E + multi-category README tests in `whackiest/tests/` (all passing), verified YAML syntax, ran live hybrid Gemini classification against real repo commits (`c80255d` → `unbreak`, `e80f80d` → `whack`), installed `.githooks` locally via `python -m whackiest install`, and verified `preserve-first` README update keeps all 15 existing RootTrace sections intact.
 - Pulled Mayank's merged PR #25 (`daae5e0` — graph viewport branch auto-framing in `GraphCanvas.tsx`, `graphMath.ts`, `layoutEngine.ts`, `layoutEngine.test.ts`) and merged Satwik's `origin/feat/habit-branch-n8n` (PostgreSQL habit engine + n8n Telegram endpoints in `backend/integrations/habits.py` and `HabitPanel.tsx` / `NewBranchModal.tsx` UI) cleanly into `feat/brownie-challenge`. Verified 4/4 `test_habits.py`, 9/9 frontend unit tests, `tsc -b` + `vite build`, and 24/24 `whackiest/tests`, refreshed the `README.md` snapshot, and pushed/merged to `main`.
+
+## 2026-12-01 Bedrock workspace drafts
+
+Implemented support for Claude Sonnet 4.6 on Bedrock in New Branch and draft regeneration. Added account-scoped evidence, reviewable pattern scores, and optional resolution notes with completed-test context.
+
+Added ten mocked New Branch scenarios covering one- and two-factor rankings, thin evidence, unsupported measurements, counterevidence, and local guidance. Fixed empty-rank fallback, invalid metric handling, and lookback coverage reporting.

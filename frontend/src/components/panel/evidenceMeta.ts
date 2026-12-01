@@ -66,6 +66,9 @@ export type ScoreBreakdown =
       outcomeLabel: string;
       controlLabel: string;
       factorLabel: string;
+      factorCondition?: string;
+      outcomeCondition?: string;
+      timing?: string;
     }
   | {
       kind: 'numeric_only';
@@ -258,6 +261,18 @@ export function extractScoreBreakdown(hyp: BranchHypothesis): ScoreBreakdown {
   const factorLabel = (hyp.label ?? hyp.text ?? 'This factor').trim();
   if (hyp.confidence === null || hyp.confidence === undefined) {
     return { kind: 'unscored', factorLabel };
+  }
+
+  if (hyp.comparison) {
+    const { k, n, j, m, outcome_label, control_label, factor_condition, outcome_condition, lag_days } = hyp.comparison;
+    const rawDiff = 100 * (k / n - j / m);
+    return {
+      kind: 'full', k, n, j, m, factorLabel, rawDiff, score: hyp.confidence,
+      exposedPct: Math.round(100 * k / n), controlPct: Math.round(100 * j / m),
+      clampedToZero: rawDiff < 0, outcomeLabel: outcome_label, controlLabel: control_label,
+      factorCondition: factor_condition, outcomeCondition: outcome_condition,
+      timing: lag_days ? 'the day before' : 'on the same day as',
+    };
   }
 
   const outcomeClaim = hyp.claims[0];

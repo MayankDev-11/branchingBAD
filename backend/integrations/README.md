@@ -26,12 +26,14 @@ These providers read their settings from the same local `.env`.
 
 | Variable | Purpose |
 | --- | --- |
-| `BEDROCK_MODEL_ID` | India inference profile `in.anthropic.claude-haiku-4-5-20251001-v1:0` |
+| `AWS_REGION` | Bedrock endpoint region. Falls back to `AWS_DEFAULT_REGION` or Mumbai (`ap-south-1`) |
+| `BEDROCK_MODEL_ID` | Inference profile available from that region, such as `au.anthropic.claude-sonnet-4-6` from Sydney (`ap-southeast-2`) |
+| `AWS_BEARER_TOKEN_BEDROCK` | Optional Bedrock API token for local development. A short-term token must be issued in the endpoint region |
 | `BEDROCK_GUARDRAIL_ID` and `BEDROCK_GUARDRAIL_VERSION` | Required for Bedrock Ask. Use a guardrail configured with sensitive-information masking |
 | `ELEVENLABS_API_KEY` | Read server-side for weekly narration |
 | `ELEVENLABS_VOICE_ID` | Optional narration voice override. Defaults to the premade George voice |
 
-Configure the AWS credential chain with an identity that can invoke the selected Bedrock inference profile in `ap-south-1`. Presidio requires the local spaCy model before an Ask request can reach Bedrock. Weekly audio still uses ElevenLabs. The existing frontend audio brief can use the browser's built-in voice without an API key.
+Use a Bedrock API token or configure the AWS credential chain with an identity that can invoke the selected inference profile and apply the guardrail from the configured region. Presidio requires the local spaCy model before an Ask request can reach Bedrock. Weekly audio still uses ElevenLabs. The existing frontend audio brief can use the browser's built-in voice without an API key.
 
 ## Run the app
 

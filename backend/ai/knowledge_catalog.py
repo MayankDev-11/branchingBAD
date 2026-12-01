@@ -103,6 +103,7 @@ _OFF_TOPIC = re.compile(
 )
 _MEDICAL_REQUEST = re.compile(
     r"\b(?:what (?:medication|medicine|drugs?|dose)|prescribe|which (?:medication|medicine|drug)|"
+    r"(?:medication|medicine|drugs?|pills?) to take for|"
     r"what should i take for|diagnose me|can you diagnose|do i have (?:a disease|diabetes))\b"
 )
 _CAUSE_THEN_OUTCOME = re.compile(
