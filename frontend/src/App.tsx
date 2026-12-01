@@ -22,7 +22,9 @@ import type {
   BranchDetailResponse,
   BranchPrefill,
   CreateBranchInput,
+  GraphBranch,
   GraphResponse,
+  HabitConfig,
   HabitConfigInput,
   InsightsResponse,
   NavView,
@@ -64,6 +66,7 @@ export const App: React.FC = () => {
   const [graph, setGraph] = useState<GraphResponse | null>(null);
   const [workspaceHistory, setWorkspaceHistory] = useState<WorkspaceHistoryEntry[]>([]);
   const [branchDetailsMap, setBranchDetailsMap] = useState<Record<string, BranchDetailResponse>>({});
+  const [habitConfigsMap, setHabitConfigsMap] = useState<Record<string, HabitConfig>>({});
   const [selectedBranchId, setSelectedBranchId] = useState<string | null>(null);
   const [selectedBranch, setSelectedBranch] = useState<BranchDetailResponse | null>(null);
   const [focusedHypothesisRank, setFocusedHypothesisRank] = useState<number | null>(null);
@@ -99,6 +102,25 @@ export const App: React.FC = () => {
     localStorage.setItem('roottrace_theme', theme);
   }, [theme]);
 
+  const syncHabitConfigs = useCallback(async (branches: GraphBranch[]) => {
+    if (USE_MOCK) return;
+    const habitIds = branches
+      .filter((b) => b.branch_type === 'habit' && b.id.startsWith('br_custom_'))
+      .map((b) => b.id);
+    if (habitIds.length === 0) {
+      setHabitConfigsMap({});
+      return;
+    }
+    const results = await Promise.allSettled(habitIds.map((id) => api.getHabit(id)));
+    const next: Record<string, HabitConfig> = {};
+    for (const r of results) {
+      if (r.status === 'fulfilled' && r.value.configured) {
+        next[r.value.branch_id] = r.value.config;
+      }
+    }
+    setHabitConfigsMap(next);
+  }, []);
+
   const loadInitialData = useCallback(async () => {
     try {
       setErrorMsg(null);
@@ -127,11 +149,11 @@ export const App: React.FC = () => {
         }));
       }
       setIsDataConnected(true);
-      await Promise.all([insightsRequest, historyRequest]);
+      await Promise.all([insightsRequest, historyRequest, syncHabitConfigs(g.branches)]);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load RootTrace data');
     }
-  }, []);
+  }, [syncHabitConfigs]);
 
   useEffect(() => {
     loadInitialData();
@@ -217,19 +239,27 @@ export const App: React.FC = () => {
   const handleCreateBranch = async (input: CreateBranchInput, habitConfig?: HabitConfigInput) => {
     const { branch, detail, draft_error } = await api.createBranch(input);
     if (habitConfig) {
-      await api.saveHabit(branch.id, habitConfig);
+      const savedHabit = await api.saveHabit(branch.id, habitConfig);
+      if (savedHabit.configured) {
+        setHabitConfigsMap((prev) => ({ ...prev, [branch.id]: savedHabit.config }));
+      }
     }
     setErrorMsg(null);
     setSavedDraftNotice(draft_error ? { branchId: branch.id, message: draft_error } : null);
     const updatedGraph = await api.getGraph();
     setGraph(updatedGraph);
-    setBranchDetailsMap((prev) => ({ ...prev, [branch.id]: detail }));
+    const ensuredDetail: BranchDetailResponse = {
+      ...detail,
+      branch_type: detail.branch_type ?? branch.branch_type ?? input.branch_type,
+    };
+    setBranchDetailsMap((prev) => ({ ...prev, [branch.id]: ensuredDetail }));
     setSelectedBranchId(branch.id);
-    setSelectedBranch(detail);
+    setSelectedBranch(ensuredDetail);
     setFocusedHypothesisRank(null);
     setAskResult(null);
     setAskQuestion(null);
     setActiveView('investigations');
+    void syncHabitConfigs(updatedGraph.branches);
     void api.getBranchHistory().then(setWorkspaceHistory).catch(() => {
       setErrorMsg('Branch saved. Refresh if it does not appear in History.');
     });
@@ -323,6 +353,7 @@ export const App: React.FC = () => {
     try {
       const updatedGraph = await api.getGraph();
       setGraph(updatedGraph);
+      void syncHabitConfigs(updatedGraph.branches);
       if (selectedBranchId) {
         const refreshedBranch = await api.getBranch(selectedBranchId);
         setSelectedBranch(refreshedBranch);
@@ -478,6 +509,8 @@ export const App: React.FC = () => {
                           onGenerateDrafts={handleGenerateBranchDrafts}
                           onPromoteToHabit={(prefill) => openNewBranch('manual', prefill)}
                           onHabitChanged={() => { void refreshGraphState(); }}
+                          habitConfigs={Object.values(habitConfigsMap)}
+                          onSelectBranch={(id) => { void handleSelectBranch(id); }}
                           focusedHypothesisRank={focusedHypothesisRank}
                           draftNotice={savedDraftNotice?.branchId === selectedBranch?.id ? savedDraftNotice?.message : undefined}
                           resolution={workspaceHistory.find(({ id }) => id === selectedBranch?.id)?.resolution ?? null}

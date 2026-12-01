@@ -415,3 +415,51 @@ def test_nudge_now_sends_scrubbed_payload_and_masks_audit(env_secrets, monkeypat
 
         monkeypatch.delenv("ROOTTRACE_N8N_SECRET", raising=False)
         assert client.get("/api/automation/habits/due").status_code == 503
+
+
+def test_behavioral_habit_freeform_unit_empty_metrics_and_provenance(fresh_store):
+    with TestClient(app) as client:
+        client.post(
+            "/api/auth/register",
+            json={
+                "full_name": "Ananya Rao",
+                "email": "ananya@example.test",
+                "password": "Password123",
+            },
+        ).raise_for_status()
+        branch_id = _create_habit_branch(client, "Read 15 pages before bed")
+        saved = client.put(
+            f"/api/branches/{branch_id}/habit",
+            json={
+                "habit_name": "Read before bed",
+                "target_value": 15,
+                "target_unit": "  pages   per  night ",
+                "target_metric": None,
+                "target_op": None,
+                "frequency_per_week": 7,
+                "schedule_days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+                "reminder_time": "22:00",
+                "channel": "none",
+                "source_branch_id": "br_custom_parent",
+                "source_knowledge_id": "test:wtest_abc123",
+                "monitored_metrics": [],
+            },
+        ).raise_for_status().json()
+
+        cfg = saved["config"]
+        assert cfg["target_unit"] == "pages per night"
+        assert cfg["target_metric"] is None
+        assert cfg["target_op"] is None
+        assert cfg["monitored_metrics"] == []
+        assert cfg["source_knowledge_id"] == "test:wtest_abc123"
+        assert saved["metric_comparisons"] == []
+
+        # Blank or over-long target_unit should fail validation with 422.
+        assert client.put(
+            f"/api/branches/{branch_id}/habit",
+            json={"habit_name": "Bad unit", "target_value": 1, "target_unit": "   "},
+        ).status_code == 422
+        assert client.put(
+            f"/api/branches/{branch_id}/habit",
+            json={"habit_name": "Long unit", "target_value": 1, "target_unit": "x" * 33},
+        ).status_code == 422

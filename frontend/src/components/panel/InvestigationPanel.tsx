@@ -17,7 +17,7 @@ import { api, synthesizeWithElevenLabs, USE_MOCK } from '../../api';
 import { readAskAudit } from '../../askAudit';
 import { VoiceControl, useVoicePreferences } from '../VoiceControl';
 import { HabitPanel } from './HabitPanel';
-import { WorkspaceTests } from './WorkspaceTests';
+import { HypothesisExperimentTracker } from './HypothesisExperimentTracker';
 import {
   annotateHypothesisClaims,
   DEFAULT_RANGE_START,
@@ -32,7 +32,10 @@ import type {
   BranchDraftContext,
   BranchHypothesis,
   BranchPrefill,
+  HabitConfig,
   InsightsDay,
+  WorkspaceTest,
+  WorkspaceTestProtocol,
 } from '../../types';
 
 interface InvestigationPanelProps {
@@ -53,69 +56,8 @@ interface InvestigationPanelProps {
   focusedHypothesisRank?: number | null;
   onPromoteToHabit?: (prefill: BranchPrefill) => void;
   onHabitChanged?: () => void;
-}
-
-function buildHabitPrefillFromBranch(branch: BranchDetailResponse): BranchPrefill {
-  const top = branch.hypotheses[0];
-  const combined = `${branch.title} ${top?.label ?? ''} ${top?.test ?? ''}`.toLowerCase();
-
-  if (combined.includes('caffeine') || combined.includes('4 pm')) {
-    return {
-      branchType: 'habit',
-      title: 'Avoid caffeine after 4 PM',
-      sourceBranchId: branch.id,
-      targetValue: 1,
-      targetUnit: 'cutoff',
-      monitoredMetrics: ['caffeine_pm', 'sleep_min', 'hrv_ms'],
-    };
-  }
-  if (combined.includes('water') || combined.includes('hydrat')) {
-    return {
-      branchType: 'habit',
-      title: 'Drink 2500 ml water before 6 PM',
-      sourceBranchId: branch.id,
-      targetValue: 2500,
-      targetUnit: 'ml',
-      monitoredMetrics: ['water_ml', 'sleep_min'],
-    };
-  }
-  if (combined.includes('screen') || combined.includes('bed')) {
-    return {
-      branchType: 'habit',
-      title: 'Screens off 45 min before sleep',
-      sourceBranchId: branch.id,
-      targetValue: 45,
-      targetUnit: 'minutes',
-      monitoredMetrics: ['screen_late_min', 'sleep_min', 'resting_hr_bpm'],
-    };
-  }
-  if (combined.includes('walk') || combined.includes('step') || combined.includes('exercise')) {
-    return {
-      branchType: 'habit',
-      title: 'Walk 30 min daily',
-      sourceBranchId: branch.id,
-      targetValue: 30,
-      targetUnit: 'minutes',
-      monitoredMetrics: ['steps', 'exercise_min', 'resting_hr_bpm', 'sleep_min'],
-    };
-  }
-
-  const cleanedTest = (top?.test ?? '')
-    .replace(/\bfor\s+\d+\s+(days?|nights?|weeks?)\b/gi, '')
-    .trim();
-  const title =
-    cleanedTest.length >= 6 && cleanedTest.length <= 68
-      ? cleanedTest
-      : `Habit from: ${branch.title.slice(0, 56)}`;
-
-  return {
-    branchType: 'habit',
-    title,
-    sourceBranchId: branch.id,
-    targetValue: 1,
-    targetUnit: 'times',
-    monitoredMetrics: ['steps', 'exercise_min', 'resting_hr_bpm', 'sleep_min'],
-  };
+  habitConfigs?: HabitConfig[];
+  onSelectBranch?: (branchId: string) => void;
 }
 
 const ConfidenceRing: React.FC<{ value: number; rank: number }> = ({ value, rank }) => {
@@ -463,7 +405,7 @@ const HypothesisCard: React.FC<{
   onToggleMath: () => void;
   onOpenRecord: (id: string) => void;
   focused?: boolean;
-  onReviewTest?: () => void;
+  trackerSlot?: React.ReactNode;
 }> = ({
   hyp,
   defaultExpanded,
@@ -476,7 +418,7 @@ const HypothesisCard: React.FC<{
   onToggleMath,
   onOpenRecord,
   focused = false,
-  onReviewTest,
+  trackerSlot,
 }) => {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const card = useRef<HTMLDivElement>(null);
@@ -615,19 +557,10 @@ const HypothesisCard: React.FC<{
           >
             <p className="font-semibold text-t1">{testLabel}</p>
             <p className="whitespace-pre-line leading-relaxed">{hyp.test}</p>
-            {onReviewTest && (
-              <button
-                type="button"
-                onClick={onReviewTest}
-                aria-label={`Review proposed test for ${hyp.label ?? hyp.text ?? 'this hypothesis'}`}
-                className="rounded-md border border-border-strong bg-s2 px-2.5 py-1.5 text-xs font-semibold text-branchOpen"
-              >
-                Review proposed test
-              </button>
-            )}
           </div>}
         </div>
       )}
+      {trackerSlot}
     </div>
   );
 };
@@ -650,6 +583,8 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
   focusedHypothesisRank,
   onPromoteToHabit,
   onHabitChanged,
+  habitConfigs = [],
+  onSelectBranch,
 }) => {
   const [speakingSummary, setSpeakingSummary] = useState(false);
   const [loadingAudio, setLoadingAudio] = useState(false);
@@ -674,14 +609,24 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
   const [draftContext, setDraftContext] = useState<BranchDraftContext | null>(null);
   const [draftRequestId, setDraftRequestId] = useState<string | null>(null);
   const [draftError, setDraftError] = useState<{ id: string; message: string } | null>(null);
-  const [requestedTest, setRequestedTest] = useState<{ branchId: string; rank: number } | null>(null);
   const [showRawIds, setShowRawIds] = useState(false);
   const [openMathRank, setOpenMathRank] = useState<number | null>(null);
-  const testSection = useRef<HTMLDivElement>(null);
+  const [localFocusedRank, setLocalFocusedRank] = useState<number | null>(focusedHypothesisRank ?? null);
+
+  // Per-hypothesis workspace test state loaded once per workspace investigation branch
+  const [workspaceTests, setWorkspaceTests] = useState<WorkspaceTest[] | null>(null);
+  const [testProtocol, setTestProtocol] = useState<WorkspaceTestProtocol | null>(null);
+  const [loadingTests, setLoadingTests] = useState(false);
+  const [testsError, setTestsError] = useState('');
+  const [testsRetryCount, setTestsRetryCount] = useState(0);
 
   const toggleMathExplainer = (rank: number) => {
     setOpenMathRank((prev) => (prev === rank ? null : rank));
   };
+
+  useEffect(() => {
+    setLocalFocusedRank(focusedHypothesisRank ?? null);
+  }, [focusedHypothesisRank, branch?.id]);
 
   const workspaceBranchId = branch?.id.startsWith('br_custom_') ? branch.id : null;
   const currentDraftBranch = useRef(workspaceBranchId);
@@ -698,8 +643,41 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
     }
     return () => { current = false; };
   }, [workspaceBranchId, branch?.status]);
+
   useEffect(() => {
-    setRequestedTest(null);
+    if (!workspaceBranchId || USE_MOCK || branch?.branch_type === 'habit') {
+      setWorkspaceTests(null);
+      setTestProtocol(null);
+      setTestsError('');
+      setLoadingTests(false);
+      return;
+    }
+    let current = true;
+    setLoadingTests(true);
+    setTestsError('');
+    const branchOpen = branch?.status === 'open';
+    void Promise.all([
+      api.getWorkspaceTests(workspaceBranchId),
+      branchOpen ? api.getWorkspaceTestProtocol(workspaceBranchId) : Promise.resolve(null),
+    ])
+      .then(([tests, protocol]) => {
+        if (!current) return;
+        setWorkspaceTests(tests);
+        setTestProtocol(protocol);
+      })
+      .catch((err) => {
+        if (!current) return;
+        setTestsError(err instanceof Error ? err.message : 'Could not load experiments.');
+      })
+      .finally(() => {
+        if (current) setLoadingTests(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [workspaceBranchId, branch?.branch_type, branch?.status, branch?.hypotheses, testsRetryCount]);
+
+  useEffect(() => {
     setAction(null);
     setResolutionNote('');
     setActionError('');
@@ -1250,28 +1228,112 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
             </p>
           )}
 
-          {branch.hypotheses.map((hyp) => (
-            <HypothesisCard
-              key={`${branch.id}-${hyp.rank}`}
-              hyp={hyp}
-              defaultExpanded={hyp.rank === 1}
-              workspace={workspace}
-              testLabel={workspace ? 'Proposed test' : 'Test'}
-              rangeStart={rangeStart}
-              insightDays={insightDays}
-              showRawIds={showRawIds}
-              isMathOpen={openMathRank === hyp.rank}
-              onToggleMath={() => toggleMathExplainer(hyp.rank)}
-              onOpenRecord={(rid) => onOpenRecord(rid, 'raw')}
-              focused={focusedHypothesisRank === hyp.rank}
-              onReviewTest={workspace && !USE_MOCK && branch.branch_type !== 'habit' && branch.status === 'open'
-                ? () => {
-                    setRequestedTest({ branchId: branch.id, rank: hyp.rank });
-                    testSection.current?.scrollIntoView({ block: 'nearest' });
-                  }
-                : undefined}
-            />
-          ))}
+          {(() => {
+            const seededList = branch.experiments?.length ? branch.experiments : exp ? [exp] : [];
+            const activeTestOnBranch =
+              workspace && workspaceTests ? workspaceTests.find((t) => t.status === 'active') ?? null : null;
+            const hasSupportedHypothesis = workspace
+              ? Boolean(
+                  workspaceTests?.some((t) => t.status === 'completed' && t.result?.direction === 'supported'),
+                )
+              : seededList.some((e) => e.status === 'supported');
+
+            const findSproutedForRank = (rank: number): { branchId: string; title: string } | null => {
+              if (!habitConfigs.length) return null;
+              let key = '';
+              if (workspace && workspaceTests) {
+                const win = workspaceTests.find(
+                  (t) => t.rank === rank && t.status === 'completed' && t.result?.direction === 'supported',
+                );
+                if (win) key = `test:${win.id}`;
+              } else {
+                const winExp = seededList.find((e) => e.hypothesis_rank === rank && e.status === 'supported');
+                if (winExp) key = `exp:${winExp.id}`;
+              }
+              if (!key) return null;
+              const matched = habitConfigs.find(
+                (cfg) => cfg.source_knowledge_id === key && cfg.status !== 'discontinued',
+              );
+              return matched ? { branchId: matched.branch_id, title: matched.habit_name } : null;
+            };
+
+            return (
+              <>
+                {branch.branch_type !== 'habit' && (
+                  <div
+                    className="rounded-xl px-3 py-2 flex items-center gap-2 text-[11px]"
+                    style={
+                      hasSupportedHypothesis
+                        ? {
+                            backgroundColor: 'rgba(16, 185, 129, 0.10)',
+                            border: '1px solid rgba(16, 185, 129, 0.38)',
+                            color: 'var(--ok)',
+                          }
+                        : {
+                            backgroundColor: 'var(--s2)',
+                            border: '1px solid var(--border)',
+                            color: 'var(--t2)',
+                          }
+                    }
+                  >
+                    {hasSupportedHypothesis ? (
+                      <Sparkles className="w-3.5 h-3.5 shrink-0 text-ok" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5 shrink-0 text-t3" />
+                    )}
+                    <span>
+                      {hasSupportedHypothesis
+                        ? 'Confirmed finding ready — sprout a Habit Branch from the winning hypothesis below.'
+                        : 'Run & confirm a hypothesis experiment below to unlock Habit Branch sprouting.'}
+                    </span>
+                  </div>
+                )}
+
+                {branch.hypotheses.map((hyp) => (
+                  <HypothesisCard
+                    key={`${branch.id}-${hyp.rank}`}
+                    hyp={hyp}
+                    defaultExpanded={hyp.rank === 1}
+                    workspace={workspace}
+                    testLabel={workspace ? 'Proposed test' : 'Test'}
+                    rangeStart={rangeStart}
+                    insightDays={insightDays}
+                    showRawIds={showRawIds}
+                    isMathOpen={openMathRank === hyp.rank}
+                    onToggleMath={() => toggleMathExplainer(hyp.rank)}
+                    onOpenRecord={(rid) => onOpenRecord(rid, 'raw')}
+                    focused={localFocusedRank === hyp.rank}
+                    trackerSlot={
+                      branch.branch_type !== 'habit' ? (
+                        <HypothesisExperimentTracker
+                          branch={branch}
+                          hyp={hyp}
+                          workspace={workspace}
+                          workspaceTests={workspaceTests}
+                          protocol={testProtocol}
+                          loadingTests={loadingTests}
+                          testsError={testsError}
+                          activeTestOnBranch={activeTestOnBranch}
+                          sproutedHabitBranch={findSproutedForRank(hyp.rank)}
+                          onTestsUpdated={(updated) =>
+                            setWorkspaceTests((prev) => [
+                              updated,
+                              ...(prev ?? []).filter((item) => item.id !== updated.id),
+                            ])
+                          }
+                          onRetryLoadTests={() => setTestsRetryCount((c) => c + 1)}
+                          onLockExperiment={onLockExperiment}
+                          onJumpToRank={(targetRank) => setLocalFocusedRank(targetRank)}
+                          onPromoteToHabit={onPromoteToHabit}
+                          onSelectBranch={onSelectBranch}
+                        />
+                      ) : undefined
+                    }
+                  />
+                ))}
+              </>
+            );
+          })()}
           {branch.draft_summary && (
             <section className="rounded-xl border border-border bg-s2 p-3.5">
               <h3 className="text-[12px] font-semibold text-t1">Investigation summary</h3>
@@ -1287,110 +1349,6 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
             branchTitle={branch.title}
             onBranchStatusChange={onHabitChanged}
           />
-        )}
-
-        {!guidance && branch.branch_type !== 'habit' && onPromoteToHabit && (
-          <div
-            className="rounded-xl p-3 flex items-center justify-between gap-3"
-            style={{
-              backgroundColor: 'rgba(20, 184, 166, 0.08)',
-              border: '1px solid rgba(20, 184, 166, 0.35)',
-            }}
-          >
-            <div className="min-w-0">
-              <div className="text-[12px] font-semibold text-t1">
-                Ready to act on this finding?
-              </div>
-              <div className="text-[11px] text-t2">
-                Track adherence &amp; Telegram nudges while monitoring your baseline.
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => onPromoteToHabit(buildHabitPrefillFromBranch(branch))}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold shrink-0"
-              style={{ backgroundColor: 'var(--trunk)', color: 'var(--btn-ink)' }}
-            >
-              <span>Turn into Habit Branch</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
-        {workspace && !USE_MOCK && !guidance && branch.branch_type !== 'habit' && (
-          <div ref={testSection}>
-            <WorkspaceTests
-              key={branch.id}
-              branch={branch}
-              requestedRank={requestedTest?.branchId === branch.id ? requestedTest.rank : null}
-              onClearProposal={() => setRequestedTest(null)}
-            />
-          </div>
-        )}
-
-        {/* Experiment Card */}
-        {exp && (
-          <div
-            className="rounded-xl p-4 space-y-2.5"
-            style={{
-              backgroundColor: 'rgba(20, 184, 166, 0.08)',
-              border: '1px solid var(--border-strong)',
-            }}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold text-branchOpen">
-                <Lock className="w-3.5 h-3.5" />
-                <span>
-                  {exp.locked ? 'Experiment running — criterion locked' : 'Draft experiment'}
-                </span>
-              </div>
-              {!exp.locked && (
-                <button
-                  type="button"
-                  onClick={() => onLockExperiment(exp.id)}
-                  className="px-2.5 py-1 rounded-md font-mono text-[10px] font-bold"
-                  style={{ backgroundColor: 'var(--trunk)', color: 'var(--btn-ink)' }}
-                >
-                  Lock criterion
-                </button>
-              )}
-            </div>
-
-            <div className="font-serif italic text-[16px] text-t1">{exp.description}</div>
-
-            {/* Adherence Bar clamped safely to 0-100% */}
-            <div>
-              <div
-                className="w-full h-2 rounded-full overflow-hidden"
-                style={{ backgroundColor: 'rgba(20, 184, 166, 0.18)' }}
-              >
-                <div
-                  className="h-full rounded-full transition-all duration-300"
-                  style={{ width: `${adherencePct}%`, backgroundColor: 'var(--branch-open)' }}
-                />
-              </div>
-              <div className="mt-1.5 flex items-center justify-between text-[11px] font-medium text-t2">
-                <span>
-                  {Math.min(exp.days_elapsed, exp.duration_days)} of {exp.duration_days} nights ·{' '}
-                  {adherencePct}% adherence
-                </span>
-                <span className="font-mono text-[10px] text-branchOpen uppercase">
-                  {exp.status}
-                </span>
-              </div>
-            </div>
-
-            <div className="font-mono text-[9.5px] text-t3 leading-relaxed">
-              {exp.success_criterion}
-              {exp.locked && exp.locked_at
-                ? ` · locked ${new Date(exp.locked_at).toLocaleDateString('en-US', {
-                    month: 'short',
-                    day: 'numeric',
-                    timeZone: 'UTC',
-                  })} (enforced by PostgreSQL trigger)`
-                : ''}
-            </div>
-          </div>
         )}
 
         {!guidance && <div className="space-y-2 pb-4">

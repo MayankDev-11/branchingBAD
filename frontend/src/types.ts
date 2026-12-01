@@ -104,6 +104,7 @@ export interface BranchDetailResponse {
   change_event?: { id: string; label: string; record_ids: string[] };
   hypotheses: BranchHypothesis[];
   experiment?: ExperimentInfo;
+  experiments?: ExperimentInfo[];
   evidence: EvidenceRow[];
   guidance?: { title: string; message: string };
   draft_summary?: string;
@@ -546,4 +547,7 @@ export interface BranchPrefill {
   monitoredMetrics?: string[];
   targetValue?: number;
   targetUnit?: string;
+  targetMetric?: string | null;
+  targetOp?: HabitTargetOp | null;
+  provenanceSummary?: string;
 }
