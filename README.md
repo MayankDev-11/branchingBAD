@@ -320,7 +320,7 @@ The tests use temporary databases and never call paid services.
 
 ### Repository Snapshot
 - **Category Profile:** Web Application + Developer Tool & Automation + AI / Machine Learning
-- **Analyzed Footprint:** 165 tracked files across 6 top-level modules
+- **Analyzed Footprint:** 163 tracked files across 6 top-level modules
 - **Languages:** Python (82), TypeScript (React) (25), TypeScript (12), JavaScript (2), SQL (1)
 - **API Surface:** 35 discovered HTTP endpoints
 - **Schema & Safeguards:** 22 tables, 9 database triggers
