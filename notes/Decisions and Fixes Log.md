@@ -45,4 +45,9 @@ Back to [[00 Home]]
 - **Data & Help 60-week bar chart bug (PR #19):** `SecondaryViews.tsx` used fixed `bw = slotW - 14`, which went negative on 60-week Apple exports and hid all bars; switched to proportional bar width and label stepping.
 - **Bulk Apple Health import speed (PR #19):** switched `_flush_raw` from `executemany` to `psycopg2.extras.execute_values` (~5.5s for 138k XML records).
 - **Public pages redesign (PR #20, Mayank) & evidence day chips (PR #21, Satwik):** refreshed landing/auth pages + themed `RootTraceMark`, and added paired day chips via `evidenceMeta.ts` in `InvestigationPanel.tsx`.
+- **New-account `GET /api/graph` 500 DDL race:** When a brand-new account loaded `/api/graph` and `/api/insights` in parallel, `to_regclass('observations')` in `backend/data/db.py` could still report `None` after `pg_advisory_xact_lock` released and re-run `CREATE TRIGGER` (`DuplicateObject`). Fixed by checking `pg_class` + `pg_namespace` directly in `current_schema()` inside `db._table_exists()` and switching all triggers in `schema.sql` and `workspace_tests.py` to idempotent `CREATE OR REPLACE TRIGGER`.
+
+## 2026-12-01 landing and signup updates
+
+Keep the opening green hero full-screen with section navigation below it. Both arrows scroll linearly in 340 ms. A text row intercepted clicks near the down arrow's upper rim, so the arrow now sits above it. Account links below the hero return to the top before the form slides in. The 480 ms panel animation slows near the end.
 

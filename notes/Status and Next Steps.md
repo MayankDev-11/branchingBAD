@@ -35,3 +35,7 @@ Re-checked 1 Dec with the AI stubbed. See [[Mayank AI Integration]].
 | `HistoryReplayView.tsx` still uses its own separate static layout coordinates (untouched by `layoutEngine.ts`), and the new layout/UI updates haven't been clicked through end-to-end in a live browser yet. | frontend (Satwik) |
 | Gemini Ask still reads synthetic demo evidence instead of `rt_user_<hash>` for real accounts (adaptive Watch/Google metric charts on `InsightsView.tsx` are now coded on `feat/insights-metric-charts`). | AI (Mayank) |
 | Apple Health importer currently imports 18 metrics; trim the 7 low-value/redundant Watch metrics (`basal_energy_kcal`, `distance_km`, `flights_climbed`, `stand_min`, `audio_db`, `vo2_max`, `body_mass_kg`) once confirmed. | backend (Parikshit) |
+
+## 2026-12-01 landing and signup updates
+
+The revised landing navigation and optional signup source buttons (`feat/landing-navigation` through `a48838d`) are merged into `feat/insights-metric-charts` alongside the Google Health vitals scopes, adaptive Insights metric charts, and the new-account `GET /api/graph` concurrency fix. A mobile viewport check and a signup interaction check for selecting and clearing Fitbit are still pending.

@@ -52,3 +52,7 @@ Back to [[00 Home]]
   - **PR #19 (Parikshit):** Real-account empty state (`App.tsx` loads only branches present in `graph.branches` instead of hard-fetching `br_0`/`br_1`), live refresh after Apple upload & Google sync/disconnect, scaled weekly chart bars for 60+ week exports, demo replay/reset controls gated to `user?.is_demo`.
   - **PR #20 (Mayank):** Redesigned public `LandingPage.tsx`, `AuthPage.tsx`, `roottrace-public.css`, and themed `RootTraceMark` logo.
   - **PR #21 (Satwik):** Evidence day chips (`panel/evidenceMeta.ts`, `InvestigationPanel.tsx`, 6 tests in `frontend/tests/evidenceMeta.test.ts`). See [[Latest Changes]].
+
+## 2026-12-01 landing and signup updates
+
+On `feat/landing-navigation` (merged into `feat/insights-metric-charts`), the down arrow opens Evidence Graph and the up arrow returns to the hero. Desktop sign-in places the cream panel on the left and signup places it on the right. Signup immediately shows optional source buttons for Apple Health, Fitbit, Garmin, Oura and Manual CSV. Clicking the selected source clears it. Skipping the field omits `data_source` from registration. Selecting Fitbit saves a profile preference and does not initiate Google authorization.
