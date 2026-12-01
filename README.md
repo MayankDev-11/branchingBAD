@@ -320,13 +320,13 @@ The tests use temporary databases and never call paid services.
 
 ### Repository Snapshot
 - **Category Profile:** Web Application + Developer Tool & Automation + AI / Machine Learning
-- **Analyzed Footprint:** 162 tracked files across 6 top-level modules
-- **Languages:** Python (80), TypeScript (React) (24), TypeScript (12), JavaScript (2), SQL (1)
+- **Analyzed Footprint:** 165 tracked files across 6 top-level modules
+- **Languages:** Python (82), TypeScript (React) (25), TypeScript (12), JavaScript (2), SQL (1)
 - **API Surface:** 35 discovered HTTP endpoints
-- **Schema & Safeguards:** 18 tables, 9 database triggers
+- **Schema & Safeguards:** 22 tables, 9 database triggers
 - **AI & Voice Models:** `gemini-3.5-flash-lite`, `scribe_v3`, `eleven_v4_turbo`, `eleven_multilingual_v2`
 - **Verification & Guardrails:** Citation provenance verifier (drops uncited AI claims); Safety red-flag bypass gate; LLM guardrails; Statistical PELT change-point detection; PII scrubbing before external AI calls
-- **Automated Tests:** 22 test files
+- **Automated Tests:** 23 test files
 
 ### wHACKiest Repository Automation
 - **Intelligent Commit Hooks (`.githooks/`):** `commit-msg`, `pre-commit`, `prepare-commit-msg` — analyzes staged diffs, classifies commits into the 9 wHACKiest categories (`whack`, `unbreak`, `polish`, `brainwave`, `experiment`, `blueprint`, `scribble`, `tune`, `checkpoint`), handles mixed/ambiguous changes with split suggestions, and lets developers review/edit before committing.
