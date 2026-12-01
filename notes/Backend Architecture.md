@@ -78,7 +78,7 @@ backend/ai/            ask.py, bedrock.py (shared boto3 client, AWS_REGION defau
 backend/privacy/       questions.py: red flags (English, Hindi, Kannada) and scrubbing
 backend/integrations/  routes, branches, bedrock_drafts, branch_drafts, branch_evidence,
                        workspace_tests, habits (PostgreSQL habit engine + n8n Telegram),
-                       voice, weekly, obsidian, knowledge_store, connect, google_health,
+                       voice, weekly, account_export, knowledge_store, connect, google_health,
                        google_health_sim, tests/ (test_bedrock_drafts, test_habits, ...)
 backend/analysis/insights.py, backend/routes/insights.py
 whackiest/             reusable zero-dependency Brownie Challenge 1 toolkit (commit_classifier,

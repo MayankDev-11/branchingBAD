@@ -147,7 +147,7 @@ You can also create your own account with **New User**. Passwords are hashed wit
 | Apple Health import (command line and upload box) | ✅ Works, into its own separate database |
 | Audio brief | ✅ Works with the browser's built-in voice; ElevenLabs voice if `ELEVENLABS_API_KEY` is set |
 | **Ask box (AI answers, "What the AI saw", red-flag check)** | ✅ Works (Bedrock or Gemini free-tier mode via `ROOTTRACE_AI_PROVIDER`) |
-| **Weekly report** (`/api/report/weekly`) & **Obsidian ZIP** (`/api/export/obsidian`) | ✅ Works on live API routes |
+| **Weekly report** (`/api/report/weekly`) & **Account ZIP** (`/api/export/account`) | ✅ Works on live API routes |
 | **"New Branch" button** (manual & ElevenLabs voice + provider-selected drafts + resolve/dissolve) | ✅ Works, persisted in the PostgreSQL workspace schema |
 | **Connect a Fitbit / Pixel Watch** (Google Health API) | ✅ Built: Google sign-in, imports 90 days of sleep and steps. Needs your own Google Cloud OAuth client in `.env` (see below) |
 
@@ -192,7 +192,7 @@ All `/api/*` data routes need the sign-in cookie. Exact response shapes are in [
 | `POST /api/demo/advance` · `POST /api/demo/reset` | Move the demo clock forward, or back to 20 Nov |
 | `GET /api/insights` | Every number for the Insights, Profile and Data & help pages |
 | `POST /api/import/apple-health` | Import an uploaded Apple Health export |
-| `POST /api/ask` · `GET /api/report/weekly` · `GET /api/export/obsidian` | AI answers, cited weekly report + audio, and Obsidian vault ZIP |
+| `POST /api/ask` · `GET /api/report/weekly` · `GET /api/export/account` | AI answers, cited weekly report + audio, and account ZIP with linked HTML and CSVs |
 | `POST /api/branches` · `GET /api/branches/history` · `POST /api/branches/{id}/transition` · `GET/POST /api/branches/{id}/drafts` · `GET /api/knowledge` | Workspace branch creation, Bedrock or Gemini drafts, resolution memory, and replay history |
 | `POST /api/voice/synthesize` · `POST /api/voice/transcribe` | Server-side ElevenLabs TTS narration and Scribe STT transcription |
 | `GET /api/connect/google/status` · `/start` · `/callback` · `POST /sync` · `/disconnect` | Fitbit / Pixel Watch through the Google Health API: sign in, import sleep, activity, heart rate and HRV, revoke |
@@ -302,7 +302,7 @@ The tests use temporary databases and never call paid services.
 |---|---|
 | **Satwik** | Frontend: landing page, sign-in, graph, every screen |
 | **Parikshit** | Data, analysis and API routes: PostgreSQL schema and triggers, demo data, change detection, experiments, Apple Health importer |
-| **Mayank** | AI, privacy and integrations: Bedrock, Presidio, citation checking, ElevenLabs, Obsidian export |
+| **Mayank** | AI, privacy and integrations: Bedrock, Presidio, citation checking, ElevenLabs, account export |
 | **Presenter** | Pitch deck, video, demo script, Q&A |
 
 ## Hackathon timeline
@@ -311,7 +311,7 @@ The tests use temporary databases and never call paid services.
 |---|---|
 | 24 Nov | Round 1 submission (deck, repo, video) |
 | 25–27 Nov | Final demo polish. Live pitch: 5 minutes plus 3 minutes of Q&A. |
-| 1–2 Dec | 24-hour hack day: real import, full investigation flow including new questions, AI with provenance, privacy layer, voice, Google Health, Obsidian export |
+| 1–2 Dec | 24-hour hack day: real import, full investigation flow including new questions, AI with provenance, privacy layer, voice, Google Health, account export |
 
 <!-- whackiest:auto-section:start -->
 ## Automated Project Profile & Developer Workflow
@@ -320,13 +320,13 @@ The tests use temporary databases and never call paid services.
 
 ### Repository Snapshot
 - **Category Profile:** Web Application + Developer Tool & Automation + AI / Machine Learning
-- **Analyzed Footprint:** 166 tracked files across 6 top-level modules
-- **Languages:** Python (85), TypeScript (React) (25), TypeScript (12), JavaScript (2), SQL (1)
+- **Analyzed Footprint:** 170 tracked files across 6 top-level modules
+- **Languages:** Python (88), TypeScript (React) (26), TypeScript (11), JavaScript (2), SQL (1)
 - **API Surface:** 35 discovered HTTP endpoints
 - **Schema & Safeguards:** 22 tables, 9 database triggers
 - **AI & Voice Models:** `gemini-3.5-flash-lite`, `scribe_v3`, `eleven_v4_turbo`, `eleven_multilingual_v2`
 - **Verification & Guardrails:** Citation provenance verifier (drops uncited AI claims); Safety red-flag bypass gate; LLM guardrails; Statistical PELT change-point detection; PII scrubbing before external AI calls
-- **Automated Tests:** 24 test files
+- **Automated Tests:** 27 test files
 
 ### wHACKiest Repository Automation
 - **Intelligent Commit Hooks (`.githooks/`):** `commit-msg`, `pre-commit`, `prepare-commit-msg` — analyzes staged diffs, classifies commits into the 9 wHACKiest categories (`whack`, `unbreak`, `polish`, `brainwave`, `experiment`, `blueprint`, `scribble`, `tune`, `checkpoint`), handles mixed/ambiguous changes with split suggestions, and lets developers review/edit before committing.

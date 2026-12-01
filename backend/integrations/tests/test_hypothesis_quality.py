@@ -50,7 +50,7 @@ def test_paired_claims_link_both_readings_and_have_a_measurable_plan(demo_conn):
     assert workspace_test_questions(payload, activity) == (
         "Did you record fewer steps than usual?", "Was your mood rating lower than usual?",
     )
-    assert "Inconclusive: similar rates or too few days" in activity["test"]
+    assert activity["test"] == "Each day, log your mood rating.\nDid you record fewer steps than usual?"
 
 
 def test_named_factor_takes_priority_and_saved_drafts_use_current_protocol(demo_conn):
@@ -107,3 +107,55 @@ def test_gemini_drafts_receive_only_the_derived_question_context(monkeypatch):
     assert all("Log lunch time" in item["test"] for item in result["ai_drafts"])
     assert result["draft_sent_to_ai"] == sent[0]
     assert "private-name" not in sent[0] and "9876543210" not in sent[0]
+
+
+def test_paired_evidence_evaluates_60_day_window_and_snapshot_has_no_demo_label():
+    from datetime import timedelta
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from backend.data.store import health_connection
+    from backend.integrations.branch_evidence import RECENT_DAYS, _paired_evidence, _snapshot
+
+    assert RECENT_DAYS == 60
+    end = date(2026, 12, 1)
+    user = SimpleNamespace(id=f"user_window_{uuid4().hex[:8]}", is_demo=False)
+    with health_connection(user) as (conn, _, _):
+        # Seed 10 paired days between 45 and 54 days before `end` (strictly outside the old 14-day window)
+        # plus 2 recent sleep readings in the last 7 days to also verify `_snapshot` wording.
+        records = []
+        for offset in range(45, 55):
+            day_iso = (end - timedelta(days=offset)).isoformat()
+            low_steps = offset < 50
+            records.append((f"st_{offset}", day_iso, "steps", 3200.0 if low_steps else 9500.0, "steps"))
+            records.append((f"md_{offset}", day_iso, "mood", 2.0 if low_steps else 4.0, "score"))
+        for offset in (1, 2):
+            day_iso = (end - timedelta(days=offset)).isoformat()
+            records.append((f"sl_{offset}", day_iso, "sleep_min", 410.0, "min"))
+        for obs_id, day_iso, metric, value, unit in records:
+            src_id = f"src_{obs_id}"
+            conn.execute(
+                "INSERT INTO source_records "
+                "(id, source_id, source_file, device, raw_type, raw_value, raw_unit, recorded_at, ended_at, imported_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NULL, %s)",
+                (src_id, "user_import", "export.xml", "Watch", metric, str(value), unit,
+                 f"{day_iso}T08:00:00+05:30", f"{day_iso}T09:00:00+05:30"),
+            )
+            conn.execute(
+                "INSERT INTO observations "
+                "(id, source_record_id, metric, value, unit, date, time, device, source_id, source_file, data_quality, normalization, is_excluded, exclusion_reason) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 0, NULL)",
+                (obs_id, src_id, metric, value, unit, day_iso, "08:00:00", "Watch",
+                 "user_import", "export.xml", 1.0, "Direct reading"),
+            )
+
+        claims, context = _paired_evidence(conn, "steps", "mood", end)
+        assert context["paired_days"] == 10
+        assert claims
+        assert len(claims[0]["record_ids"]) == 20
+        assert "paired-day median" in claims[0]["text"]
+
+        snap = _snapshot(conn, "sleep_min", end)
+        assert snap
+        assert "logged readings" in snap[0]["text"]
+        assert "demo" not in snap[0]["text"].lower()

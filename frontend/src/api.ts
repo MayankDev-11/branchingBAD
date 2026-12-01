@@ -193,6 +193,8 @@ const customBranches: GraphBranch[] = [];
 const customBranchDetails: Record<string, BranchDetailResponse> = {};
 
 export const api = {
+  accountExportUrl: `${API_BASE}/api/export/account`,
+
   async getGraph(): Promise<GraphResponse> {
     if (USE_MOCK) {
       const base = structuredClone(sampleGraph) as GraphResponse;
@@ -630,6 +632,17 @@ export const api = {
     return habitRequest<HabitNudgeResponse>(branchId, '/nudge-now', 'Could not trigger reminder', {
       method: 'POST',
     });
+  },
+
+  async deleteAccountData(): Promise<void> {
+    if (USE_MOCK) return;
+    const res = await fetch(`${API_BASE}/api/account/data`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      throw new Error(await errorDetail(res, `Could not delete health data (${res.status})`));
+    }
   },
 
   getDefaultAskSample(): AskResponse {

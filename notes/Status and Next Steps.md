@@ -24,17 +24,17 @@ Re-checked 1 Dec with the AI stubbed. See [[Mayank AI Integration]].
 ## Open problems
 | Problem | Area / owner |
 |---|---|
-| **Rule 4 gap:** `/api/voice/transcribe` sends a non-English transcript to the AI for translation **without a red-flag check first**. Suggested fix: call `is_red_flag` on the transcript before `translate_text`, and add a test. | voice (Satwik / Mayank) |
+| **Rule 4 & Rule 9 voice gaps (FIXED 2 Dec):** `/api/voice/transcribe` now checks `is_red_flag` before `translate_text` (returning `red_flag: true` and skipping AI translation) and after translation; `/api/voice/synthesize` checks numeric preservation after translation and falls back to scrubbed source text if any number changes. | voice (done) |
 | Presidio is optional for voice. Without it, voice text is scrubbed only by pattern rules plus the user's own name and email, so **other people's names can reach the AI** during translation. (Bedrock Ask and Bedrock New Branch require Presidio + spaCy `en_core_web_sm`.) | privacy (Mayank) |
-| With `translate` on, narration is only checked for `[REDACTED]` markers, so **a number could change in translation** (rule 9). | voice |
-| Change detection can **miss a real drop on noisy sleep**: the 30-day history fills with post-change nights, so the spread grows. Seen with a 70-min drop and 18-min nightly noise. Matters for real watch data. | analysis (Parikshit) |
+| **Noisy-sleep change detection (FIXED 2 Dec):** `change_detection.py` now excludes active same-direction run-flagged days from the rolling baseline window when ≥14 clean baseline days remain, verified with 70-min drop / 18-min noise regression tests. | analysis (done) |
 | `README.md` still says "+10 days" and doesn't mention presentation mode. | docs |
 | Real Google Health sign-in has **never been tested against real Google** (needs OAuth keys). | Parikshit |
 | AWS hosting and S3 are **not live** (Bedrock + Guardrails are wired locally when `.env` credentials/guardrail IDs are configured). Don't claim AWS hosting/S3 are live. | team |
-| `SQLAlchemy` is in `requirements.txt` but no backend code imports it. | cleanup |
-| `HistoryReplayView.tsx` still uses its own separate static layout coordinates (untouched by `layoutEngine.ts`), and the new layout/UI updates haven't been clicked through end-to-end in a live browser yet. | frontend (Satwik) |
-| Ask (`backend/ai/ask.py`) still reads synthetic demo evidence instead of `rt_user_<hash>` for real accounts; Bedrock New Branch drafts (`bedrock_drafts.py`) now read account-scoped `rt_user_<hash>` records directly. | AI (Mayank) |
-| Apple Health importer currently imports 18 metrics; trim the 7 low-value/redundant Watch metrics (`basal_energy_kcal`, `distance_km`, `flights_climbed`, `stand_min`, `audio_db`, `vo2_max`, `body_mass_kg`) once confirmed. | backend (Parikshit) |
+| `HistoryReplayView.tsx` still uses static layout coordinates (empty `Records cited:` header fixed 2 Dec). | frontend (Mayank / Satwik) |
+| **Ask real-user isolation (FIXED 2 Dec):** `POST /api/ask` now reads strictly `health_connection(user)` and the user's own `workspace_branches` for real accounts (zero demo data leakage across both Bedrock and Gemini paths); demo branch IDs (`br_0`, `br_1`) 404 for real users. | AI (done) |
+| **Evidence chip date/value resolution on real imports:** `evidenceMeta.ts` still derives dates from sequential ID integers (`_0070`), which mislabels dates/values when real imports have missing days. Needs Python `record_meta` from `GET /api/branches/{id}` once approved. | frontend + backend |
+| **Obsidian ZIP export & Minimal Dashboard UI redesign:** Assigned to Mayank (include `workspace_branches` in `/api/export/obsidian` + Section 3 minimal UI redesign). | Mayank |
+| **Neon PostgreSQL hosting, replace-on-reupload option, optional Health Connect ZIP / CSV, and Google OAuth credentials** still pending for online deployment. | Parikshit / team |
 
 ## 2026-12-01 landing, Insights charts, and signup updates
 
@@ -57,3 +57,16 @@ The revised landing navigation and optional signup source buttons (`feat/landing
 - **Backend:** Added `backend/ai/bedrock.py` (`new_bedrock_client` reading `AWS_REGION`/`AWS_DEFAULT_REGION`, default `ap-south-1`), `backend/integrations/bedrock_drafts.py` (two-step Bedrock Converse with `interpret_investigation` and `submit_drafts` forced tool schemas, Presidio scrubbing, Bedrock Guardrails, 60-day account-scoped `health_connection(user)` paired-day comparison requiring `>= 10` paired days and `>= 3` in each cell, up to 3 same-account prior resolutions), stale `record_ids` cleanup on reimport in `branches.py`, optional `resolution` notes (`user_note` → `completed_test` → `status_only`), and `backend/integrations/tests/test_bedrock_drafts.py` (12 mock-Bedrock cases). Added `boto3>=1.40,<2` to root `requirements.txt`.
 - **Frontend & Contract:** Updated `contracts/api.md`, `InvestigationPanel.tsx` (`Claude drafts`/`Gemini drafts`, `Investigation summary`, `MathExplainerPanel` structured `comparison` + `paired_days`, collapsible citations, optional resolution note), `evidenceMeta.ts` (structured `comparison` parsing + 7th test in `evidenceMeta.test.ts`), `GraphCanvas.tsx`, `types.ts`, and `api.ts`. The Ask flow keeps its own evidence path.
 - **Quiet-span trunk compression (`polish/compress-empty-trunk`):** Long imported timelines (`> 120` days) now compress empty stretches (`> 21` days) into compact `220–320px` segments with subtle `··· quiet ···` pills on the trunk (`graphMath.ts`, `layoutEngine.ts`, `CustomEdges.tsx`, `GraphCanvas.tsx`), keeping 90-day Judge Demo identical (**11/11** frontend tests + `tsc -b` + `vite build` + **12/12** `test_bedrock_drafts.py` pass).
+
+## 2026-12-02 Product Usability Audit & Parallel Fixes (`review/product-usability-dec01`)
+- **Backend P0/P1/P2 fixes:** Isolated Habit tracking to start strictly on `created_day` (`before_start` for prior dates, post-start deltas only, auto-inferred `target_metric`/`target_op`), removed all demo data leakage from real users in `POST /api/ask` (Bedrock + Gemini), expanded Judge Demo (`generate_demo.py`) with 6 modern Watch metrics (`active_energy_kcal`, `resting_hr_bpm`, `hrv_ms`, `heart_rate_bpm`, `exercise_min`, `distance_km`) without altering the original demo RNG stream, added Rule 4 red-flag pre-translation check + Rule 9 numeric preservation in `voice.py`, expanded `branch_evidence.py` paired lookback from 14d → 60d and removed `"demo readings"` copy, made `GET /api/report/weekly` gracefully return cited text lines with `audio_url: null` on TTS failures, extended `insights.py` sleep-shift window + added real-account auto headache drivers, added & mounted real-user `DELETE /api/account/data`, fixed noisy-sleep change detection in `change_detection.py`, removed unused `SQLAlchemy` from `requirements.txt`, and added env-configurable `SameSite`/`Secure` cookie flags in `backend/auth/router.py`.
+- **Frontend targeted bug fixes (no redesign — Mayank owns Section 3 UI & Obsidian ZIP):** Fixed Insights shift badge clipping, x-axis end-label overlap, 6h counterexample dot coloring, and scatter quadrant shading; added `"Investigate this shift"` popover on real-account change events; fixed `Future Growth` trunk label collision, 1280px `Topbar` clipping, and `<768px` mobile sidebar auto-collapse; opened first `open` branch from `Investigations` nav, moved `HabitPanel` above baseline readings in habit drawers, added `before_start` check-in styling, hid empty `Records cited:` in History Replay, fixed empty-account `"NO DATA YET"` badge + copy nits, and wired real-user Danger Zone to `DELETE /api/account/data`.
+- **Verification:** **265/265** backend `pytest` tests pass, **11/11** frontend unit tests pass, `tsc -b` and `vite build` pass.
+
+## Signup onboarding and branch closure
+
+New accounts receive the guided tour before settling on the dashboard. The tour can resume after reload during the same browser session. Simulated charts and questions stay in the walkthrough. The dissolve animation no longer controls when the closed branch leaves the live timeline.
+
+## Personal timeline and account export
+
+Data & help shows prior Apple Health uploads after reload and offers a downloadable account archive. Build, browser flow, and PostgreSQL export regression passed.

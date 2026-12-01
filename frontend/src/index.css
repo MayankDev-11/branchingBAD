@@ -305,6 +305,51 @@ body {
   animation: edgeGrowDraw 620ms cubic-bezier(0.22, 0.85, 0.28, 1) forwards;
 }
 
+.branch-submit-animation {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  justify-content: space-between;
+  align-items: center;
+  width: 2.25rem;
+  height: 1.25rem;
+  color: var(--trunk);
+}
+
+.branch-submit-animation::before {
+  content: '';
+  position: absolute;
+  inset: calc(50% - 1px) 3px auto;
+  height: 2px;
+  background: currentColor;
+  opacity: 0.3;
+}
+
+.branch-submit-animation span {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: branchSubmitPulse 1.15s ease-in-out infinite both;
+}
+
+.branch-submit-animation span:nth-child(2) { animation-delay: 140ms; }
+.branch-submit-animation span:nth-child(3) { animation-delay: 280ms; }
+
+@keyframes branchSubmitPulse {
+  0%, 85%, 100% { transform: scale(0.8); opacity: 0.5; }
+  40% { transform: scale(1.15); opacity: 1; box-shadow: 0 0 9px var(--trunk-glow); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .branch-submit-animation span,
+  .node-sprout,
+  .edge-grow {
+    animation: none;
+  }
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

@@ -10,6 +10,7 @@ import shutil
 import tempfile
 import threading
 import zipfile
+from contextlib import closing
 from dataclasses import asdict
 from datetime import date
 from pathlib import Path
@@ -17,11 +18,13 @@ from xml.etree.ElementTree import ParseError
 
 from defusedxml.common import DefusedXmlException
 from fastapi import Depends, APIRouter, HTTPException, Request
+from psycopg2 import sql
 from starlette.concurrency import run_in_threadpool
 
 from backend.analysis.change_detection import refresh_change_events
 from backend.analysis.insights import build_insights
 from backend.auth.dependencies import CurrentUser, get_current_user
+from backend.data import db
 from backend.data.db import connect, user_health_store
 from backend.data.import_apple_health import import_export
 from backend.data.store import health_connection
@@ -30,6 +33,30 @@ router = APIRouter(prefix="/api", tags=["insights"])
 
 MAX_UPLOAD_BYTES = 2 * 1024**3  # 2 GB: big multi-year exports are a few hundred MB zipped
 _IMPORT_LOCK = threading.Lock()
+_HEALTH_TABLES = (
+    "evidence",
+    "knowledge",
+    "experiments",
+    "hypotheses",
+    "branches",
+    "change_events",
+    "notes",
+    "observations",
+    "source_records",
+)
+_WORKSPACE_USER_TABLES = (
+    "workspace_habit_notifications",
+    "workspace_habit_check_ins",
+    "workspace_habits",
+    "workspace_experiment_tests",
+    "workspace_knowledge",
+    "workspace_branches",
+)
+_CONNECTION_USER_TABLES = (
+    "habit_channel_links",
+    "google_health_links",
+    "oauth_states",
+)
 
 
 @router.get("/insights")
@@ -79,3 +106,64 @@ async def import_apple_health(request: Request, user: CurrentUser = Depends(get_
         return summary
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def _existing_tables(conn, names: tuple[str, ...]) -> set[str]:
+    return {
+        r[0]
+        for r in conn.execute(
+            "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = current_schema() AND c.relkind = 'r' AND c.relname = ANY(%s)",
+            (list(names),),
+        )
+    }
+
+
+def _wipe_user_data(user_id: str) -> None:
+    health_store = user_health_store(user_id)
+    health_schema = db.schema_name(health_store)
+
+    with closing(connect("workspace")) as conn, conn:
+        has_health_schema = conn.execute("SELECT to_regnamespace(%s)", (health_schema,)).fetchone()[0] is not None
+        tables = _existing_tables(conn, (*_WORKSPACE_USER_TABLES, "workspace_experiment_check_ins"))
+        if "workspace_habit_notifications" in tables:
+            conn.execute("DELETE FROM workspace_habit_notifications WHERE user_id = %s", (user_id,))
+        if "workspace_habit_check_ins" in tables:
+            conn.execute("DELETE FROM workspace_habit_check_ins WHERE user_id = %s", (user_id,))
+        if "workspace_habits" in tables:
+            conn.execute("DELETE FROM workspace_habits WHERE user_id = %s", (user_id,))
+        if "workspace_experiment_check_ins" in tables and "workspace_experiment_tests" in tables:
+            conn.execute(
+                "DELETE FROM workspace_experiment_check_ins "
+                "WHERE test_id IN (SELECT id FROM workspace_experiment_tests WHERE user_id = %s)",
+                (user_id,),
+            )
+        if "workspace_experiment_tests" in tables:
+            conn.execute("DELETE FROM workspace_experiment_tests WHERE user_id = %s", (user_id,))
+        if "workspace_knowledge" in tables:
+            conn.execute("DELETE FROM workspace_knowledge WHERE user_id = %s", (user_id,))
+        if "workspace_branches" in tables:
+            conn.execute("DELETE FROM workspace_branches WHERE user_id = %s", (user_id,))
+
+    with closing(connect("connections")) as conn, conn:
+        tables = _existing_tables(conn, _CONNECTION_USER_TABLES)
+        for table in _CONNECTION_USER_TABLES:
+            if table in tables:
+                conn.execute(sql.SQL("DELETE FROM {} WHERE user_id = %s").format(sql.Identifier(table)), (user_id,))
+
+    if has_health_schema:
+        with _IMPORT_LOCK:
+            with closing(connect(health_store)) as conn, conn:
+                tables = _existing_tables(conn, _HEALTH_TABLES)
+                if tables:
+                    targets = sql.SQL(", ").join(sql.Identifier(t) for t in _HEALTH_TABLES if t in tables)
+                    conn.execute(sql.SQL("TRUNCATE {} RESTART IDENTITY CASCADE").format(targets))
+
+
+@router.delete("/account/data")
+def delete_account_data(user: CurrentUser = Depends(get_current_user)) -> dict:
+    """Wipe all imported health data, workspace items, and connection links for a real user account."""
+    if user.is_demo:
+        raise HTTPException(403, "Demo account data cannot be wiped; use Reset Demo instead.")
+    _wipe_user_data(user.id)
+    return {"deleted": True}

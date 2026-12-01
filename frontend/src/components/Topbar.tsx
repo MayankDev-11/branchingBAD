@@ -47,31 +47,36 @@ export const Topbar: React.FC<TopbarProps> = ({
 
   return (
     <header
-      className="h-[54px] px-5 flex items-center justify-between gap-4 shrink-0 z-10"
+      className="h-[54px] px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-10 overflow-hidden"
       style={{
         backgroundColor: 'var(--bg)',
         borderBottom: '1px solid var(--border)',
       }}
     >
-      <div className="leading-tight shrink-0">
-        <div className="font-mono text-[11px] font-semibold tracking-[0.16em] text-t1 whitespace-nowrap">
+      <div className="leading-tight min-w-0 shrink">
+        <div className="font-mono text-[11px] font-semibold tracking-[0.16em] text-t1 whitespace-nowrap truncate">
           {meta.title}
         </div>
-        <div className="font-mono text-[8.5px] tracking-[0.12em] text-t3 whitespace-nowrap">
+        <div className="hidden sm:block font-mono text-[8.5px] tracking-[0.12em] text-t3 whitespace-nowrap truncate">
           {meta.subtitle}
         </div>
       </div>
 
-      {/* Single-line status pills */}
-      <div className="hidden lg:flex items-center gap-2">
+      {/* Single-line status pills: show compact primary pill at xl, all 3 at 2xl so 1280px never clips */}
+      <div className="hidden xl:flex items-center gap-2 shrink min-w-0">
+        <span
+          className="px-2.5 py-1 rounded-full font-mono text-[10.5px] text-t3 whitespace-nowrap"
+          style={{ backgroundColor: 'var(--s1)', border: '1px solid var(--border)' }}
+        >
+          {totalRecords.toLocaleString()} observations · {dayCount} days
+        </span>
         {[
-          `${totalRecords.toLocaleString()} observations · ${dayCount} days`,
           `${changeCount} change event${changeCount === 1 ? '' : 's'}`,
           `${openCount} active branch${openCount === 1 ? '' : 'es'}`,
         ].map((chip) => (
           <span
             key={chip}
-            className="px-3 py-1 rounded-full font-mono text-[10.5px] text-t3 whitespace-nowrap"
+            className="hidden 2xl:inline-flex px-2.5 py-1 rounded-full font-mono text-[10.5px] text-t3 whitespace-nowrap"
             style={{ backgroundColor: 'var(--s1)', border: '1px solid var(--border)' }}
           >
             {chip}
@@ -79,10 +84,10 @@ export const Topbar: React.FC<TopbarProps> = ({
         ))}
       </div>
 
-      <div className="flex items-center gap-2.5 shrink-0">
+      <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
         <form onSubmit={handleSubmit} className="relative">
           <div
-            className="flex items-center gap-2 px-3 h-8 w-[210px] sm:w-[250px] rounded-lg"
+            className="flex items-center gap-2 px-2.5 sm:px-3 h-8 w-[124px] sm:w-[205px] xl:w-[220px] 2xl:w-[248px] rounded-lg"
             style={{ backgroundColor: 'var(--s1)', border: '1px solid var(--border-strong)' }}
           >
             {isAsking ? (
@@ -95,7 +100,7 @@ export const Topbar: React.FC<TopbarProps> = ({
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="Ask about your health..."
-              className="w-full bg-transparent text-[12.5px] text-t1 placeholder:text-t3 focus:outline-none"
+              className="w-full bg-transparent text-[12px] sm:text-[12.5px] text-t1 placeholder:text-t3 focus:outline-none"
             />
           </div>
         </form>
@@ -109,7 +114,7 @@ export const Topbar: React.FC<TopbarProps> = ({
               ? 'Apple Health XML + Manual logs synced — click to manage or upload more'
               : 'Import Apple Health XML, Health Connect ZIP, CSV, or connect Google Health'
           }
-          className="inline-flex items-center gap-2 px-3.5 h-8 rounded-lg text-[12px] font-semibold transition-all hover:opacity-90 whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 h-8 rounded-lg text-[11.5px] sm:text-[12px] font-semibold transition-all hover:opacity-90 whitespace-nowrap shrink-0"
           style={
             isDataConnected
               ? {
@@ -131,7 +136,7 @@ export const Topbar: React.FC<TopbarProps> = ({
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-ok" />
               </span>
               <span>Connected</span>
-              <span className="font-mono text-[10px] opacity-80">· {totalRecords}</span>
+              <span className="hidden sm:inline font-mono text-[10px] opacity-80">· {totalRecords}</span>
             </>
           ) : (
             <>

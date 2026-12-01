@@ -248,14 +248,13 @@ export function WorkspaceTests({ branch, requestedRank, onClearProposal }: Works
       {tests !== null && protocol && proposed && (
         <div className="space-y-2 rounded-lg border border-border bg-bg p-3">
           <h4 className="text-xs font-semibold text-t1">{proposed.factor}</h4>
-          <p className="whitespace-pre-line text-xs leading-relaxed text-t2">{proposed.plan}</p>
           <div className="space-y-0.5 text-xs text-t1">
             <p>{proposed.factor_question}</p>
             <p>{proposed.outcome_question}</p>
           </div>
           <p className="text-xs leading-relaxed text-t2">
             Log at least {protocol.minimum_days} days, including {protocol.minimum_days_per_group} days with the factor and {protocol.minimum_days_per_group} days without it.
-            The test compares outcome rates. A difference smaller than {protocol.threshold_points} percentage points is inconclusive.
+            A gap under {protocol.threshold_points} percentage points is inconclusive.
           </p>
           <div className="flex flex-wrap gap-2">
             <button

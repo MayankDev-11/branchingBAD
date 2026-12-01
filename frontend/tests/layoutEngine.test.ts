@@ -205,6 +205,46 @@ test('sparse change events across a 416-day import compress cleanly with zero ov
   assert.ok(layout.trunkEndX < 2_500, `expected compact trunk < 2500px, got ${layout.trunkEndX}`);
 });
 
+test('workspace branches start at the left and use the same layout regardless of imported date range or events', () => {
+  const branches: GraphBranch[] = [
+    { id: 'br_custom_first', title: 'What goes with poor sleep?', status: 'open', branch_type: 'investigation', start_date: '2026-12-01', end_date: null, lane: 2 },
+    { id: 'br_custom_second', title: 'How often do I hit my target?', status: 'open', branch_type: 'habit', start_date: '2026-12-02', end_date: null, lane: 3 },
+    { id: 'br_custom_third', title: 'What comes before my headaches?', status: 'open', branch_type: 'investigation', start_date: '2026-12-02', end_date: null, lane: 4 },
+  ];
+  const graph: GraphResponse = {
+    range: { start: '2026-12-01', end: '2026-12-02' },
+    trunk: [], change_events: [], branches, knowledge: [],
+  };
+  const imported: GraphResponse = {
+    ...graph,
+    range: { ...graph.range, start: '2022-01-01' },
+    change_events: [
+      { id: 'ce_old', metric: 'steps', date: '2022-01-02', delta: -1200, label: 'Steps down', record_ids: ['st_1'] },
+      { id: 'ce_recent', metric: 'sleep_min', date: '2026-12-01', delta: -42, label: 'Sleep down 42 min', record_ids: ['sl_1'] },
+    ],
+  };
+  const options = {
+    branchDetailsMap: makeBaseDetails(branches.map(({ id }) => id)),
+    extraBranches: branches,
+    showEvidenceNodes: true,
+    compactWorkspace: true,
+  };
+  const layout = computeBranchLayout({ ...options, graph: imported });
+  assert.deepEqual(layout, computeBranchLayout({ ...options, graph }));
+  assert.deepEqual(findOverlaps(layout.boxes), []);
+  assert.ok(layout.customBranches.br_custom_first.start.x < 120);
+  assert.ok(layout.customBranches.br_custom_third.start.x > layout.customBranches.br_custom_first.start.x);
+
+  const bounds = customBranchBounds(layout, branches[0].id);
+  assert.ok(bounds);
+  const viewport = viewportForBranch(bounds, 1192, 880, true);
+  assert.equal(bounds.minX * viewport.zoom + viewport.x, 48);
+  assert.ok(bounds.maxX * viewport.zoom + viewport.x < 1192);
+
+  const empty = computeBranchLayout({ ...options, extraBranches: [], graph: { ...imported, branches: [] } });
+  assert.ok(empty.trunkEndX < layout.trunkEndX);
+});
+
 function assertSingleTierAndStems(layout: BranchLayoutResult) {
   assert.ok(layout.br0);
   assert.ok(layout.br1);

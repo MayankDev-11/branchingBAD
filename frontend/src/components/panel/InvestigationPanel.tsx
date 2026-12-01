@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -39,6 +39,7 @@ import type {
 } from '../../types';
 
 interface InvestigationPanelProps {
+  isDemo: boolean;
   branch: BranchDetailResponse | null;
   askResult: AskResponse | null;
   askQuestion: string | null;
@@ -95,20 +96,57 @@ const ConfidenceRing: React.FC<{ value: number; rank: number }> = ({ value, rank
   );
 };
 
+function EvidenceDialog({ title, children, onClose }: {
+  title: string;
+  children: (close: () => void) => React.ReactNode;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    if (dialog.current && !dialog.current.open) dialog.current.showModal();
+  }, []);
+  const close = () => dialog.current?.close();
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) close();
+      }}
+      className="m-auto w-[min(36rem,calc(100%_-_2rem))] max-h-[85dvh] max-w-none overflow-y-auto rounded-2xl border border-border-strong bg-s1 p-0 text-t1 shadow-2xl backdrop:bg-black/50"
+    >
+      <div className="space-y-4 p-5">
+        <header className="flex items-start justify-between gap-4">
+          <h3 id={titleId} className="text-base font-semibold">{title}</h3>
+          <button
+            type="button"
+            onClick={close}
+            aria-label="Close evidence"
+            className="shrink-0 rounded-full border border-border bg-s2 p-1.5 text-t2 hover:text-t1"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </header>
+        {children(close)}
+      </div>
+    </dialog>
+  );
+}
+
 const MathExplainerPanel: React.FC<{
   breakdown: ScoreBreakdown;
   pairedDays?: number;
-  onClose: () => void;
-}> = ({ breakdown, pairedDays, onClose }) => {
+}> = ({ breakdown, pairedDays }) => {
   const headerText =
     breakdown.kind === 'unscored'
-      ? 'WHY THIS HYPOTHESIS IS UNSCORED'
+      ? 'WHY THERE IS NO SCORE YET'
       : `HOW THIS ${breakdown.score}% PATTERN SCORE IS CALCULATED`;
 
   return (
     <div
-      onClick={(e) => e.stopPropagation()}
-      className="mt-3 rounded-xl p-3 space-y-2.5"
+      className="rounded-xl p-3 space-y-2.5"
       style={{
         backgroundColor: 'var(--s1)',
         border: '1px solid var(--border-strong)',
@@ -118,18 +156,6 @@ const MathExplainerPanel: React.FC<{
         <span className="font-mono text-[9.5px] font-bold tracking-wider text-trunk">
           {headerText}
         </span>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onClose();
-          }}
-          aria-label="Close pattern score breakdown"
-          className="w-5 h-5 rounded-full flex items-center justify-center text-t3 hover:text-t1"
-          style={{ backgroundColor: 'var(--s2)', border: '1px solid var(--border)' }}
-        >
-          <X className="w-3 h-3" />
-        </button>
       </div>
 
       {breakdown.kind === 'unscored' ? (
@@ -138,17 +164,7 @@ const MathExplainerPanel: React.FC<{
             <p>When this draft was generated, <strong className="text-t1">{pairedDays}</strong>{' '}
               {pairedDays === 1 ? 'day had' : 'days had'} both the factor and outcome recorded.</p>
           )}
-          <p>
-            RootTrace only computes a pattern score once at least <strong className="text-t1">10 observed days</strong>{' '}
-            and <strong className="text-t1">3 outcome days</strong> (plus control days) are logged in Python.
-          </p>
-          <p
-            className="rounded-lg px-2.5 py-2 text-[11px] text-t2"
-            style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--border)' }}
-          >
-            Lock a 7-day N=1 check-in test below to gather paired days for{' '}
-            <strong className="text-t1">{breakdown.factorLabel}</strong>.
-          </p>
+          <p>A score needs enough days with both readings and enough variation to compare the groups.</p>
         </div>
       ) : (
         <>
@@ -387,6 +403,23 @@ const ClaimCitations: React.FC<{
               );
             })}
           </div>
+          {chips.some((chip) => chip.pairedCount > 0) && (
+            <details className="text-xs text-t2">
+              <summary className="cursor-pointer">Show all cited records</summary>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {[...new Set(claim.record_ids)].map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className="rounded border border-border px-2 py-1 font-mono text-[10px] hover:text-branchOpen"
+                    onClick={() => onOpenRecord(id)}
+                  >
+                    {id}
+                  </button>
+                ))}
+              </div>
+            </details>
+          )}
         </div>
       )}
     </div>
@@ -397,12 +430,9 @@ const HypothesisCard: React.FC<{
   hyp: BranchHypothesis;
   defaultExpanded: boolean;
   testLabel?: string;
-  workspace?: boolean;
   rangeStart?: string;
   insightDays?: InsightsDay[];
   showRawIds: boolean;
-  isMathOpen: boolean;
-  onToggleMath: () => void;
   onOpenRecord: (id: string) => void;
   focused?: boolean;
   trackerSlot?: React.ReactNode;
@@ -410,17 +440,15 @@ const HypothesisCard: React.FC<{
   hyp,
   defaultExpanded,
   testLabel = 'Test',
-  workspace = false,
   rangeStart = DEFAULT_RANGE_START,
   insightDays,
   showRawIds,
-  isMathOpen,
-  onToggleMath,
   onOpenRecord,
   focused = false,
   trackerSlot,
 }) => {
   const [expanded, setExpanded] = useState(defaultExpanded);
+  const [evidenceDialog, setEvidenceDialog] = useState<'readings' | 'score' | null>(null);
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focused) {
@@ -430,7 +458,8 @@ const HypothesisCard: React.FC<{
   }, [focused]);
   const pct = hyp.confidence;
   const breakdown = extractScoreBreakdown(hyp);
-  const annotatedClaims = annotateHypothesisClaims(hyp.claims, rangeStart, insightDays);
+  const hasReadings = hyp.claims.some((claim) => claim.record_ids.length > 0);
+  const factorLabel = hyp.label ?? hyp.text ?? 'Hypothesis';
 
   const mathTooltip =
     breakdown.kind === 'full'
@@ -461,20 +490,13 @@ const HypothesisCard: React.FC<{
       className="rounded-xl p-3.5 transition-colors"
       style={{ backgroundColor: 'var(--s2)', border: `1px solid ${borderColor}` }}
     >
-      <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={expanded}
-        onClick={() => setExpanded((v) => !v)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setExpanded((value) => !value);
-          }
-        }}
-        className="flex items-start justify-between gap-3 cursor-pointer"
-      >
-        <div className="flex items-start gap-2.5 min-w-0">
+      <div className="flex items-start justify-between gap-3">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+          className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
+        >
           <span
             className="w-6 h-6 rounded-full flex items-center justify-center font-mono text-[11px] font-bold shrink-0 mt-0.5"
             style={{
@@ -485,11 +507,11 @@ const HypothesisCard: React.FC<{
           >
             {hyp.rank}
           </span>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h4 className="text-[13.5px] font-semibold text-t1">
+          <span className="min-w-0">
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="text-[13.5px] font-semibold text-t1">
                 {hyp.label ?? hyp.text}
-              </h4>
+              </span>
               {badge && <span
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold"
                 style={{ backgroundColor: badge.bg, color: badge.color }}
@@ -497,75 +519,80 @@ const HypothesisCard: React.FC<{
                 {badge.icon}
                 {badge.label}
               </span>}
-            </div>
-            {hyp.metric_label && <p className="mt-1 text-[11px] text-t2">Metric · {hyp.metric_label}</p>}
-            {!expanded && <p className="mt-1 text-[11.5px] text-t2 leading-relaxed">
-              {hyp.claims[0]?.text ?? (hyp.metric_label ? 'No linked readings yet' : `No direct claims yet · Proposed: ${hyp.test}`)}
-            </p>}
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            title={mathTooltip}
-            aria-expanded={isMathOpen}
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleMath();
-            }}
-            className={`group flex flex-col items-center rounded-xl px-1.5 py-1 border transition-all hover:border-[var(--trunk)] ${
-              isMathOpen ? 'border-[var(--trunk)] bg-s1' : 'border-transparent hover:bg-s1/60'
-            }`}
-          >
-            {pct !== undefined && <ConfidenceRing value={pct} rank={hyp.rank} />}
-            <span className="inline-flex items-center gap-1 font-mono text-[9px] text-t3 group-hover:text-t1 whitespace-nowrap">
-              <span>{pct === undefined && workspace ? 'Unscored' : pct === undefined ? 'Unscored' : 'Pattern score'}</span>
-              <Info className="w-2.5 h-2.5" />
             </span>
-          </button>
+            {hyp.metric_label && <span className="mt-1 block text-[11px] text-t2">Metric · {hyp.metric_label}</span>}
+          </span>
           {expanded ? (
-            <ChevronUp className="w-4 h-4 text-t3" />
+            <ChevronUp className="mt-0.5 h-4 w-4 shrink-0 text-t3" aria-hidden="true" />
           ) : (
-            <ChevronDown className="w-4 h-4 text-t3" />
+            <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-t3" aria-hidden="true" />
           )}
-        </div>
+        </button>
+
+        <button
+          type="button"
+          title={mathTooltip}
+          aria-haspopup="dialog"
+          onClick={() => setEvidenceDialog('score')}
+          className="group flex shrink-0 flex-col items-center rounded-xl border border-transparent px-1.5 py-1 transition-colors hover:border-trunk hover:bg-s1"
+        >
+          {pct !== undefined && <ConfidenceRing value={pct} rank={hyp.rank} />}
+          <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono text-[9px] text-t3 group-hover:text-t1">
+            <span>{pct === undefined ? 'No score yet' : 'Pattern score'}</span>
+            <Info className="h-2.5 w-2.5" aria-hidden="true" />
+          </span>
+        </button>
       </div>
 
-      {isMathOpen && <MathExplainerPanel breakdown={breakdown} pairedDays={hyp.paired_days} onClose={onToggleMath} />}
-
-      {expanded && (
-        <div className="mt-3 pt-2.5 border-t space-y-2.5" style={{ borderColor: 'var(--border)' }}>
-          {annotatedClaims.length > 0 ? (
-            annotatedClaims.map((item) => (
-              <ClaimCitations
-                key={item.index}
-                annotated={item}
-                collapseCitations={Boolean(hyp.metric_label) && pct === undefined}
-                showRawIds={showRawIds}
-                onOpenRecord={onOpenRecord}
-              />
-            ))
-          ) : (
-            <p className="font-mono text-[10.5px] text-t3">
-              {hyp.metric_label ? 'No linked readings for this factor yet.' : 'No matching record links yet.'}
-            </p>
-          )}
-          {hyp.test && <div
-            className="space-y-2 rounded-lg px-2.5 py-2 text-[11.5px] text-t2"
-            style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--border)' }}
-          >
-            <p className="font-semibold text-t1">{testLabel}</p>
-            <p className="whitespace-pre-line leading-relaxed">{hyp.test}</p>
-          </div>}
+      {expanded && hyp.test && (
+        <div className="mt-3 space-y-2 border-t border-border pt-2.5 text-[11.5px] text-t2">
+          <p className="font-semibold text-t1">{testLabel}</p>
+          <p className="whitespace-pre-line leading-relaxed">{hyp.test}</p>
         </div>
       )}
       {trackerSlot}
+      {hasReadings && (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => setEvidenceDialog('readings')}
+          className="mt-2 rounded-md px-1 py-1 text-xs font-semibold text-branchOpen hover:underline"
+          aria-label={`View readings for ${factorLabel}`}
+        >
+          View readings
+        </button>
+      )}
+      {evidenceDialog && (
+        <EvidenceDialog
+          title={`${factorLabel} · ${'Linked readings'}`}
+          onClose={() => setEvidenceDialog(null)}
+        >
+          {(close) => evidenceDialog === 'score' ? (
+            <MathExplainerPanel breakdown={breakdown} pairedDays={hyp.paired_days} />
+          ) : (
+            <div className="space-y-4">
+              {annotateHypothesisClaims(hyp.claims, rangeStart, insightDays).map((item) => (
+                <ClaimCitations
+                  key={item.index}
+                  annotated={item}
+                  collapseCitations={true}
+                  showRawIds={showRawIds}
+                  onOpenRecord={(id) => {
+                    close();
+                    onOpenRecord(id);
+                  }}
+                />
+              ))}
+            </div>
+          )}
+        </EvidenceDialog>
+      )}
     </div>
   );
 };
 
 export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
+  isDemo,
   branch,
   askResult,
   askQuestion,
@@ -610,7 +637,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
   const [draftRequestId, setDraftRequestId] = useState<string | null>(null);
   const [draftError, setDraftError] = useState<{ id: string; message: string } | null>(null);
   const [showRawIds, setShowRawIds] = useState(false);
-  const [openMathRank, setOpenMathRank] = useState<number | null>(null);
+  const [evidenceBranchId, setEvidenceBranchId] = useState<string | null>(null);
   const [localFocusedRank, setLocalFocusedRank] = useState<number | null>(focusedHypothesisRank ?? null);
 
   // Per-hypothesis workspace test state loaded once per workspace investigation branch
@@ -620,9 +647,6 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
   const [testsError, setTestsError] = useState('');
   const [testsRetryCount, setTestsRetryCount] = useState(0);
 
-  const toggleMathExplainer = (rank: number) => {
-    setOpenMathRank((prev) => (prev === rank ? null : rank));
-  };
 
   useEffect(() => {
     setLocalFocusedRank(focusedHypothesisRank ?? null);
@@ -681,7 +705,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
     setAction(null);
     setResolutionNote('');
     setActionError('');
-    setOpenMathRank(null);
+    setEvidenceBranchId(null);
   }, [branch?.id, askResult]);
 
 
@@ -791,7 +815,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
                 <span className="uppercase">
                   {provider ? `${provider} · Citation-checked` :
                     askResult.sent_to_ai ? 'Citation-checked' :
-                    hasEvidence ? 'Python · Demo evidence' : 'Ask RootTrace'}
+                    hasEvidence ? 'Python · Evidence checked' : 'Ask RootTrace'}
                 </span>
               </div>
               <h2 className="font-serif italic text-[17px] text-t1 truncate">{askQuestion}</h2>
@@ -833,7 +857,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
 
           {hasEvidence ? (
             <div className="flex items-center justify-between gap-2">
-              <div className="font-mono text-[9.5px] uppercase tracking-wider text-t3">Answer from demo evidence</div>
+              <div className="font-mono text-[9.5px] uppercase tracking-wider text-t3">{isDemo ? 'Answer from demo evidence' : 'Answer from your data'}</div>
               <button
                 type="button"
                 aria-pressed={showRawIds}
@@ -850,7 +874,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
             </div>
           ) : (
             <div className="rounded-xl border border-border p-4">
-              <h3 className="text-sm font-semibold text-t1">No matching demo evidence</h3>
+              <h3 className="text-sm font-semibold text-t1">{isDemo ? 'No matching demo evidence' : 'No matching readings yet'}</h3>
               <p className="mt-2 text-[12px] leading-relaxed text-t2">
                 Try asking “How much did I sleep last week?”, “What does water intake have to do with headaches?”,
                 or “What should I do next?” on a demo investigation.
@@ -860,22 +884,20 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
 
           {askResult.hypotheses.map((h) => (
             <HypothesisCard
-              key={h.rank}
+              key={`${askQuestion}-${h.rank}`}
               hyp={h}
               defaultExpanded={true}
               testLabel="Next step"
               rangeStart={rangeStart}
               insightDays={insightDays}
               showRawIds={showRawIds}
-              isMathOpen={openMathRank === h.rank}
-              onToggleMath={() => toggleMathExplainer(h.rank)}
               onOpenRecord={(rid) => onOpenRecord(rid, 'raw')}
             />
           ))}
 
           {hasEvidence && (
             <p className="pt-2 font-mono text-[10px] text-t3 leading-relaxed">
-              These findings use synthetic demo records. Open a record ID to inspect the source.
+              Open a linked reading to inspect its source.
             </p>
           )}
         </div>
@@ -1102,6 +1124,15 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
           </section>
         )}
 
+        {workspace && !USE_MOCK && !guidance && branch.branch_type === 'habit' && (
+          <HabitPanel
+            key={branch.id}
+            branchId={branch.id}
+            branchTitle={branch.title}
+            onBranchStatusChange={onHabitChanged}
+          />
+        )}
+
         {workspace && draftContext && ((!guidance && draftContext.can_generate) || draftContext.sent_to_ai) && (
           <section className="space-y-2 rounded-xl border border-border p-3.5">
             <h3 className="text-[12px] font-semibold text-t1">{draftContext.provider === 'bedrock' ? 'Claude drafts' : 'Gemini drafts'}</h3>
@@ -1142,7 +1173,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
             ))}
           </section>
         )}
-        {workspace && !guidance && !branch.hypotheses.length && !draftContext?.can_generate && (
+        {workspace && !guidance && branch.branch_type !== 'habit' && !branch.hypotheses.length && !draftContext?.can_generate && (
           <p className="text-[12px] text-t2">There is no supported comparison for this question. Try naming an outcome and a factor, for example, “Does late caffeine affect my sleep?”</p>
         )}
 
@@ -1165,10 +1196,23 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
           </div>
         )}
 
+        {!guidance && (branch.evidence.length > 0 || branch.draft_summary) && (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => setEvidenceBranchId(branch.id)}
+            className="w-fit rounded-lg border border-border-strong bg-s2 px-3 py-2 text-xs font-semibold text-branchOpen"
+          >
+            Investigation evidence{branch.evidence.length > 0 ? ` · ${branch.evidence.length} ${branch.evidence.length === 1 ? 'reading' : 'readings'}` : ''}
+          </button>
+        )}
+
         {!guidance && branch.hypotheses.length > 0 && <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-[9.5px] uppercase tracking-wider text-t3">
-              {branch.hypotheses.length} Competing Hypotheses
+              {branch.branch_type === 'habit'
+                ? 'Linked Baseline Readings'
+                : `${branch.hypotheses.length} Competing Hypotheses`}
             </span>
             <div className="flex items-center gap-2">
               <VoiceControl
@@ -1294,13 +1338,10 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
                     key={`${branch.id}-${hyp.rank}`}
                     hyp={hyp}
                     defaultExpanded={hyp.rank === 1}
-                    workspace={workspace}
                     testLabel={workspace ? 'Proposed test' : 'Test'}
                     rangeStart={rangeStart}
                     insightDays={insightDays}
                     showRawIds={showRawIds}
-                    isMathOpen={openMathRank === hyp.rank}
-                    onToggleMath={() => toggleMathExplainer(hyp.rank)}
                     onOpenRecord={(rid) => onOpenRecord(rid, 'raw')}
                     focused={localFocusedRank === hyp.rank}
                     trackerSlot={
@@ -1388,6 +1429,32 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
             );
           })}
         </div>}
+        {evidenceBranchId === branch.id && (
+          <EvidenceDialog title="Investigation evidence" onClose={() => setEvidenceBranchId(null)}>
+            {(close) => (
+              <div className="space-y-3">
+                {branch.draft_summary && <p className="text-sm leading-relaxed text-t2">{branch.draft_summary}</p>}
+                {branch.evidence.map((reading) => (
+                  <button
+                    key={reading.id}
+                    type="button"
+                    onClick={() => {
+                      close();
+                      onOpenRecord(reading.id, 'raw');
+                    }}
+                    className="flex w-full items-center justify-between gap-3 rounded-lg border border-border bg-s2 p-3 text-left hover:border-trunk"
+                  >
+                    <span>
+                      <span className="block text-sm font-medium">{reading.label}</span>
+                      <span className="text-xs text-t3">{reading.date} · {reading.device}{showRawIds ? ` · ${reading.id}` : ''}</span>
+                    </span>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-t3" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </EvidenceDialog>
+        )}
       </div>
     </aside>
   );

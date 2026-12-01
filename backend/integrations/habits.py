@@ -54,6 +54,12 @@ DEFAULT_MONITORED_METRICS = ["steps", "exercise_min", "resting_hr_bpm", "sleep_m
 DEFAULT_SCHEDULE_DAYS = ["mon", "tue", "wed", "thu", "fri"]
 CAUSALITY_NOTE = "Observed change during habit period — not proven causal effect."
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+AUTO_TARGET_BY_UNIT: dict[str, tuple[str, str]] = {
+    "steps": ("steps", ">="),
+    "km": ("distance_km", ">="),
+    "ml": ("water_ml", ">="),
+    "kcal": ("active_energy_kcal", ">="),
+}
 
 CHANNEL_LINKS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS habit_channel_links (
@@ -238,6 +244,13 @@ class HabitConfigInput(BaseModel):
     def check_target_pair(self):
         if self.target_metric is not None:
             self.target_metric = self.target_metric.strip() or None
+        if self.target_metric is None and self.target_op is None:
+            unit = self.target_unit.strip().lower()
+            inferred = AUTO_TARGET_BY_UNIT.get(unit)
+            if inferred is None and unit == "minutes" and "exercise_min" in self.monitored_metrics:
+                inferred = ("exercise_min", ">=")
+            if inferred is not None:
+                self.target_metric, self.target_op = inferred
         if self.target_metric is not None and self.target_metric not in METRICS:
             raise ValueError(f"Unsupported target_metric '{self.target_metric}'.")
         if bool(self.target_metric) != bool(self.target_op):
@@ -326,15 +339,22 @@ def _capture_baseline_snapshot(
     user: CurrentUser,
     monitored_metrics: list[str],
     existing_snapshot: dict | None = None,
+    created_day: date | None = None,
 ) -> dict:
     snapshot = dict(existing_snapshot or {})
     missing_metrics = [m for m in monitored_metrics if m not in snapshot]
     if not missing_metrics:
         return snapshot
     with health_connection(user) as (hconn, clock, _):
+        if created_day is None:
+            anchor = clock
+        elif user.is_demo:
+            anchor = min(created_day, clock)
+        else:
+            anchor = min(created_day, clock + timedelta(days=1))
         for metric in missing_metrics:
             info = METRICS[metric]
-            base = get_baseline(hconn, metric, clock)
+            base = get_baseline(hconn, metric, anchor, clock=clock)
             if base is None:
                 snapshot[metric] = {
                     "median": None,
@@ -450,13 +470,18 @@ def _compute_streak_and_adherence(
         day = today - timedelta(days=offset)
         day_iso = day.isoformat()
         wd = WEEKDAYS[day.weekday()]
-        scheduled = wd in schedule
         entry = by_date.get(day_iso)
+        if day < created_day and entry is None:
+            scheduled = False
+            day_status = "before_start"
+        else:
+            scheduled = wd in schedule
+            day_status = entry["status"] if entry else ("pending" if scheduled else "unscheduled")
         check_ins_14d.append({
             "date": day_iso,
             "weekday": wd,
             "scheduled": scheduled,
-            "status": entry["status"] if entry else ("pending" if scheduled else "unscheduled"),
+            "status": day_status,
             "source": entry["source"] if entry else None,
             "evidence_record_id": entry["evidence_record_id"] if entry else None,
         })
@@ -464,11 +489,17 @@ def _compute_streak_and_adherence(
     return streak, adherence_pct, check_ins_14d
 
 
-def _metric_comparisons(user: CurrentUser, monitored_metrics: list[str], baseline_snapshot: dict) -> tuple[list[dict], list[str]]:
+def _metric_comparisons(
+    user: CurrentUser,
+    monitored_metrics: list[str],
+    baseline_snapshot: dict,
+    created_day: date,
+) -> tuple[list[dict], list[str]]:
     comparisons = []
     missing_metrics = []
     with health_connection(user) as (hconn, clock, _):
-        since = (clock - timedelta(days=13)).isoformat()
+        start_day = min(created_day, clock) if user.is_demo else created_day
+        since = start_day.isoformat()
         until = clock.isoformat()
         for metric in monitored_metrics:
             info = METRICS[metric]
@@ -480,19 +511,23 @@ def _metric_comparisons(user: CurrentUser, monitored_metrics: list[str], baselin
                 "missing": True,
                 "reason": "Fewer than 7 synced baseline observations",
             }
-            rows = hconn.execute(
-                "SELECT value FROM observations WHERE metric = %s AND is_excluded = 0 AND date BETWEEN %s AND %s",
-                (metric, since, until),
-            ).fetchall()
-            recent_vals = [float(r["value"]) for r in rows]
-            if len(recent_vals) >= 3:
+            if since <= until:
+                rows = hconn.execute(
+                    "SELECT value FROM observations WHERE metric = %s AND is_excluded = 0 AND date >= %s AND date <= %s",
+                    (metric, since, until),
+                ).fetchall()
+                recent_vals = [float(r["value"]) for r in rows]
+            else:
+                recent_vals = []
+
+            if len(recent_vals) >= 1:
                 current_median = round(float(statistics.median(recent_vals)), 2)
                 delta = round(current_median - float(base["median"]), 2) if base.get("median") is not None else None
                 reason = base.get("reason")
             else:
                 current_median = None
                 delta = None
-                reason = base.get("reason") or "Fewer than 3 recent observations in last 14 days"
+                reason = base.get("reason") or "Tracking started today — waiting for synced readings from start date"
 
             is_missing = base.get("median") is None or current_median is None
             if is_missing:
@@ -575,7 +610,8 @@ def _build_habit_response(conn: Connection, user: CurrentUser, habit) -> dict:
     streak_days, adherence_pct, check_ins_14d = _compute_streak_and_adherence(conn, habit, today_local)
     monitored = loads(habit["monitored_metrics"], DEFAULT_MONITORED_METRICS)
     baseline_snapshot = loads(habit["baseline_snapshot"], {})
-    comparisons, missing_metrics = _metric_comparisons(user, monitored, baseline_snapshot)
+    created_day = datetime.fromisoformat(habit["created_at"]).astimezone(ZoneInfo(habit["timezone"])).date()
+    comparisons, missing_metrics = _metric_comparisons(user, monitored, baseline_snapshot, created_day)
     _, target_masked = _get_channel_link(user.id, habit["channel"])
 
     notif_rows = conn.execute(
@@ -658,7 +694,9 @@ def upsert_branch_habit(branch_id: str, body: HabitConfigInput, user: User, resp
         _load_branch_payload(conn, user.id, branch_id, require_open=True)
         existing = _load_habit(conn, user.id, branch_id)
         existing_snapshot = loads(existing["baseline_snapshot"], {}) if existing is not None else None
-        snapshot = _capture_baseline_snapshot(user, body.monitored_metrics, existing_snapshot)
+        created_at_iso = existing["created_at"] if existing is not None else now_iso
+        created_day = datetime.fromisoformat(created_at_iso).astimezone(ZoneInfo(body.timezone)).date()
+        snapshot = _capture_baseline_snapshot(user, body.monitored_metrics, existing_snapshot, created_day=created_day)
 
         if existing is None:
             conn.execute(

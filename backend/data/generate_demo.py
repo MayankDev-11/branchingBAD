@@ -19,6 +19,7 @@ Run:  python -m backend.data.generate_demo
 """
 
 import hashlib
+import random
 from backend.data.db import Connection
 from datetime import date
 
@@ -82,13 +83,22 @@ class Writer:
         self.rng = rng
         self.counters = {k: 0 for k in METRICS}
 
-    def add(self, metric: str, day: date, value: float, time: str, quality: tuple = (0.72, 0.95)) -> str:
+    def add(
+        self,
+        metric: str,
+        day: date,
+        value: float,
+        time: str,
+        quality: tuple = (0.72, 0.95),
+        quality_rng=None,
+    ) -> str:
         m = METRICS[metric]
         self.counters[metric] += 1
         obs_id = f"{m.prefix}_{self.counters[metric]:04d}"
         recorded_at = f"{iso(day)}T{time}+05:30"
         raw_value = str(int(value)) if float(value).is_integer() else str(value)
         src_id = hashlib.sha256(f"{m.source_id}|{recorded_at}|{m.raw_type}|{raw_value}".encode()).hexdigest()
+        q_rng = quality_rng if quality_rng is not None else self.rng
         self.conn.execute(
             "INSERT INTO source_records (id, source_id, source_file, device, raw_type, raw_value, raw_unit,"
             " recorded_at, imported_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
@@ -98,7 +108,7 @@ class Writer:
             "INSERT INTO observations (id, source_record_id, metric, value, unit, date, time, device, source_id,"
             " source_file, data_quality, normalization) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (obs_id, src_id, metric, float(value), m.unit, iso(day), time, m.device, m.source_id, m.source_file,
-             round(float(self.rng.uniform(*quality)), 2), m.normalization),
+             round(float(q_rng.uniform(*quality)), 2), m.normalization),
         )
         return obs_id
 
@@ -107,6 +117,7 @@ def generate_observations(conn: Connection, seed: int = SEED) -> None:
     rng = np.random.default_rng(seed)
     w = Writer(conn, rng)
     caffeine_prev = False
+    daily_summary: list[tuple[date, int, int]] = []
     day = DEMO_START
     while day <= DEMO_END:
         key = iso(day)
@@ -160,8 +171,27 @@ def generate_observations(conn: Connection, seed: int = SEED) -> None:
         w.add("caffeine_pm", day, int(caffeine), "16:30:00" if caffeine else "21:30:00", (0.7, 0.9))
         w.add("mood", day, mood, "21:35:00", (0.7, 0.9))
 
+        daily_summary.append((day, steps, sleep))
         caffeine_prev = caffeine
         day += days(1)
+
+    # Generate realistic Apple Watch / Google Health wearable signals with a separate RNG
+    # stream so every original demo observation, ID, and story metric stays bit-for-bit identical.
+    watch_rng = random.Random(9042 if seed == SEED else 9000 + seed)
+    for d, day_steps, day_sleep in daily_summary:
+        distance_km = round(max(0.8, day_steps * watch_rng.uniform(0.00070, 0.00078)), 2)
+        active_kcal = int(max(180, round(150 + day_steps * 0.042 + watch_rng.gauss(0, 32))))
+        exercise_min = int(max(10, round(12 + day_steps / 310.0 + watch_rng.gauss(0, 5.5))))
+        resting_hr = int(round(59 + watch_rng.gauss(0, 1.8) + (1.2 if day_sleep < 370 else 0.0)))
+        hrv_ms = round(max(24.0, 52.0 + watch_rng.gauss(0, 4.2) - (3.0 if day_sleep < 370 else 0.0)), 1)
+        heart_rate = int(round(72 + watch_rng.gauss(0, 3.0)))
+
+        w.add("active_energy_kcal", d, active_kcal, "23:55:00", (0.88, 0.96), quality_rng=watch_rng)
+        w.add("resting_hr_bpm", d, resting_hr, "07:05:00", (0.88, 0.96), quality_rng=watch_rng)
+        w.add("hrv_ms", d, hrv_ms, "07:05:00", (0.85, 0.95), quality_rng=watch_rng)
+        w.add("heart_rate_bpm", d, heart_rate, "18:00:00", (0.88, 0.96), quality_rng=watch_rng)
+        w.add("exercise_min", d, exercise_min, "23:55:00", (0.88, 0.96), quality_rng=watch_rng)
+        w.add("distance_km", d, distance_km, "23:59:00", (0.90, 0.98), quality_rng=watch_rng)
 
 
 def add_branch(conn, branch: dict, hypotheses: list[dict], experiment: dict) -> None:

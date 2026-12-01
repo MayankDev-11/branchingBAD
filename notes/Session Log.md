@@ -91,3 +91,28 @@ Added mocked New Branch scenarios (`backend/integrations/tests/test_bedrock_draf
 
 ## 2026-12-01 Quiet-span trunk compression (`polish/compress-empty-trunk`)
 - Added `buildTimelineScale` in `frontend/src/components/graph/graphMath.ts` and wired it into `layoutEngine.ts`, `GraphCanvas.tsx`, and `CustomEdges.tsx` so long multi-month imports (`> 120` days) compress empty gaps (`> 21` days) into compact `220–320px` segments with a subtle `··· X mo quiet ···` pill while keeping the 90-day Judge Demo 100% unchanged. Verified 11/11 frontend unit tests, `tsc -b`, and `vite build`, plus installed `presidio-analyzer` + `en_core_web_sm` locally (12/12 `test_bedrock_drafts.py` pass).
+
+## 2026-12-02 Product Usability Audit & Parallel Bug-Fix Sprint (`review/product-usability-dec01`)
+- Tested a 92-day simulated Apple Health XML (`18,223` records → `1,389` normalized observations across 18 signals, 0 duplicates on re-import) in an isolated PostgreSQL sandbox (`review_c55badca_*`, dropped after testing).
+- Dispatched 4 parallel subagents on disjoint files to fix P0/P1/P2 findings while leaving Obsidian ZIP export and the Minimal Dashboard UI redesign for Mayank:
+  - **Habits, Demo & Change Detection:** Isolated habit check-ins/deltas to start on `created_day` (`before_start` for prior dates, auto-inferred `target_metric`/`target_op`), added 6 modern Watch metrics to `generate_demo.py` via a separate RNG stream so original demo numbers/IDs remain identical, fixed noisy-sleep MAD dilution in `change_detection.py`, removed unused `SQLAlchemy` from `requirements.txt`, and added env-based `SameSite`/`Secure` cookie config in `backend/auth/router.py`.
+  - **AI, Voice, Evidence & Weekly:** Removed all demo data leakage from real users in `POST /api/ask` (Bedrock + Gemini), added pre- and post-translation `is_red_flag` checks in `/api/voice/transcribe` + numeric preservation guard in `/api/voice/synthesize`, increased `branch_evidence.py` paired lookback from 14d → 60d and removed `"demo readings"` strings, and made `GET /api/report/weekly` gracefully return cited text lines with `audio_url: null` when TTS is unavailable.
+  - **Insights & Account Wipe:** Extended `insights.py` sleep-shift window to include pre-shift baseline when a shift is >28 days old, added real-account auto headache drivers from `observations`, and added + mounted `DELETE /api/account/data` for real users (`403` for Judge Demo).
+  - **Frontend Targeted Bug Fixes:** Fixed Insights shift badge clipping, x-axis tick collision, counterexample colors, and scatter quadrant; added change-event `"Investigate this shift"` popover + fixed `Future Growth` collision; fixed 1280px `Topbar` clipping and `<768px` mobile sidebar auto-collapse; opened first `open` branch from `Investigations`, placed `HabitPanel` first in habit drawers, added `before_start` check-in styling, hid empty `Records cited:` in History Replay, fixed misleading copy, and wired Danger Zone to `DELETE /api/account/data`.
+- **Verified:** **265/265** backend `pytest` tests, **11/11** frontend unit tests, `tsc -b`, and `vite build` all pass.
+
+## 2026-12-02 Signup guide and dissolve
+
+Added the seven-screen signup walkthrough from the onboarding design. The five stops spotlight data import, branch links, Insights, question setup, and workspace themes. Finishing or skipping the guide opens the dashboard. Dissolve commits the closed state when the server responds and drops the animation if the graph or browser tab is left.
+
+## 2026-12-02 Personal timeline and account export
+
+Moved health change events to an independently scrollable timeline. Personal branches grow from the left, and their original dates stay visible. Centered the Insights heading and used persisted source counts to show Apple Health imports in Data & help. Added an authenticated account download with linked HTML and source and observation CSVs.
+
+## 2026-12-02 Privacy and download cleanup
+
+Removed the Obsidian export UI, API, and generators. Download my data now provides the only product export. Updated the privacy screen to describe configured AI providers, redaction, evidence checks, and voice and health connections without deployment-specific claims.
+
+## Investigation test copy and evidence dialogs
+
+Proposed tests use the structured factor and outcome questions for Bedrock and short local prompts for fallback branches. Review shows the check-in questions and scoring rule once. Evidence and score details open in keyboard-accessible dialogs with links to raw records.

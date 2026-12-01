@@ -1116,24 +1116,26 @@ const HistoryReplayInner: React.FC<HistoryReplayViewProps> = ({
             </div>
 
             {/* Provenance Record Chips */}
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="font-mono text-[9.5px] text-t3">Records cited:</span>
-              {currentStep.recordIds.map((rid) => (
-                <button
-                  key={rid}
-                  type="button"
-                  onClick={() => onOpenRecord(rid, 'raw')}
-                  className="px-2 py-0.5 rounded-md font-mono text-[10px] font-semibold transition-transform hover:scale-105"
-                  style={{
-                    backgroundColor: 'var(--bg)',
-                    color: 'var(--evi)',
-                    border: '1px solid rgba(56, 189, 248, 0.42)',
-                  }}
-                >
-                  {rid}
-                </button>
-              ))}
-            </div>
+            {currentStep.recordIds.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="font-mono text-[9.5px] text-t3">Records cited:</span>
+                {currentStep.recordIds.map((rid) => (
+                  <button
+                    key={rid}
+                    type="button"
+                    onClick={() => onOpenRecord(rid, 'raw')}
+                    className="px-2 py-0.5 rounded-md font-mono text-[10px] font-semibold transition-transform hover:scale-105"
+                    style={{
+                      backgroundColor: 'var(--bg)',
+                      color: 'var(--evi)',
+                      border: '1px solid rgba(56, 189, 248, 0.42)',
+                    }}
+                  >
+                    {rid}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Bottom Next-Step Prompt */}
