@@ -1,0 +1,65 @@
+---
+tags: [roottrace, log]
+---
+# Session log
+
+Back to [[00 Home]]
+
+## 2026-11-23/24: first Claude Code session
+1. Cloned the repo, made the branch `data`, read CLAUDE/CONTEXT/AGENTS/contracts.
+2. Task 1: `/api/graph` serves the contract shape plus CORS, with a contract test. Pushed `488d000`.
+3. Parikshit shared the build plan PDF, the frontend-conversation PDF, the work-split share link and the frozen contract for 25 Nov.
+4. uvloop failed on Windows → platform marker (`d51c245`). ruptures needs Python 3.12.
+5. Tasks 2–6: full data layer (`265c4d6`), 78 tests.
+6. Connected the frontend to the backend locally (temporary `USE_MOCK=false`) and sent screenshots; then reverted.
+7. Explained what's left: Mayank's code isn't on GitHub; Satwik needs to flip USE_MOCK.
+8. Parikshit forwarded Satwik's zip ("they'll send code or push"). Analysis: new, unpushed landing page + login.
+9. Built the Apple Health importer (`fe06cd1`), 92 tests. Ran the zip version against the real backend in a scratch copy and sent 5 screenshots.
+10. Parikshit asked for these Obsidian notes (local, git-ignored) and forwarded Satwik's request to combine his UI with the backend and rename it to RootTrace. Done on `combined-ui` (`6dc25c4` on data for the git-ignore, then `4e3aeea`). 96 tests pass.
+
+11. Confirmed both branches are pushed. Explained to Parikshit that this is demo-only. On his "Yes, open PR", opened PR #4 `combined-ui` → `main`. He then said "merge it": merged as `95ce8de`, pulled `main` locally, and 96 tests + build pass. All other GitHub branches were already in main. Waiting for Mayank/Satwik to send code.
+12. Parikshit asked for smooth nav scrolling + a scroll progress bar on the landing page (done without asking, as he said). Branch `landing-polish` (`338bd98`, pushed, no PR yet). Also fixed the sticky navbar (overflow-x hidden → clip). Full site review found issues listed in [[Status and Next Steps]], waiting for his approval before fixing.
+13. He said "fix all 10 + 11 (fonts)". Done on branch `site-fixes` (`1a6353a`, pushed, no PR). Added `/api/insights` and the upload route, rewired every page to real data, fixed the landing story, phone navbar and hover, and bundled the fonts. He also asked what's left for all 3 people; Satwik says he's done.
+14. On his "Yes, PR + merge": PR #5 `site-fixes` → main merged as `14b8b24`. Local checkout is on main; 102 tests and the build pass. Started the backend (tab "backend") and the website (tab "website") in his Terminal panel at http://localhost:5173.
+15. New Branch: he said leave it for hack day. The glide didn't work on his PC because Windows "Animation effects" is OFF, so Chrome reports prefers-reduced-motion and the code jumped. It now always glides: branch `smooth-scroll-always` (`537658a`), merged via PR #6 (`993ff3c`). The local checkout is on main.
+16. He asked for a full README that makes the demo / fake data clear. Written on branch `readme` (`adfb8ed`), merged via PR #7 (`814e9b0`, 25 Nov). The local checkout is on main. It covers the demo warning, story, run steps, walkthrough, status table, architecture, API, importer, rules, layout, env vars, tests, team and timeline.
+
+## 2026-11-26
+17. Parikshit shared the ideathon presentation guidelines: **5 min presentation + 2 min Q&A, hard cutoff**, all members on camera, PPT and demo pre-opened, no PPT changes. He also shared the env settings and asked for an "interview report" (who says what, what to show). Mayank had made a technical report (4 speakers).
+18. Pulled main `2a0cbdd`: Mayank's AI/privacy/integrations (PR #8) and Satwik's unify/audit fix (PR #9). Set up a local `.env`. 140 tests and the build pass. Ran the servers in Terminal tabs "backend" and "website". Tested every feature; see [[Mayank AI Integration]]. Pending from him: the PPT file, who shares the screen, and OK to add a Gemini retry. Then write the playbook + team explainer.
+19. He OK'd the Gemini retry. Branch `gemini-retry` (`5d49224`, pushed, no PR yet):
+    - **Backend:** up to 3 tries on 5xx, timeouts and network errors (waits 1 s, 2 s); 429 and 4xx are not retried.
+    - **Frontend:** an Ask error gets its own banner with "Retry question" (re-asks the same question) and "Dismiss". The old Retry only reloaded the data.
+    - **Checks:** 143 tests and the build pass; checked in the browser.
+    - **Waiting on him:** PPT + screen sharer, then build the final docs.
+20. Merged the retry as PR #10 (`94bebb0`, main). He sent the real deck (8 slides, track "03 · Know Thyself"):
+    - The slides claim Bedrock, Presidio, AWS EC2/S3 Mumbai and the Google Health API. **None of these are live**: the demo uses Gemini locally.
+    - **Mayank shares the screen** for both the PPT and the demo.
+21. Wrote a team guide and a pitch playbook (kept outside the repo), and rehearsed the demo clicks.
+    - **Fitbit connect, branch `google-health-connect` (`83a66e2`, pushed, no PR yet):**
+        - **Why:** Mayank said the Fitbit button was dead. The legacy Fitbit Web API was turned off on 2 Nov 2026, so it's built on the Google Health API v4 with Google OAuth.
+        - **How it works:** PKCE, a one-time state, read-only sleep + activity_and_fitness scopes, and Fernet-encrypted tokens (key in data/secrets/, git-ignored). Sleep comes from reconcile (main sleep, no naps) and steps from dailyRollUp, for 90 days into `backend/data/google_health_<user>.db`, then change detection runs.
+        - **Code:** routes are in `backend/integrations/connect.py` (/api/connect/google/*); the UI is `GoogleHealthCard.tsx`.
+        - **Checks:** 14 new tests, 157 backend tests pass, build passes. Checked in the browser with a fake Google, then the test link was deleted.
+        - **Needs Parikshit:** a Google Cloud OAuth client (`GOOGLE_HEALTH_CLIENT_ID`/`SECRET` in .env, redirect http://localhost:5173/api/connect/google/callback, test users). Steps are in the README "Connecting a Fitbit or Pixel Watch". Not yet tested against the real Google.
+    - **Known UI quirk:** after a refresh the demo clock button shows "+10 Days" even if the demo is already concluded (Reset only appears after +10 in the same visit). Not fixed; documented as a workaround.
+
+Add new sessions below with the date.
+
+### 26 Nov — Fitbit connect recording (SIMULATED)
+- Recorded a 39 s walkthrough of the Fitbit / Pixel Watch connect flow against a stand-in Google (temporary fake-Google script, Playwright + Edge, ffmpeg). The video is kept locally. Every frame says SIMULATED.
+- Backend restored to normal (no GOOGLE_HEALTH_* overrides). Judge Demo left disconnected, no imported Fitbit DB left behind.
+- Local, uncommitted: `google_health.py` reads GOOGLE_HEALTH_AUTH_URL / TOKEN_URL / REVOKE_URL / API_URL overrides (needed only for the simulated run). Merged to main in PR #12 (065812b).
+- Finding: change detection can miss a real drop on noisy sleep (±18 min nightly noise, 70 min drop → only 4 of the 5-of-7 flags), because the 30-day history fills with post-change nights. Simulated data used ±12 min. Risk for real Fitbit data; not fixed.
+
+### 26 Nov — Judge Demo simulated Fitbit connect
+- Merged to main in PR #13. Judge Demo (is_demo) Connect → our own SIMULATED sign-in page (`/api/connect/google/simulated-consent`) → `google_health_sim` answers Google's requests in-process; real import + change detection run on it. No keys/internet needed. Real accounts always use real Google (sim page 404s for them).
+- Made-up data: seed 4207, drop on 3 Nov (425 → 378 min, sd 11), ~3% unworn days, some naps. In the browser: 87 nights, "Sleep down 41 min from Nov 3".
+- Replaces the #12 GOOGLE_HEALTH_*_URL overrides (removed). 161 tests pass. Frontend card + Profile show SIMULATED (Satwik's folder — tell him).
+- Re-recorded from the real Judge Demo after PR #13: a 39.6 s video, kept locally. The older video used a temporary stand-in.
+
+## 2026-12-01
+- Pulled `main` `d74c756` (PRs #14-#16). 189 tests, `tsc -b` and `vite build` pass. Wrote [[Latest Changes]] and refreshed these notes.
+- Removed `.env.example` from the repo; all env files are ignored.
+- Started sharing `notes/` through the repo (recordings, screenshots and personal pages stay local).
+

@@ -1,0 +1,49 @@
+---
+tags: [roottrace, frontend, satwik, auth]
+updated: 2026-12-01
+---
+# Frontend and login (Satwik)
+
+Back to [[00 Home]]
+
+## Satwik's zip (received 24 Nov)
+- The file was `RootTraceFrontend.zip` → `roottrace/`. It was built on an **older** repo snapshot (older CLAUDE/AGENTS/CONTEXT) and was not on GitHub.
+- New in the zip:
+  - Landing page (`pages/LandingPage.tsx`, `components/public/EvidenceGraphPreview.tsx`, `RootlineMark`)
+  - Sign-in page (`pages/AuthPage.tsx`) with Sign In / New User and "Continue with Judge Demo Workspace"
+  - `auth/AuthContext.tsx` and `auth/ProtectedRoute.tsx`
+  - react-router (`/`, `/auth`, `/dashboard/*`, `*` → `/`)
+  - Vite `/api` proxy and `credentials: 'include'` on every fetch
+  - Sidebar showing the user's name and Sign Out
+  - A login backend in `backend/app/` (auth + `protected_dashboard.py`, which served the sample JSON) and `test_auth.py`
+- The contract samples in the zip were identical to the repo's. The other UI files differed only in line endings.
+- Satwik's message: "this has the landing page along with the entire ui i built but doesnt have the backend that u and mayank has pushed so just ask claude to combine it thats it and change the name to roottrace in landing page". He said he'll send the rest of the landing page later.
+
+## What Claude did (branch `combined-ui`, commit `4e3aeea`)
+- Copied the zip's whole `frontend/` into the repo. Kept the repo's newer docs.
+- Moved his `backend/app/auth/` to **`backend/auth/`** (our layout) and mounted `auth_router` in `backend/main.py`.
+- Made the data routes need a signed-in session (`Depends(get_current_user)`), as his design intended.
+- **Dropped `protected_dashboard.py`**: it served the fake sample JSON on the same paths as the real routes.
+- Changed `auth/database.py` so tables are also created lazily (TestClient without lifespan) and the DB lives at `backend/data/roottrace_auth.db`.
+- Renamed ROOTLINE → RootTrace everywhere:
+
+  | Old | New |
+  |---|---|
+  | visible text, `<title>` | "RootTrace" |
+  | `RootlineMark` component | `RootTraceMark` |
+  | `rootline-public.css` | `roottrace-public.css` |
+  | cookie `rootline_session` | `roottrace_session` |
+  | `ROOTLINE_AUTH_DB_PATH` | `ROOTTRACE_AUTH_DB_PATH` |
+  | `demo@rootline.local` | `demo@roottrace.local` |
+  | `rootline_export` | `roottrace_export` |
+
+  CSS class prefix `rl-` was left unchanged (internal).
+- `api.ts`: `USE_MOCK = false`. The Reset button sends `advanceClock(0)`, which now calls `POST /api/demo/reset` (the backend rejects advance by 0).
+- `npm install` adds react-router-dom ^6.28.0 (package-lock updated).
+- Checks: 96 pytest pass, `tsc -b` and `vite build` pass. In the browser, landing → sign-in → judge demo → dashboard → panel → +10 days → Reset all work. The ask box shows a 404 banner (Mayank's route is missing).
+
+## Now (1 Dec)
+- The hardcoded numbers found on 24 Nov were replaced with real data in PR #5.
+- Fonts are bundled with @fontsource; nothing loads from Google Fonts.
+- New since: Fitbit card (`GoogleHealthCard.tsx`), voice picker (`VoiceControl.tsx`), daily check-in tests (`WorkspaceTests.tsx`), evidence links (`graph/sharedEvidence.ts`). See [[Latest Changes]].
+- `USE_MOCK = false`; the frontend calls `/api/...`, which Vite proxies to port 8000.
