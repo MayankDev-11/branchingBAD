@@ -44,7 +44,10 @@ export function useGoogleHealthStatus() {
   return { status, setStatus, refresh };
 }
 
-export const GoogleHealthCard: React.FC<{ result?: string | null }> = ({ result }) => {
+export const GoogleHealthCard: React.FC<{
+  result?: string | null;
+  onDataChanged?: () => Promise<void> | void;
+}> = ({ result, onDataChanged }) => {
   const { status, setStatus, refresh } = useGoogleHealthStatus();
   const [busy, setBusy] = useState<'connect' | 'sync' | 'disconnect' | null>(null);
   const [error, setError] = useState('');
@@ -76,6 +79,7 @@ export const GoogleHealthCard: React.FC<{ result?: string | null }> = ({ result 
     try {
       const last: GoogleHealthSync = await api.googleHealthSync();
       setStatus((s) => (s ? { ...s, last_sync: last } : s));
+      await onDataChanged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sync failed');
       refresh();
@@ -92,6 +96,7 @@ export const GoogleHealthCard: React.FC<{ result?: string | null }> = ({ result 
       await api.googleHealthDisconnect(deleteData);
       setConfirmDisconnect(false);
       await refresh();
+      if (deleteData) await onDataChanged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Disconnect failed');
     } finally {

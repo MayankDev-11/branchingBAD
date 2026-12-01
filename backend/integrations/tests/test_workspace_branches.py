@@ -1,5 +1,5 @@
 import json
-import sqlite3
+from backend.data.db import connect
 
 from fastapi.testclient import TestClient
 
@@ -17,8 +17,6 @@ DRAFT = {
 
 
 def test_branch_is_saved_visible_and_account_scoped(monkeypatch, tmp_path, fresh_store):
-    path = tmp_path / "workspace.db"
-    monkeypatch.setenv("ROOTTRACE_WORKSPACE_DB", str(path))
     with TestClient(app) as client:
         assert client.post("/api/branches", json=DRAFT).status_code == 401
         assert client.post("/api/auth/demo").status_code == 200
@@ -51,13 +49,12 @@ def test_branch_is_saved_visible_and_account_scoped(monkeypatch, tmp_path, fresh
         assert client.post("/api/auth/demo").status_code == 200
         assert client.get(f"/api/branches/{branch_id}").json()["title"] == DRAFT["title"]
 
-    with sqlite3.connect(path) as conn:
-        payload = conn.execute("SELECT payload FROM workspace_branches WHERE id = ?", (branch_id,)).fetchone()[0]
+    with connect("workspace") as conn:
+        payload = conn.execute("SELECT payload FROM workspace_branches WHERE id = %s", (branch_id,)).fetchone()[0]
     assert "Private transcript" not in payload
 
 
 def test_live_demo_starts_with_both_seeded_investigations(monkeypatch, tmp_path, fresh_store):
-    monkeypatch.setenv("ROOTTRACE_WORKSPACE_DB", str(tmp_path / "workspace.db"))
     with TestClient(app) as client:
         client.post("/api/auth/demo").raise_for_status()
         graph = client.get("/api/graph").raise_for_status().json()
@@ -71,7 +68,6 @@ def test_live_demo_starts_with_both_seeded_investigations(monkeypatch, tmp_path,
 
 
 def test_workspace_scores_only_when_the_outcome_is_tracked(monkeypatch, tmp_path, fresh_store):
-    monkeypatch.setenv("ROOTTRACE_WORKSPACE_DB", str(tmp_path / "workspace.db"))
     with TestClient(app) as client:
         assert client.post("/api/auth/demo").status_code == 200
         base = {**DRAFT, "branch_type": "investigation", "metrics": ["sleep_min"],
@@ -101,8 +97,6 @@ def test_workspace_scores_only_when_the_outcome_is_tracked(monkeypatch, tmp_path
 
 
 def test_existing_afternoon_branch_gets_unscored_factors_without_gemini(monkeypatch, tmp_path, fresh_store):
-    path = tmp_path / "workspace.db"
-    monkeypatch.setenv("ROOTTRACE_WORKSPACE_DB", str(path))
     monkeypatch.setenv("ROOTTRACE_AI_PROVIDER", "bedrock")
     with TestClient(app) as client:
         user = client.post("/api/auth/demo").json()["user"]
@@ -112,9 +106,9 @@ def test_existing_afternoon_branch_gets_unscored_factors_without_gemini(monkeypa
             "metrics": [], "hypotheses": [], "outcome": "auto",
         }
         branch_id = "br_custom_existing_afternoon"
-        with sqlite3.connect(path) as conn:
+        with connect("workspace") as conn:
             conn.execute(
-                "INSERT INTO workspace_branches (id, user_id, payload) VALUES (?, ?, ?)",
+                "INSERT INTO workspace_branches (id, user_id, payload) VALUES (%s, %s, %s)",
                 (branch_id, user["id"], json.dumps(payload)),
             )
         detail = client.get(f"/api/branches/{branch_id}").json()
@@ -131,7 +125,6 @@ def test_existing_afternoon_branch_gets_unscored_factors_without_gemini(monkeypa
 
 
 def test_workspace_transitions_keep_history_without_fabricating_factors(monkeypatch, tmp_path, fresh_store):
-    monkeypatch.setenv("ROOTTRACE_WORKSPACE_DB", str(tmp_path / "workspace.db"))
     with TestClient(app) as client:
         assert client.get("/api/branches/history").status_code == 401
         assert client.get("/api/knowledge").status_code == 401
@@ -184,7 +177,6 @@ def test_gemini_drafts_use_synthetic_evidence_and_keep_resolution_memory_local(m
 
     from backend.ai import gemini
 
-    monkeypatch.setenv("ROOTTRACE_WORKSPACE_DB", str(tmp_path / "workspace.db"))
     monkeypatch.setenv("ROOTTRACE_AI_PROVIDER", "gemini")
     monkeypatch.setenv("GEMINI_API_KEY", "mock-key")
 
@@ -295,7 +287,6 @@ def test_gemini_drafts_use_synthetic_evidence_and_keep_resolution_memory_local(m
 
 
 def test_workspace_links_metrics_without_manual_selection(monkeypatch, tmp_path, fresh_store):
-    monkeypatch.setenv("ROOTTRACE_WORKSPACE_DB", str(tmp_path / "workspace.db"))
     with TestClient(app) as client:
         client.post("/api/auth/demo").raise_for_status()
         base = {**DRAFT, "metrics": [], "hypotheses": []}

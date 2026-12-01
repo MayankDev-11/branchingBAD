@@ -10,7 +10,7 @@ Flow
    Health), stores the tokens ENCRYPTED, then runs a first `sync`.
 3. `sync` downloads the last 90 complete days: sleep from dataPoints:reconcile (one main sleep
    per night) and steps from dataPoints:dailyRollUp, and imports them as observations in this
-   user's own SQLite file, never the demo database. Like the Apple Health importer: raw values
+   user's own PostgreSQL schema, never the demo database. Like the Apple Health importer: raw values
    are kept in source_records, an existing (metric, day) is never edited (rule 5), and an
    implausible value is kept but excluded with a reason. Change detection then runs on it.
 
@@ -28,7 +28,7 @@ import hashlib
 import json
 import os
 import secrets
-import sqlite3
+from backend.data.db import Connection
 import time as clock
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
@@ -40,8 +40,9 @@ import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from dotenv import load_dotenv
 
-from backend.analysis.series import iso
-from backend.data.db import connect, dumps, init_schema, loads
+from backend.analysis.series import iso, to_date
+from backend.data import db
+from backend.data.db import connect, dumps, init_schema, initialize, loads, user_health_store
 from backend.data.import_apple_health import IST, PLAUSIBLE, _next_numbers, clean_source_name
 from backend.data.metrics import METRICS
 
@@ -65,9 +66,7 @@ RETRY_DELAYS = (1.0, 2.0)
 _sleep = clock.sleep  # replaced in tests
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_LINKS_DB = ROOT / "data" / "roottrace_connections.db"
 DEFAULT_KEY_FILE = ROOT / "data" / "secrets" / "token.key"
-DEFAULT_IMPORT_DIR = ROOT / "backend" / "data"
 
 NORMALIZATION = {
     "sleep_min": "Google Health sleep (reconcile, main sleep of the night) -> summary.minutesAsleep",
@@ -80,7 +79,7 @@ CREATE TABLE IF NOT EXISTS oauth_states (
     state       TEXT PRIMARY KEY,
     user_id     TEXT NOT NULL,
     verifier    TEXT NOT NULL,
-    created_at  REAL NOT NULL
+    created_at  DOUBLE PRECISION NOT NULL
 );
 CREATE TABLE IF NOT EXISTS google_health_links (
     user_id           TEXT PRIMARY KEY,
@@ -88,7 +87,7 @@ CREATE TABLE IF NOT EXISTS google_health_links (
     scopes            TEXT NOT NULL,
     refresh_token     TEXT,            -- Fernet-encrypted
     access_token      TEXT,            -- Fernet-encrypted
-    access_expires_at REAL NOT NULL DEFAULT 0,
+    access_expires_at DOUBLE PRECISION NOT NULL DEFAULT 0,
     linked_at         TEXT NOT NULL,
     last_sync_at      TEXT,
     last_sync         TEXT             -- JSON summary of the last sync
@@ -144,20 +143,15 @@ def configured() -> bool:
     return bool(s["client_id"] and s["client_secret"])
 
 
-def _links_db() -> sqlite3.Connection:
-    path = Path(os.environ.get("ROOTTRACE_CONNECTIONS_DB", DEFAULT_LINKS_DB))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = connect(path)
-    conn.executescript(LINK_SCHEMA)
+def _links_db() -> Connection:
+    conn = connect("connections")
+    initialize(conn, "oauth_states", LINK_SCHEMA)
+    conn.commit()
     return conn
 
 
-def import_db_path(user_id: str) -> Path:
-    """Each account gets its own file, so one person's Fitbit data never mixes with another's."""
-    folder = Path(os.environ.get("ROOTTRACE_GOOGLE_HEALTH_DIR", DEFAULT_IMPORT_DIR))
-    folder.mkdir(parents=True, exist_ok=True)
-    safe = "".join(c for c in user_id if c.isalnum() or c in "-_")[:64] or "user"
-    return folder / f"google_health_{safe}.db"
+def import_store(user_id: str) -> str:
+    return user_health_store(user_id)
 
 
 def _fernet() -> Fernet:
@@ -246,8 +240,8 @@ def start_url(user_id: str) -> str:
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     with closing(_links_db()) as conn, conn:
-        conn.execute("DELETE FROM oauth_states WHERE created_at < ?", (clock.time() - STATE_TTL_SECONDS,))
-        conn.execute("INSERT INTO oauth_states VALUES (?, ?, ?, ?)", (state, user_id, verifier, clock.time()))
+        conn.execute("DELETE FROM oauth_states WHERE created_at < %s", (clock.time() - STATE_TTL_SECONDS,))
+        conn.execute("INSERT INTO oauth_states VALUES (%s, %s, %s, %s)", (state, user_id, verifier, clock.time()))
     return (SIMULATED_AUTH_URL if is_simulated() else AUTH_URL) + "?" + urlencode({
         "client_id": s["client_id"],
         "redirect_uri": s["redirect_uri"],
@@ -265,8 +259,7 @@ def start_url(user_id: str) -> str:
 def finish(user_id: str, state: str, code: str) -> dict:
     """Handle Google's redirect: verify state, exchange the code, check identity, first sync."""
     with closing(_links_db()) as conn, conn:
-        row = conn.execute("SELECT * FROM oauth_states WHERE state = ?", (state,)).fetchone()
-        conn.execute("DELETE FROM oauth_states WHERE state = ?", (state,))
+        row = conn.execute("DELETE FROM oauth_states WHERE state = %s RETURNING *", (state,)).fetchone()
     if row is None or row["user_id"] != user_id or clock.time() - row["created_at"] > STATE_TTL_SECONDS:
         raise ConnectError("bad_state", "That sign-in link expired or wasn't started here. Press Connect again.")
 
@@ -299,12 +292,15 @@ def finish(user_id: str, state: str, code: str) -> dict:
         raise ConnectError("identity", "Google Health didn't confirm the account. Try again in a minute.", 502)
 
     with closing(_links_db()) as conn, conn:
-        old = conn.execute("SELECT refresh_token FROM google_health_links WHERE user_id = ?", (user_id,)).fetchone()
+        old = conn.execute("SELECT refresh_token FROM google_health_links WHERE user_id = %s", (user_id,)).fetchone()
         refresh = tokens.get("refresh_token") or (old and _open(old["refresh_token"]))
         conn.execute(
-            "INSERT OR REPLACE INTO google_health_links"
+            "INSERT INTO google_health_links"
             " (user_id, health_user_id, scopes, refresh_token, access_token, access_expires_at, linked_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            " VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (user_id) DO UPDATE SET "
+            "health_user_id=excluded.health_user_id, scopes=excluded.scopes, refresh_token=excluded.refresh_token, "
+            "access_token=excluded.access_token, access_expires_at=excluded.access_expires_at, "
+            "linked_at=excluded.linked_at, last_sync=NULL, last_sync_at=NULL",
             (user_id, identity.json().get("healthUserId"), " ".join(sorted(granted)), _seal(refresh),
              _seal(tokens["access_token"]), clock.time() + int(tokens.get("expires_in", 3600)), _now_iso()),
         )
@@ -317,7 +313,7 @@ def _auth(token: str) -> dict:
 
 def _access_token(user_id: str) -> tuple[str, set[str]]:
     with closing(_links_db()) as conn:
-        link = conn.execute("SELECT * FROM google_health_links WHERE user_id = ?", (user_id,)).fetchone()
+        link = conn.execute("SELECT * FROM google_health_links WHERE user_id = %s", (user_id,)).fetchone()
     if link is None:
         raise ConnectError("not_connected", "Google Health isn't connected for this account.", 409)
     scopes = set(link["scopes"].split())
@@ -338,12 +334,12 @@ def _access_token(user_id: str) -> tuple[str, set[str]]:
             # Revoked, or a Testing-mode refresh token past its 7 days: the user must sign in again.
             with closing(_links_db()) as conn, conn:
                 conn.execute("UPDATE google_health_links SET refresh_token = NULL, access_token = NULL"
-                             " WHERE user_id = ?", (user_id,))
+                             " WHERE user_id = %s", (user_id,))
         raise ConnectError("expired", "The Google sign-in expired. Press Connect again.", 401)
     tokens = response.json()
     with closing(_links_db()) as conn, conn:
         conn.execute(
-            "UPDATE google_health_links SET access_token = ?, access_expires_at = ? WHERE user_id = ?",
+            "UPDATE google_health_links SET access_token = %s, access_expires_at = %s WHERE user_id = %s",
             (_seal(tokens["access_token"]), clock.time() + int(tokens.get("expires_in", 3600)), user_id),
         )
     return tokens["access_token"], scopes
@@ -486,9 +482,10 @@ def _raise_for_api(response: httpx.Response, what: str) -> None:
 # Import into this user's own database
 # ---------------------------------------------------------------------------------------------
 
-def import_points(conn: sqlite3.Connection, nights: list[dict], steps: dict[date, int], imported_at: str) -> dict:
+def import_points(conn: Connection, nights: list[dict], steps: dict[date, int], imported_at: str) -> dict:
     """Write raw records + daily observations. Existing days are never changed (rule 5)."""
     init_schema(conn)
+    conn.execute("LOCK TABLE observations IN SHARE ROW EXCLUSIVE MODE")
     counters = _next_numbers(conn)
     existing = {(r[0], r[1]) for r in conn.execute("SELECT metric, date FROM observations")}
     added: dict[str, int] = {}
@@ -503,8 +500,8 @@ def import_points(conn: sqlite3.Connection, nights: list[dict], steps: dict[date
         source_id = "src_gh_" + hashlib.sha256(device.encode()).hexdigest()[:6]
         src = hashlib.sha256(f"{source_id}|{recorded_at}|{raw_type}|{raw_value}".encode()).hexdigest()
         conn.execute(
-            "INSERT OR IGNORE INTO source_records (id, source_id, source_file, device, raw_type, raw_value,"
-            " raw_unit, recorded_at, ended_at, imported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO source_records (id, source_id, source_file, device, raw_type, raw_value,"
+            " raw_unit, recorded_at, ended_at, imported_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
             (src, source_id, SOURCE_FILE, device, raw_type, raw_value, METRICS[metric].unit, recorded_at,
              ended_at, imported_at),
         )
@@ -514,7 +511,7 @@ def import_points(conn: sqlite3.Connection, nights: list[dict], steps: dict[date
         conn.execute(
             "INSERT INTO observations (id, source_record_id, metric, value, unit, date, time, device, source_id,"
             " source_file, data_quality, normalization, is_excluded, exclusion_reason)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (f"{m.prefix}_{counters[metric]:04d}", src, metric, float(value), m.unit, day.isoformat(), at_time,
              device, source_id, SOURCE_FILE, 1.0, NORMALIZATION[metric], int(reason is not None), reason),
         )
@@ -546,22 +543,22 @@ def sync(user_id: str, today: date | None = None) -> dict:
 
     from backend.analysis.change_detection import refresh_change_events
 
-    with closing(connect(import_db_path(user_id))) as conn, conn:
+    with closing(connect(import_store(user_id))) as conn, conn:
         result = import_points(conn, nights, steps, _now_iso())
         events = refresh_change_events(conn, last) if (nights or steps) else []
         summary = _summary(conn, result, events, first, last, scopes)
     with closing(_links_db()) as conn, conn:
-        conn.execute("UPDATE google_health_links SET last_sync_at = ?, last_sync = ? WHERE user_id = ?",
+        conn.execute("UPDATE google_health_links SET last_sync_at = %s, last_sync = %s WHERE user_id = %s",
                      (summary["synced_at"], dumps(summary), user_id))
     return summary
 
 
-def _summary(conn: sqlite3.Connection, result: dict, events: list[dict], first: date, last: date,
+def _summary(conn: Connection, result: dict, events: list[dict], first: date, last: date,
              scopes: set[str]) -> dict:
     def stats(metric: str) -> tuple[int, float | None]:
         row = conn.execute(
             "SELECT COUNT(*) AS n, AVG(value) AS avg FROM observations"
-            " WHERE metric = ? AND is_excluded = 0 AND date BETWEEN ? AND ?",
+            " WHERE metric = %s AND is_excluded = 0 AND date BETWEEN %s AND %s",
             (metric, first.isoformat(), last.isoformat()),
         ).fetchone()
         return int(row["n"]), (round(row["avg"], 1) if row["avg"] is not None else None)
@@ -572,7 +569,7 @@ def _summary(conn: sqlite3.Connection, result: dict, events: list[dict], first: 
     for d in range(6, -1, -1):
         day = (last - timedelta(days=d)).isoformat()
         rows = {r["metric"]: r for r in conn.execute(
-            "SELECT id, metric, value FROM observations WHERE date = ? AND metric IN ('sleep_min', 'steps')"
+            "SELECT id, metric, value FROM observations WHERE date = %s AND metric IN ('sleep_min', 'steps')"
             " AND is_excluded = 0", (day,))}
         recent.append({
             "date": day,
@@ -599,7 +596,7 @@ def _summary(conn: sqlite3.Connection, result: dict, events: list[dict], first: 
 
 def status(user_id: str) -> dict:
     with closing(_links_db()) as conn:
-        link = conn.execute("SELECT * FROM google_health_links WHERE user_id = ?", (user_id,)).fetchone()
+        link = conn.execute("SELECT * FROM google_health_links WHERE user_id = %s", (user_id,)).fetchone()
     connected = bool(link and link["refresh_token"])
     return {
         "configured": configured(),
@@ -614,7 +611,7 @@ def status(user_id: str) -> dict:
 def disconnect(user_id: str, delete_data: bool = False) -> dict:
     """Revoke Google's tokens and forget them. Imported data stays unless `delete_data`."""
     with closing(_links_db()) as conn:
-        link = conn.execute("SELECT * FROM google_health_links WHERE user_id = ?", (user_id,)).fetchone()
+        link = conn.execute("SELECT * FROM google_health_links WHERE user_id = %s", (user_id,)).fetchone()
     if link is not None:
         token = _open(link["refresh_token"]) or _open(link["access_token"])
         if token:
@@ -623,12 +620,30 @@ def disconnect(user_id: str, delete_data: bool = False) -> dict:
             except ConnectError:
                 pass  # forgetting the token locally still signs the user out here
         with closing(_links_db()) as conn, conn:
-            conn.execute("DELETE FROM google_health_links WHERE user_id = ?", (user_id,))
+            conn.execute("DELETE FROM google_health_links WHERE user_id = %s", (user_id,))
     deleted = False
     if delete_data:
-        path = import_db_path(user_id)
-        for suffix in ("", "-wal", "-shm", "-journal"):
-            Path(f"{path}{suffix}").unlink(missing_ok=True)
+        store_name = import_store(user_id)
+        namespace = db.schema_name(store_name)
+        with closing(_links_db()) as conn:
+            exists = conn.execute("SELECT to_regnamespace(%s)", (namespace,)).fetchone()[0] is not None
+        if exists:
+            from backend.analysis.change_detection import refresh_change_events
+
+            with closing(connect(store_name)) as conn, conn:
+                if conn.execute("SELECT to_regclass('observations')").fetchone()[0] is not None:
+                    conn.execute(
+                        "DELETE FROM evidence WHERE observation_id IN "
+                        "(SELECT id FROM observations WHERE source_file = %s)",
+                        (SOURCE_FILE,),
+                    )
+                    conn.execute("DELETE FROM observations WHERE source_file = %s", (SOURCE_FILE,))
+                    conn.execute("DELETE FROM source_records WHERE source_file = %s", (SOURCE_FILE,))
+                    last = conn.execute("SELECT MAX(date) FROM observations").fetchone()[0]
+                    if last:
+                        refresh_change_events(conn, to_date(last))
+                    else:
+                        conn.execute("DELETE FROM change_events")
         deleted = True
     return {"connected": False, "data_deleted": deleted}
 

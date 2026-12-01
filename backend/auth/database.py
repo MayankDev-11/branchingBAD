@@ -1,16 +1,8 @@
-"""Login database: users and sessions only. Kept apart from the health data (backend/data/roottrace.db).
-
-File: $ROOTTRACE_AUTH_DB_PATH, or backend/data/roottrace_auth.db (git-ignored by *.db).
-"""
-
-import os
-import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Iterator
 
-DEFAULT_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "roottrace_auth.db"
+from backend.data.db import Connection, connect, initialize
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -34,33 +26,13 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
 """
 
-# Paths whose tables already exist in this process, so the schema runs once per file.
-_ready: set[str] = set()
-
-
-def get_db_path() -> Path:
-    custom = os.getenv("ROOTTRACE_AUTH_DB_PATH")
-    return Path(custom) if custom else DEFAULT_DB_PATH
-
-
 @contextmanager
-def get_connection() -> Iterator[sqlite3.Connection]:
-    db_path = get_db_path()
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path), timeout=10.0)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON;")
-    conn.execute("PRAGMA journal_mode = WAL;")
-    if str(db_path) not in _ready:
-        # Created lazily as well as at startup, so a TestClient without lifespan still works.
-        conn.executescript(SCHEMA)
-        _ready.add(str(db_path))
+def get_connection() -> Iterator[Connection]:
+    conn = connect("auth")
     try:
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
+        initialize(conn, "users", SCHEMA)
+        with conn:
+            yield conn
     finally:
         conn.close()
 

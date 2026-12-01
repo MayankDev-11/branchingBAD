@@ -1,6 +1,6 @@
 """Apple Health importer: export.xml (or the export.zip it comes in) -> source_records + observations.
 
-    python -m backend.data.import_apple_health path/to/export.zip --db backend/data/my_health.db --detect
+    python -m backend.data.import_apple_health path/to/export.zip --detect
 
 How it works:
 - The file is streamed with iterparse, so a multi-GB export never sits in memory.
@@ -21,7 +21,7 @@ import argparse
 import hashlib
 import math
 import re
-import sqlite3
+from backend.data.db import Connection
 import zipfile
 from collections import defaultdict
 from contextlib import contextmanager
@@ -314,21 +314,22 @@ def merged_minutes(intervals: list[tuple[datetime, datetime]]) -> float:
     return total / 60
 
 
-def _next_numbers(conn: sqlite3.Connection) -> dict[str, int]:
+def _next_numbers(conn: Connection) -> dict[str, int]:
     counters = {}
     for metric, m in METRICS.items():
         row = conn.execute(
-            "SELECT MAX(CAST(substr(id, ?) AS INTEGER)) FROM observations WHERE id LIKE ?",
+            "SELECT MAX(CAST(substr(id, %s) AS INTEGER)) FROM observations WHERE id LIKE %s",
             (len(m.prefix) + 2, f"{m.prefix}_%"),
         ).fetchone()
         counters[metric] = (row[0] or 0) + 1
     return counters
 
 
-def import_export(conn: sqlite3.Connection, path: str | Path, imported_at: str | None = None) -> ImportSummary:
+def import_export(conn: Connection, path: str | Path, imported_at: str | None = None) -> ImportSummary:
     """Import one Apple Health export into an open database. The caller commits."""
     path = Path(path)
     init_schema(conn)
+    conn.execute("LOCK TABLE observations IN SHARE ROW EXCLUSIVE MODE")
     imported_at = imported_at or datetime.now(IST).replace(microsecond=0).isoformat()
     # Store only the file name, never the folder (it can contain the user's name).
     collector = Collector("export.xml", imported_at)
@@ -379,7 +380,7 @@ def import_export(conn: sqlite3.Connection, path: str | Path, imported_at: str |
         conn.execute(
             "INSERT INTO observations (id, source_record_id, metric, value, unit, date, time, device, source_id,"
             " source_file, data_quality, normalization, is_excluded, exclusion_reason)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (obs_id, row["src_id"], row["metric"], float(row["value"]), m.unit, day, row["time"], row["device"],
              source_id_for(row["device"]), collector.source_file, row["quality"], row["normalization"],
              int(reason is not None), reason),
@@ -394,26 +395,23 @@ def import_export(conn: sqlite3.Connection, path: str | Path, imported_at: str |
     return summary
 
 
-def _flush_raw(conn: sqlite3.Connection, collector: Collector) -> int:
-    before = conn.total_changes
-    conn.executemany(
-        "INSERT OR IGNORE INTO source_records (id, source_id, source_file, device, raw_type, raw_value, raw_unit,"
-        " recorded_at, ended_at, imported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+def _flush_raw(conn: Connection, collector: Collector) -> int:
+    inserted = conn.executemany(
+        "INSERT INTO source_records (id, source_id, source_file, device, raw_type, raw_value, raw_unit,"
+        " recorded_at, ended_at, imported_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
         collector.raw,
     )
     collector.raw.clear()
-    return conn.total_changes - before
+    return inserted.rowcount
 
 
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="Import an Apple Health export into a RootTrace database.")
     parser.add_argument("export", help="export.zip or export.xml from the Health app (Profile > Export All Health Data)")
-    parser.add_argument("--db", default=str(Path(__file__).with_name("apple_health.db")),
-                        help="SQLite file to write (default: backend/data/apple_health.db, git-ignored)")
     parser.add_argument("--detect", action="store_true", help="run change detection on the imported days")
     args = parser.parse_args(argv)
 
-    conn = connect(args.db)
+    conn = connect("apple_cli")
     try:
         summary = import_export(conn, args.export)
         conn.commit()

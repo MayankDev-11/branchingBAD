@@ -2,46 +2,49 @@
 
 /api/insights carries every number on the Insights, Profile and Data & help pages (rule 9).
 /api/import/apple-health runs the Apple Health importer on an uploaded export.zip / export.xml.
-The import goes into its own database (backend/data/apple_health.db, git-ignored), never the
+The import goes into its own per-account PostgreSQL schema, never the
 demo one, so the demo story stays the same however many files are uploaded.
 """
 
-import os
 import shutil
 import tempfile
 import threading
 import zipfile
 from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
 from defusedxml.common import DefusedXmlException
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import Depends, APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
+from backend.analysis.change_detection import refresh_change_events
 from backend.analysis.insights import build_insights
-from backend.data.db import connect
+from backend.auth.dependencies import CurrentUser, get_current_user
+from backend.data.db import connect, user_health_store
 from backend.data.import_apple_health import import_export
-from backend.data.store import store
+from backend.data.store import health_connection
 
 router = APIRouter(prefix="/api", tags=["insights"])
 
 MAX_UPLOAD_BYTES = 2 * 1024**3  # 2 GB: big multi-year exports are a few hundred MB zipped
-IMPORT_DB = Path(__file__).resolve().parents[1] / "data" / "apple_health.db"
 _IMPORT_LOCK = threading.Lock()
 
 
 @router.get("/insights")
-def get_insights() -> dict:
-    with store.connection() as conn:
-        return build_insights(conn, store.clock, store.range_start)
+def get_insights(user: CurrentUser = Depends(get_current_user)) -> dict:
+    with health_connection(user) as (conn, clock, range_start):
+        return build_insights(conn, clock, range_start)
 
 
-def _import(path: Path) -> dict:
+def _import(path: Path, user_id: str) -> dict:
     with _IMPORT_LOCK:
-        conn = connect(os.environ.get("ROOTTRACE_IMPORT_DB", IMPORT_DB))
+        conn = connect(user_health_store(user_id))
         try:
             summary = import_export(conn, path)
+            if summary.last_date:
+                refresh_change_events(conn, date.fromisoformat(summary.last_date))
             conn.commit()
             return asdict(summary)
         finally:
@@ -49,7 +52,7 @@ def _import(path: Path) -> dict:
 
 
 @router.post("/import/apple-health")
-async def import_apple_health(request: Request, filename: str = "export.zip") -> dict:
+async def import_apple_health(request: Request, user: CurrentUser = Depends(get_current_user), filename: str = "export.zip") -> dict:
     """Body: the raw bytes of export.zip or export.xml (not multipart). ?filename= gives the type."""
     suffix = Path(filename).suffix.lower()
     if suffix not in (".zip", ".xml"):
@@ -67,7 +70,7 @@ async def import_apple_health(request: Request, filename: str = "export.zip") ->
         if size == 0:
             raise HTTPException(400, "The file is empty")
         try:
-            summary = await run_in_threadpool(_import, path)
+            summary = await run_in_threadpool(_import, path, user.id)
         except (ValueError, zipfile.BadZipFile, ParseError, DefusedXmlException) as exc:
             raise HTTPException(400, f"Could not read this export: {exc}") from exc
         except Exception:

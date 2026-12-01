@@ -43,7 +43,7 @@ Stop the existing backend if it is running, then start the combined app on port 
 
 The Vite dev server still runs on port 5173. Open the Judge Demo and use the Ask box in an investigation. The weekly report and Obsidian ZIP are available at the following same-origin URLs after sign-in.
 
-- `/api/report/weekly` supplies five Python-generated report lines and an audio URL. Cached audio stays under the git-ignored `data/uploads/weekly-audio/`.
+- `/api/report/weekly` supplies five Python-generated report lines and an audio URL. Cached audio is stored in the PostgreSQL audio schema (`weekly_audio`).
 - `/api/export/obsidian` downloads a ZIP. Extract it and open the extracted directory as an Obsidian vault. Start at `RootTrace.md`.
 - The existing frontend exposes its own audio brief and single-file Markdown export. The new weekly report and ZIP endpoints can be opened directly after sign-in.
 
@@ -52,9 +52,8 @@ Run the mocked tests with `.venv/bin/python -m pytest backend/integrations/tests
 ## New Branch
 
 Use **New Branch** in the signed-in dashboard, choose an investigation or habit, and
-submit a manual or voice draft. Saved branches are stored per account in the SQLite
-workspace database (`data/roottrace_workspace.db`, overridable with
-`ROOTTRACE_WORKSPACE_DB`). They stay visible after reload or a demo clock reset.
+submit a manual or voice draft. Saved branches are stored per account in the PostgreSQL
+workspace schema. They stay visible after reload or a demo clock reset.
 The shared Judge Demo login uses one shared demo account.
 
 RootTrace links relevant tracked metrics from the question. Choose an outcome or
@@ -89,7 +88,7 @@ ten percentage points is inconclusive. This comparison measures association.
 Test plans, observations, and results stay in the signed-in user's local workspace.
 Closing a branch ends its active test and retains the recorded observations.
 
-Resolving a branch adds its note to `workspace_knowledge` in the same SQLite
+Resolving a branch adds its note to `workspace_knowledge` in the same PostgreSQL
 workspace database. The first use backfills previously resolved branches.
 `GET /api/knowledge` lists entries for the signed-in account, newest first.
 Each entry has `id` (the branch ID), `topic`, `title`, `date`, and `note`.

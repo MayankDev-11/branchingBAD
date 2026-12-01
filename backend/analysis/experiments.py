@@ -10,7 +10,7 @@ Criterion kinds: count_days (metric beats a threshold on at least N days), mean_
   insufficient_data  adherence under 70% or fewer than 7 days with data ("not enough data")
 """
 
-import sqlite3
+from backend.data.db import Connection
 from datetime import datetime, timezone
 
 from backend.analysis.baselines import get_baseline
@@ -34,26 +34,26 @@ def window(exp) -> tuple:
     return start, start + days(int(exp["duration_days"]) - 1)
 
 
-def branch_window(conn: sqlite3.Connection, branch, clock) -> tuple:
+def branch_window(conn: Connection, branch, clock) -> tuple:
     """The period a branch's patterns are measured over: from its change event (or 30 days
     before the question) up to the day before its experiment starts (or the clock)."""
     clock = to_date(clock)
     start = to_date(branch["start_date"]) - days(30)
     if branch["change_event_id"]:
-        ce = conn.execute("SELECT date FROM change_events WHERE id = ?", (branch["change_event_id"],)).fetchone()
+        ce = conn.execute("SELECT date FROM change_events WHERE id = %s", (branch["change_event_id"],)).fetchone()
         if ce:
             start = to_date(ce["date"])
     first = conn.execute("SELECT MIN(date) AS d FROM observations").fetchone()["d"]
     if first and to_date(first) > start:
         start = to_date(first)
     end = clock
-    exp = conn.execute("SELECT start_date FROM experiments WHERE branch_id = ?", (branch["id"],)).fetchone()
+    exp = conn.execute("SELECT start_date FROM experiments WHERE branch_id = %s", (branch["id"],)).fetchone()
     if exp and to_date(exp["start_date"]) <= clock:
         end = to_date(exp["start_date"]) - days(1)
     return start, max(start, end)
 
 
-def progress(conn: sqlite3.Connection, exp, clock) -> dict:
+def progress(conn: Connection, exp, clock) -> dict:
     """Days elapsed and adherence so far (never looking past the clock)."""
     start, end = window(exp)
     last = min(to_date(clock), end)
@@ -74,7 +74,7 @@ def progress(conn: sqlite3.Connection, exp, clock) -> dict:
     }
 
 
-def evaluate(conn: sqlite3.Connection, exp, clock) -> dict:
+def evaluate(conn: Connection, exp, clock) -> dict:
     """Score a finished experiment against its locked criterion."""
     start, end = window(exp)
     crit = loads(exp["criterion"])
@@ -110,9 +110,9 @@ def evaluate(conn: sqlite3.Connection, exp, clock) -> dict:
     return out
 
 
-def lock_experiment(conn: sqlite3.Connection, exp_id: str, clock, locked_at: str | None = None):
+def lock_experiment(conn: Connection, exp_id: str, clock, locked_at: str | None = None):
     """Freeze the baseline and lock the criterion. The database trigger keeps it locked forever."""
-    exp = conn.execute("SELECT * FROM experiments WHERE id = ?", (exp_id,)).fetchone()
+    exp = conn.execute("SELECT * FROM experiments WHERE id = %s", (exp_id,)).fetchone()
     if exp is None:
         raise ExperimentError(404, f"Experiment '{exp_id}' not found")
     if exp["locked"]:
@@ -126,13 +126,13 @@ def lock_experiment(conn: sqlite3.Connection, exp_id: str, clock, locked_at: str
         raise ExperimentError(409, "Not enough data yet for a baseline: log at least 7 days first")
     locked_at = locked_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     conn.execute(
-        "UPDATE experiments SET frozen_baseline = ?, locked = 1, locked_at = ?, status = 'active' WHERE id = ?",
+        "UPDATE experiments SET frozen_baseline = %s, locked = 1, locked_at = %s, status = 'active' WHERE id = %s",
         (dumps(baseline), locked_at, exp_id),
     )
-    return conn.execute("SELECT * FROM experiments WHERE id = ?", (exp_id,)).fetchone()
+    return conn.execute("SELECT * FROM experiments WHERE id = %s", (exp_id,)).fetchone()
 
 
-def conclude_finished(conn: sqlite3.Connection, clock) -> list[str]:
+def conclude_finished(conn: Connection, clock) -> list[str]:
     """Decide every locked experiment whose last day has passed; close its branch and save the lesson."""
     clock = to_date(clock)
     concluded = []
@@ -142,14 +142,14 @@ def conclude_finished(conn: sqlite3.Connection, clock) -> list[str]:
         if clock < end:
             continue
         outcome = evaluate(conn, exp, clock)
-        branch = conn.execute("SELECT * FROM branches WHERE id = ?", (exp["branch_id"],)).fetchone()
+        branch = conn.execute("SELECT * FROM branches WHERE id = %s", (exp["branch_id"],)).fetchone()
         outcome.update(_context(conn, exp, branch, clock, outcome))
         result = outcome["result"]
-        conn.execute("UPDATE experiments SET status = ?, outcome = ? WHERE id = ?", (result, dumps(outcome), exp["id"]))
+        conn.execute("UPDATE experiments SET status = %s, outcome = %s WHERE id = %s", (result, dumps(outcome), exp["id"]))
 
         when = iso(min(clock, end + days(1)))
         branch_status = "inconclusive" if result == "insufficient_data" else "concluded"
-        conn.execute("UPDATE branches SET status = ?, end_date = ? WHERE id = ?", (branch_status, when, branch["id"]))
+        conn.execute("UPDATE branches SET status = %s, end_date = %s WHERE id = %s", (branch_status, when, branch["id"]))
         template = loads(exp["knowledge_template"], {}).get(result)
         if template:
             n = conn.execute("SELECT COUNT(*) AS c FROM knowledge").fetchone()["c"]
@@ -159,7 +159,7 @@ def conclude_finished(conn: sqlite3.Connection, clock) -> list[str]:
             )
             conn.execute(
                 "INSERT INTO knowledge (id, branch_id, experiment_id, date, statement, confidence, record_ids)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                " VALUES (%s, %s, %s, %s, %s, %s, %s)",
                 (f"kn_{n + 1}", branch["id"], exp["id"], when, template.format(**outcome), confidence,
                  dumps(outcome["record_ids"][:10])),
             )
@@ -178,7 +178,7 @@ def _context(conn, exp, branch, clock, outcome) -> dict:
     bad = OPS[branch["outcome_op"]](vals, branch["outcome_threshold"])
     ctx["bad_before"] = int(bad[vals.index < str(start)].sum())
     ctx["bad_during"] = int(bad[vals.index >= str(start)].sum())
-    hyp = conn.execute("SELECT * FROM hypotheses WHERE id = ?", (exp["hypothesis_id"],)).fetchone()
+    hyp = conn.execute("SELECT * FROM hypotheses WHERE id = %s", (exp["hypothesis_id"],)).fetchone()
     w_start, w_end = branch_window(conn, branch, clock)
     pattern = find_patterns(conn, dict(branch), [dict(hyp)], w_start, w_end)[0]
     if pattern["effect"] is not None:

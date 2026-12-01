@@ -25,3 +25,14 @@ Read `CONTEXT.md` first. It holds the product summary, the rules, folder ownersh
 
 - Stay in `frontend/`. Keep `src/contracts/` identical to `contracts/`. Load data only through `src/api.ts`.
 - The fixes listed under "Status on 24 Nov" in `CONTEXT.md` come first.
+
+## Obsidian Notes Workflow (`notes/`) — All Agents (This Project Only)
+
+- **Refer to `notes/` for missing context:** The team maintains an Obsidian vault in `notes/`. For any reference, history, design decision, or missing context, read `notes/` (start with `notes/00 Home.md`, `notes/Status and Next Steps.md`, `notes/Hackathon Plan.md`, and `notes/Latest Changes.md`). If a note conflicts with the code or `contracts/`, the code and `contracts/` win.
+- **Always update notes after a system or big task:** After completing any system, major feature, or big task, always update the relevant notes in `notes/` (`Session Log`, `Status and Next Steps`, `Decisions and Fixes Log`, and any affected topic note). Never put secrets, `.env` values, API keys, or personal data in `notes/` (the repo is public).
+- **Rename in place with your author suffix while working locally (`_P`, `_M`, `_S`) — do NOT create copies:** Three people are coding in parallel. When updating an existing note locally, **rename** it to add the author's suffix right before `.md` (e.g., rename `notes/Status and Next Steps.md` → `notes/Status and Next Steps_P.md`) and update only that renamed file locally (never keep duplicate copies of the same note):
+  - **Parikshit:** `_P` (e.g., `notes/Status and Next Steps_P.md`)
+  - **Mayank:** `_M` (e.g., `notes/Status and Next Steps_M.md`)
+  - **Satwik:** `_S` (e.g., `notes/Status and Next Steps_S.md`)
+- **Before pushing `notes/` to the repo:** Pull/fetch the latest `notes/` from the repo, merge your local `_P` / `_M` / `_S` changes into the latest unsuffixed canonical note files, remove the `_P` / `_M` / `_S` suffixed files, and then push.
+- **Project scope & final evaluation reminder:** These `_P` / `_M` / `_S` rules apply **only to this project (RootTrace / BranchingBAD)**, not other projects. `notes/` is temporary working documentation and will be removed from the repo before final judge evaluation.

@@ -247,7 +247,6 @@ def test_transcribe_auto_detects_and_translates_non_english(monkeypatch):
 def test_weekly_report_uses_eleven_v4_turbo_by_default(monkeypatch, tmp_path):
     monkeypatch.setenv("ELEVENLABS_API_KEY", "mock-elevenlabs-key")
     monkeypatch.setenv("ELEVENLABS_TTS_MODEL", "")
-    monkeypatch.setattr(weekly, "CACHE", tmp_path)
     monkeypatch.setattr(weekly, "report_lines", lambda: [{"text": "Sleep summary line", "record_ids": ["sl_0071"]}])
     seen_payloads = []
 

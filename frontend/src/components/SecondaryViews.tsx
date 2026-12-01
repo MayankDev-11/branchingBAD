@@ -93,9 +93,12 @@ export const ProfileView: React.FC<{
     .join('')
     .slice(0, 2)
     .toUpperCase();
-  const appleCount = sourceCount(insights, 'apple_health_export.xml', 'screen_time_export.csv');
+  const appleCount = sourceCount(insights, 'export.xml', 'apple_health_export.xml', 'screen_time_export.csv');
   const { status: google } = useGoogleHealthStatus();
   const manualCount = sourceCount(insights, 'manual_checkins.sqlite');
+  const isDemo = Boolean(user?.is_demo);
+  const appleConnected = isDemo ? isDataConnected : appleCount > 0;
+  const manualConnected = isDemo ? isDataConnected : manualCount > 0;
 
   return (
   <div className="h-full overflow-y-auto p-7 max-w-5xl mx-auto space-y-6">
@@ -162,9 +165,11 @@ export const ProfileView: React.FC<{
           {
             icon: <Smartphone className="w-5 h-5 text-branchOpen" />,
             name: 'Apple Health Export',
-            status: isDataConnected ? `Connected · ${appleCount.toLocaleString()} records` : 'Disconnected',
-            detail: 'apple_health_export.xml + Screen Time · iPhone 15 Pro (owner name scrubbed)',
-            connected: isDataConnected,
+            status: appleConnected ? `Connected · ${appleCount.toLocaleString()} records` : 'Not imported · upload in Data & help',
+            detail: isDemo
+              ? 'apple_health_export.xml + Screen Time · iPhone 15 Pro (owner name scrubbed)'
+              : 'export.zip or export.xml · owner name, birth date & GPS stripped on import',
+            connected: appleConnected,
           },
           {
             icon: <Watch className="w-5 h-5 text-subCyan" />,
@@ -182,9 +187,9 @@ export const ProfileView: React.FC<{
           {
             icon: <CheckCircle2 className="w-5 h-5 text-ok" />,
             name: 'Manual & ElevenLabs Voice',
-            status: isDataConnected ? `Active · ${manualCount.toLocaleString()} logs` : 'Paused',
+            status: manualConnected ? `Active · ${manualCount.toLocaleString()} logs` : 'No manual logs yet',
             detail: 'Headache, hydration, mood & voice branch check-ins',
-            connected: isDataConnected,
+            connected: manualConnected,
           },
         ].map((acc) => (
           <div
@@ -283,17 +288,18 @@ export const ConnectDataView: React.FC<{
   totalRecords: number;
   insights: InsightsResponse | null;
   isDataConnected: boolean;
+  isDemo?: boolean;
   onReloadDemo: () => void;
+  onDataChanged?: () => Promise<void> | void;
   // Result code from Google's sign-in redirect (?connect=google&result=...), shown once.
   googleResult?: string | null;
-}> = ({ totalRecords, insights, isDataConnected, onReloadDemo, googleResult }) => {
+}> = ({ totalRecords, insights, isDataConnected, isDemo = false, onReloadDemo, onDataChanged, googleResult }) => {
   const [uploadState, setUploadState] = useState<'idle' | 'processing' | 'done' | 'error'>('idle');
   const [lastFile, setLastFile] = useState('');
   const [importResult, setImportResult] = useState<ImportSummary | null>(null);
   const [uploadError, setUploadError] = useState('');
 
   // Runs the real Apple Health importer on the server (POST /api/import/apple-health).
-  // It writes to its own database, so the demo graph and its numbers stay as they are.
   const handleFile = async (file?: File) => {
     if (!file) return;
     setLastFile(file.name);
@@ -302,6 +308,7 @@ export const ConnectDataView: React.FC<{
     setUploadError('');
     try {
       setImportResult(await api.importAppleHealth(file));
+      await onDataChanged?.();
       setUploadState('done');
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Upload failed');
@@ -335,7 +342,7 @@ export const ConnectDataView: React.FC<{
             Uploaded Data Coverage &amp; Help Center
           </h1>
         </div>
-        {!isDataConnected && (
+        {isDemo && !isDataConnected && (
           <button
             type="button"
             onClick={onReloadDemo}
@@ -371,7 +378,7 @@ export const ConnectDataView: React.FC<{
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: 'var(--sub-cyan)' }} />
-                Manual check-ins + Screen Time
+                {isDemo ? 'Manual check-ins + Screen Time' : 'Fitbit / Google Health + Manual'}
               </span>
             </div>
           </div>
@@ -505,7 +512,9 @@ export const ConnectDataView: React.FC<{
               Choose export.zip or export.xml
             </span>
             <span className="mt-1 font-mono text-[10.5px] text-t3 text-center">
-              Stream-parsed · saved to its own private database, separate from the demo
+              {isDemo
+                ? 'Stream-parsed · saved to its own private schema, separate from the demo'
+                : 'Stream-parsed · saved directly to your account store in PostgreSQL'}
             </span>
             <input
               type="file"
@@ -570,7 +579,7 @@ export const ConnectDataView: React.FC<{
           )}
         </div>
 
-        <GoogleHealthCard result={googleResult} />
+        <GoogleHealthCard result={googleResult} onDataChanged={onDataChanged} />
       </div>
 
       {/* 3. HELP CENTER: STEP-BY-STEP EXPORT GUIDES */}
@@ -642,12 +651,13 @@ const PRIVACY_FAQS = [
 export const PrivacyView: React.FC<{
   theme: ThemeMode;
   isDataConnected: boolean;
+  isDemo?: boolean;
   onThemeChange: (t: ThemeMode) => void;
   onInspectPayload: () => void;
   onDeleteAllData: () => void;
   onReloadDemo: () => void;
   getExportMarkdown: () => string;
-}> = ({ theme, isDataConnected, onThemeChange, onInspectPayload, onDeleteAllData, onReloadDemo, getExportMarkdown }) => {
+}> = ({ theme, isDataConnected, isDemo = false, onThemeChange, onInspectPayload, onDeleteAllData, onReloadDemo, getExportMarkdown }) => {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [exportedNote, setExportedNote] = useState(false);
@@ -866,70 +876,72 @@ export const PrivacyView: React.FC<{
           </div>
         </div>
 
-        <div
-          className="rounded-2xl p-5 flex flex-col justify-between gap-3"
-          style={{
-            backgroundColor: 'rgba(255, 77, 109, 0.06)',
-            border: '1px solid rgba(255, 77, 109, 0.28)',
-          }}
-        >
-          <div>
-            <div className="flex items-center gap-2 font-mono text-[10.5px] font-bold text-change">
-              <AlertTriangle className="w-4 h-4" />
-              <span>LOCAL VIEW · RESET DEMO STATE</span>
+        {isDemo && (
+          <div
+            className="rounded-2xl p-5 flex flex-col justify-between gap-3"
+            style={{
+              backgroundColor: 'rgba(255, 77, 109, 0.06)',
+              border: '1px solid rgba(255, 77, 109, 0.28)',
+            }}
+          >
+            <div>
+              <div className="flex items-center gap-2 font-mono text-[10.5px] font-bold text-change">
+                <AlertTriangle className="w-4 h-4" />
+                <span>LOCAL VIEW · RESET DEMO STATE</span>
+              </div>
+              <p className="mt-1 text-[12px] text-t2">
+                Disconnects the active demo dataset in this browser view without altering server databases.
+              </p>
             </div>
-            <p className="mt-1 text-[12px] text-t2">
-              Disconnects the active demo dataset in this browser view without altering server databases.
-            </p>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {!isDataConnected ? (
-              <button
-                type="button"
-                onClick={onReloadDemo}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12px] font-semibold"
-                style={{ backgroundColor: 'var(--trunk)', color: 'var(--btn-ink)' }}
-              >
-                <RotateCcw className="w-3.5 h-3.5" /> Restore 90-Day Demo Data
-              </button>
-            ) : !confirmDelete ? (
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(true)}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[12px] font-semibold text-change"
-                style={{
-                  backgroundColor: 'rgba(255, 77, 109, 0.12)',
-                  border: '1px solid rgba(255, 77, 109, 0.42)',
-                }}
-              >
-                <Trash2 className="w-3.5 h-3.5" /> Disconnect local view
-              </button>
-            ) : (
-              <>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {!isDataConnected ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    onDeleteAllData();
-                    setConfirmDelete(false);
+                  onClick={onReloadDemo}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12px] font-semibold"
+                  style={{ backgroundColor: 'var(--trunk)', color: 'var(--btn-ink)' }}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> Restore 90-Day Demo Data
+                </button>
+              ) : !confirmDelete ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[12px] font-semibold text-change"
+                  style={{
+                    backgroundColor: 'rgba(255, 77, 109, 0.12)',
+                    border: '1px solid rgba(255, 77, 109, 0.42)',
                   }}
-                  className="px-4 py-2 rounded-xl text-[12px] font-semibold text-white"
-                  style={{ backgroundColor: 'var(--change)' }}
                 >
-                  Confirm Disconnect View
+                  <Trash2 className="w-3.5 h-3.5" /> Disconnect local view
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(false)}
-                  className="px-3 py-2 rounded-xl text-[12px] text-t2"
-                  style={{ backgroundColor: 'var(--s2)' }}
-                >
-                  Cancel
-                </button>
-              </>
-            )}
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDeleteAllData();
+                      setConfirmDelete(false);
+                    }}
+                    className="px-4 py-2 rounded-xl text-[12px] font-semibold text-white"
+                    style={{ backgroundColor: 'var(--change)' }}
+                  >
+                    Confirm Disconnect View
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="px-3 py-2 rounded-xl text-[12px] text-t2"
+                    style={{ backgroundColor: 'var(--s2)' }}
+                  >
+                    Cancel
+                  </button>
+                </>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

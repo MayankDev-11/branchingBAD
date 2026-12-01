@@ -10,7 +10,7 @@ followed short nights but only 1 of 5 headache-free days did: 100 x (0.8 - 0.2) 
 With fewer than 10 days or fewer than 3 bad days there are no claims: "not enough data yet".
 """
 
-import sqlite3
+from backend.data.db import Connection
 
 import pandas as pd
 
@@ -35,7 +35,7 @@ def fmt(metric: str, value: float) -> str:
     return f"{value:.1f}"
 
 
-def summarize_metric(conn: sqlite3.Connection, metric: str, start, end) -> dict:
+def summarize_metric(conn: Connection, metric: str, start, end) -> dict:
     """Average, spread and count of a metric over a period, with the record ids behind them."""
     values, ids = load_series(conn, metric, start, end)
     out = {"metric": metric, "start": iso(start), "end": iso(end), "count": int(len(values)), "record_ids": ids.tolist()}
@@ -52,7 +52,7 @@ def summarize_metric(conn: sqlite3.Connection, metric: str, start, end) -> dict:
     return out
 
 
-def compare_periods(conn: sqlite3.Connection, metric: str, period_a: tuple, period_b: tuple) -> dict:
+def compare_periods(conn: Connection, metric: str, period_a: tuple, period_b: tuple) -> dict:
     """Compare a metric between two periods (each a (start, end) pair)."""
     a = summarize_metric(conn, metric, *period_a)
     b = summarize_metric(conn, metric, *period_b)
@@ -66,7 +66,7 @@ def compare_periods(conn: sqlite3.Connection, metric: str, period_a: tuple, peri
     return out
 
 
-def find_patterns(conn: sqlite3.Connection, branch: dict, hypotheses: list[dict], start, end) -> list[dict]:
+def find_patterns(conn: Connection, branch: dict, hypotheses: list[dict], start, end) -> list[dict]:
     """For each hypothesis, compare how often its exposure came before bad days vs other days.
 
     `branch` needs outcome_metric, outcome_op, outcome_threshold, outcome_text, control_text.

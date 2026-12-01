@@ -8,8 +8,6 @@ from fastapi.testclient import TestClient
 
 @pytest.fixture()
 def client(monkeypatch, tmp_path: Path):
-    db_file = tmp_path / "test_auth.db"
-    monkeypatch.setenv("ROOTTRACE_AUTH_DB_PATH", str(db_file))
     monkeypatch.setenv("ENV", "development")
 
     from backend.auth.rate_limit import login_rate_limiter

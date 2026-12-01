@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { animate, AnimatePresence, motion } from 'framer-motion';
 import { api, USE_MOCK } from './api';
+import { useAuth } from './auth/AuthContext';
 import { buildObsidianNote } from './obsidianExport';
 import { Sidebar } from './components/Sidebar';
 import { Topbar } from './components/Topbar';
@@ -38,6 +39,8 @@ const PAGE_TRANSITION = {
 };
 
 export const App: React.FC = () => {
+  const { user } = useAuth();
+  const isDemo = Boolean(user?.is_demo);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     const saved = localStorage.getItem('roottrace_theme') as ThemeMode | null;
     return saved && VALID_THEMES.includes(saved) ? saved : 'slate-pro';
@@ -66,7 +69,8 @@ export const App: React.FC = () => {
   // Record counts come from GET /api/insights (computed in Python), never a hand-typed number.
   const [insights, setInsights] = useState<InsightsResponse | null>(null);
   const [isDataConnected, setIsDataConnected] = useState(true);
-  const totalRecords = isDataConnected ? insights?.coverage.total_observations ?? 0 : 0;
+  const hasActiveData = isDemo ? isDataConnected : (insights?.coverage.total_observations ?? 0) > 0;
+  const totalRecords = hasActiveData ? insights?.coverage.total_observations ?? 0 : 0;
 
   const [askResult, setAskResult] = useState<AskResponse | null>(null);
   const [askQuestion, setAskQuestion] = useState<string | null>(null);
@@ -107,13 +111,18 @@ export const App: React.FC = () => {
           )),
         }));
       });
-      const [g, br0, br1] = await Promise.all([
-        api.getGraph(),
-        api.getBranch('br_0'),
-        api.getBranch('br_1'),
-      ]);
+      const g = await api.getGraph();
       setGraph(g);
-      setBranchDetailsMap((prev) => ({ ...prev, br_0: br0, br_1: br1 }));
+      const branchIds = g.branches.map((b) => b.id);
+      if (branchIds.length > 0) {
+        const details = await Promise.allSettled(branchIds.map((id) => api.getBranch(id)));
+        setBranchDetailsMap((prev) => ({
+          ...prev,
+          ...Object.fromEntries(details.flatMap((result) =>
+            result.status === 'fulfilled' ? [[result.value.id, result.value]] : []
+          )),
+        }));
+      }
       setIsDataConnected(true);
       await Promise.all([insightsRequest, historyRequest]);
     } catch (err) {
@@ -149,7 +158,10 @@ export const App: React.FC = () => {
   const handleNavigate = (view: NavView) => {
     setActiveView(view);
     if (view === 'investigations') {
-      handleSelectBranch(selectedBranchId ?? 'br_1', 'investigations');
+      const targetId = selectedBranchId ?? graph?.branches[0]?.id ?? null;
+      if (targetId) {
+        handleSelectBranch(targetId, 'investigations');
+      }
     } else if (view === 'dashboard') {
       setSelectedBranchId(null);
       setSelectedBranch(null);
@@ -263,32 +275,26 @@ export const App: React.FC = () => {
   };
 
   const handleAdvanceDemo = async (days: number) => {
-    if (replaying || closingBranch.current) return;
+    if (!isDemo || replaying || closingBranch.current) return;
     setReplaying(true);
     try {
       setErrorMsg(null);
       const updatedGraph = await api.advanceClock(days);
       setGraph(updatedGraph);
-      const customIds = updatedGraph.branches
-        .map((b) => b.id)
-        .filter((id) => id.startsWith('br_custom_'));
-      const [[br0, br1, ins], customResults] = await Promise.all([
-        Promise.all([api.getBranch('br_0'), api.getBranch('br_1'), api.getInsights()]),
-        Promise.allSettled(customIds.map((id) => api.getBranch(id))),
+      const branchIds = updatedGraph.branches.map((b) => b.id);
+      const [ins, branchResults] = await Promise.all([
+        api.getInsights(),
+        Promise.allSettled(branchIds.map((id) => api.getBranch(id))),
       ]);
-      const refreshedCustom = Object.fromEntries(
-        customResults.flatMap((result) =>
+      const refreshed = Object.fromEntries(
+        branchResults.flatMap((result) =>
           result.status === 'fulfilled' ? [[result.value.id, result.value]] : []
         )
       );
-      setBranchDetailsMap((prev) => ({ ...prev, ...refreshedCustom, br_0: br0, br_1: br1 }));
+      setBranchDetailsMap((prev) => ({ ...prev, ...refreshed }));
       setInsights(ins);
-      if (selectedBranchId === 'br_0') {
-        setSelectedBranch(br0);
-      } else if (selectedBranchId === 'br_1') {
-        setSelectedBranch(br1);
-      } else if (selectedBranchId && refreshedCustom[selectedBranchId]) {
-        setSelectedBranch(refreshedCustom[selectedBranchId]);
+      if (selectedBranchId && refreshed[selectedBranchId]) {
+        setSelectedBranch(refreshed[selectedBranchId]);
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to replay the experiment');
@@ -307,8 +313,8 @@ export const App: React.FC = () => {
   };
 
   const isRightPanelOpen = Boolean(selectedBranch || askResult);
-  const openCount = graph?.branches.filter((b) => b.status === 'open').length ?? 1;
-  const changeCount = graph?.change_events.length ?? 1;
+  const openCount = graph?.branches.filter((b) => b.status === 'open').length ?? 0;
+  const changeCount = graph?.change_events.length ?? 0;
 
   // Keep Dashboard & Investigations under one shared key so React Flow never remounts when sliding the panel!
   const transitionKey =
@@ -335,7 +341,7 @@ export const App: React.FC = () => {
           openCount={openCount}
           totalRecords={totalRecords}
           dayCount={insights?.coverage.days ?? 0}
-          isDataConnected={isDataConnected}
+          isDataConnected={hasActiveData}
           isAsking={isAsking}
           onAskSubmit={handleAskSubmit}
           onOpenConnect={() => setActiveView('connect')}
@@ -402,6 +408,7 @@ export const App: React.FC = () => {
                         insights={insights}
                         branchDetailsMap={branchDetailsMap}
                         selectedBranchId={selectedBranchId}
+                        isDemo={isDemo}
                         replaying={replaying}
                         branchClosure={branchClosure}
                         onSelectBranch={(id) => handleSelectBranch(id)}
@@ -480,7 +487,7 @@ export const App: React.FC = () => {
                     theme={theme}
                     totalRecords={totalRecords}
                     insights={insights}
-                    isDataConnected={isDataConnected}
+                    isDataConnected={hasActiveData}
                     onThemeChange={setTheme}
                     onGoConnect={() => setActiveView('connect')}
                   />
@@ -491,15 +498,18 @@ export const App: React.FC = () => {
                     googleResult={googleResult}
                     totalRecords={totalRecords}
                     insights={insights}
-                    isDataConnected={isDataConnected}
+                    isDataConnected={hasActiveData}
+                    isDemo={isDemo}
                     onReloadDemo={loadInitialData}
+                    onDataChanged={loadInitialData}
                   />
                 </div>
               ) : (
                 <div className="flex-1 min-w-0 h-full">
                   <PrivacyView
                     theme={theme}
-                    isDataConnected={isDataConnected}
+                    isDataConnected={hasActiveData}
+                    isDemo={isDemo}
                     onThemeChange={setTheme}
                     onInspectPayload={() => {
                       const firstId = insights?.sleep_shift?.record_ids[0] ?? insights?.days[insights.days.length - 1]?.sleep_id;

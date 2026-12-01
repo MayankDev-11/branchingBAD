@@ -61,5 +61,8 @@ Add new sessions below with the date.
 ## 2026-12-01
 - Pulled `main` `d74c756` (PRs #14-#16). 189 tests, `tsc -b` and `vite build` pass. Wrote [[Latest Changes]] and refreshed these notes.
 - Removed `.env.example` from the repo; all env files are ignored.
-- Started sharing `notes/` through the repo (recordings, screenshots and personal pages stay local).
-
+- Started sharing `notes/` through the repo (recordings, screenshots and personal pages stay local). Merged as PR #17.
+- The team got selected for the hackathon. Added [[Hackathon Plan]] (local, not pushed yet).
+- **Phase 1 — PostgreSQL storage (`codex/postgresql-storage`, uncommitted):** Replaced all SQLite stores and weekly audio disk cache with local PostgreSQL schemas (`rt_auth`, `rt_demo`, `rt_workspace`, `rt_connections`, `rt_audio`), preserving rules 5 & 6 via PostgreSQL triggers. Verified read-only legacy transfer of existing SQLite/audio data into PostgreSQL.
+- **Phase 2 — Per-user health data & empty real accounts (`codex/postgresql-storage`, uncommitted):** Unified Apple Health and Google Health imports into one schema per user (`rt_user_<hash>`). New/real accounts (`is_demo = false`) now start with 0 readings and zero demo data; partial-metric days return `null` for unlogged metrics instead of dropping days or writing fake zeros; Apple Health upload runs change detection and immediately refreshes Data & Help, Insights, and Graph. Demo-only controls (replay clock, demo reset) are gated to `is_demo = true`.
+- **Agent rules:** Added Obsidian `notes/` workflow (`_P` / `_M` / `_S` rename-in-place locally, pull + merge + strip suffix before push, scoped to this project only) to `CLAUDE.md`, `AGENTS.md`, and `GEMINI.md`.

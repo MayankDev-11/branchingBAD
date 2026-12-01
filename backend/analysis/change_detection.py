@@ -11,7 +11,7 @@ A change only suggests a branch; it never opens one.
 """
 
 import math
-import sqlite3
+from backend.data.db import Connection
 
 import numpy as np
 import pandas as pd
@@ -100,7 +100,7 @@ def detect_changes(values: pd.Series) -> list[dict]:
     return events
 
 
-def refresh_change_events(conn: sqlite3.Connection, clock) -> list[dict]:
+def refresh_change_events(conn: Connection, clock) -> list[dict]:
     """Recompute every change event from observations up to the demo clock.
 
     Events for trunk metrics are numbered first (ce_1, ce_2, ...) in date order, so their ids
@@ -124,7 +124,7 @@ def refresh_change_events(conn: sqlite3.Connection, clock) -> list[dict]:
         ev["label"] = change_label(ev["metric"], ev["delta"])
         conn.execute(
             "INSERT INTO change_events (id, metric, date, detected_on, delta, baseline_median, label, record_ids)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
             (ev["id"], ev["metric"], iso(ev["date"]), iso(ev["detected_on"]), ev["delta"],
              ev["baseline_median"], ev["label"], dumps(ev["record_ids"])),
         )

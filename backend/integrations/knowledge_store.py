@@ -1,16 +1,16 @@
-"""Persist account-owned resolution notes in the workspace SQLite database."""
+"""Persist account-owned resolution notes in the workspace PostgreSQL database."""
 
 import json
-import sqlite3
+from backend.data.db import Connection
 
 from backend.ai.knowledge_catalog import question_outcome
 
 
-def initialize_knowledge(conn: sqlite3.Connection) -> None:
-    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workspace_knowledge'").fetchone():
+def initialize_knowledge(conn: Connection) -> None:
+    if conn.execute("SELECT to_regclass('workspace_knowledge')").fetchone()[0]:
         return
     with conn:
-        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema()))")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS workspace_knowledge (
                 branch_id TEXT PRIMARY KEY,
@@ -27,32 +27,32 @@ def initialize_knowledge(conn: sqlite3.Connection) -> None:
         """)
         rows = conn.execute("""
             SELECT id, user_id, payload FROM workspace_branches
-            WHERE json_extract(payload, '$.lifecycle') = 'resolved'
+            WHERE payload::jsonb ->> 'lifecycle' = 'resolved'
         """)
         for row in rows:
             remember_resolution(conn, row["id"], row["user_id"], json.loads(row["payload"]))
 
 
-def remember_resolution(conn: sqlite3.Connection, branch_id: str, user_id: str, payload: dict) -> None:
+def remember_resolution(conn: Connection, branch_id: str, user_id: str, payload: dict) -> None:
     conn.execute("""
         INSERT INTO workspace_knowledge(branch_id, user_id, topic, title, closed_date, note)
-        VALUES (?, ?, ?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s, %s, %s)
         ON CONFLICT(branch_id) DO NOTHING
     """, (branch_id, user_id, question_outcome(payload["title"], payload.get("outcome", "auto")),
           payload["title"], payload["closed_date"], payload["resolution"]))
 
 
-def knowledge_entries(conn: sqlite3.Connection, user_id: str, *, topic=None, exclude=None) -> list[dict]:
+def knowledge_entries(conn: Connection, user_id: str, *, topic=None, exclude=None) -> list[dict]:
     fields = "branch_id AS id, topic, title, closed_date AS date, note"
     if topic is None:
         rows = conn.execute(f"""
-            SELECT {fields} FROM workspace_knowledge WHERE user_id = ?
+            SELECT {fields} FROM workspace_knowledge WHERE user_id = %s
             ORDER BY closed_date DESC, branch_id
         """, (user_id,))
     else:
         rows = conn.execute(f"""
             SELECT {fields} FROM workspace_knowledge
-            WHERE user_id = ? AND topic = ? AND branch_id != ?
+            WHERE user_id = %s AND topic = %s AND branch_id != %s
             ORDER BY closed_date DESC, branch_id LIMIT 3
         """, (user_id, topic, exclude))
     return [dict(row) for row in rows]

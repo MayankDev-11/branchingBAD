@@ -4,17 +4,18 @@ updated: 2026-12-01
 ---
 # Status and next steps (1 Dec 2026)
 
-Back to [[00 Home]]. Details of the newest work: [[Latest Changes]].
+Back to [[00 Home]]. Details of the newest work: [[Latest Changes]]. Current goal and priorities: [[Hackathon Plan]].
 
-## Works (on main)
+## Works (on `codex/postgresql-storage`, local)
 - Dashboard graph, investigation panel, record provenance, Insights, History, Profile, Data & help, with numbers computed in Python.
-- SQLite with triggers for rules 5 and 6; change detection; pattern finder; locked experiments; demo clock.
+- **PostgreSQL storage** with triggers for rules 5 and 6 (`rt_auth`, `rt_demo`, `rt_workspace`, `rt_connections`, `rt_audio`, plus unified per-user `rt_user_<hash>` for raw health records); change detection; pattern finder; locked experiments; demo clock (Judge Demo only).
+- **Per-user isolation (Phase 2):** Real accounts start with 0 readings and no demo data; Apple Health and Google Health write into the account's own `rt_user_<hash>` schema (missing metrics stay `null`), trigger change detection, and refresh Data & Help / Insights / Graph live. Judge Demo stays on `rt_demo`.
 - Ask (Gemini path), red-flag gate, citation validator, "What the AI saw", retry on a busy Gemini.
 - New Branch (manual and voice), drafts, resolve / dissolve, daily check-in tests on those branches.
-- ElevenLabs voice (4 voices, multilingual), weekly report audio, Obsidian ZIP.
+- ElevenLabs voice (4 voices, multilingual), weekly report audio (cached in PostgreSQL), Obsidian ZIP.
 - Apple Health import (upload and command line).
-- Fitbit / Pixel Watch through the Google Health API. **Judge Demo uses a built-in simulated Google** (no Google keys needed), labelled SIMULATED. Real accounts use real Google.
-- Checks on 1 Dec: 189 backend tests pass, `tsc -b` and `vite build` pass. The new UI was not clicked through in a browser in this check.
+- Fitbit / Pixel Watch through the Google Health API. **Judge Demo uses a built-in simulated Google** (no Google keys needed), labelled SIMULATED. Real accounts use real Google; disconnecting with `delete_data=true` deletes only Google rows and preserves Apple Health records in the same user schema.
+- Checks on 1 Dec: 194 backend PostgreSQL tests pass, `tsc -b` and `vite build` pass. Planned later: switch local PostgreSQL to Neon (direct URL + connection pool) for online deployment, and add natural-language manual logging.
 
 ## Demo questions
 Re-checked 1 Dec with the AI stubbed. See [[Mayank AI Integration]].

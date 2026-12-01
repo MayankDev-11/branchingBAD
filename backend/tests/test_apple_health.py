@@ -1,6 +1,6 @@
 """Apple Health importer, on a small hand-made export.xml (never a real one)."""
 
-import sqlite3
+from psycopg2 import IntegrityError
 import zipfile
 
 import pytest
@@ -85,13 +85,13 @@ def export_file(tmp_path):
 
 @pytest.fixture
 def imported(export_file):
-    conn = connect(":memory:")
+    conn = connect()
     summary = import_export(conn, export_file, imported_at="2026-11-20T10:00:00+05:30")
     return conn, summary
 
 
 def obs(conn, metric, day):
-    return conn.execute("SELECT * FROM observations WHERE metric = ? AND date = ?", (metric, day)).fetchone()
+    return conn.execute("SELECT * FROM observations WHERE metric = %s AND date = %s", (metric, day)).fetchone()
 
 
 def test_names_are_removed_from_device_names():
@@ -103,7 +103,12 @@ def test_names_are_removed_from_device_names():
 def test_profile_and_names_never_reach_the_database(imported):
     conn, summary = imported
     assert summary.profile_skipped
-    dump = "\n".join(conn.iterdump())
+    tables = conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = current_schema()")
+    from psycopg2 import sql
+    dump = "\n".join(
+        str(tuple(row)) for (name,) in tables
+        for row in conn.execute(sql.SQL("SELECT * FROM {}").format(sql.Identifier(name)))
+    )
     for secret in ("Parikshit", "2007-03-14", "HKBiologicalSex", "HKBloodType"):
         assert secret not in dump
 
@@ -183,7 +188,7 @@ def test_importing_twice_adds_nothing(export_file, imported):
 
 def test_imported_observations_are_still_immutable(imported):
     conn, _ = imported
-    with pytest.raises(sqlite3.IntegrityError, match="immutable"):
+    with pytest.raises(IntegrityError, match="immutable"):
         conn.execute("UPDATE observations SET value = 480 WHERE metric = 'sleep_min'")
 
 
@@ -192,13 +197,13 @@ def test_reads_apples_zip(tmp_path):
     with zipfile.ZipFile(archive, "w") as zf:
         zf.writestr("apple_health_export/export.xml", EXPORT)
         zf.writestr("apple_health_export/export_cda.xml", "<ClinicalDocument/>")
-    conn = connect(":memory:")
+    conn = connect()
     summary = import_export(conn, archive)
     assert summary.observations["sleep_min"] == 2
 
 
 def test_import_into_the_demo_database_keeps_ids_unique(tmp_path):
-    conn = connect(":memory:")
+    conn = connect()
     generate_demo.build(conn)
     before = {r["id"]: r["value"] for r in conn.execute("SELECT id, value FROM observations")}
     late = rec(WATER, "2026-11-30 09:00:00 +0530", value="1800", unit="mL")

@@ -4,8 +4,8 @@ import hashlib
 import json
 import os
 import re
-from pathlib import Path
-from tempfile import NamedTemporaryFile
+from contextlib import closing
+from backend.data.db import connect, initialize
 from threading import Lock
 
 import httpx
@@ -13,9 +13,8 @@ from dotenv import load_dotenv
 
 from backend.analysis.patterns import fmt
 from backend.analysis.series import days, load_series
-from backend.data.store import store
+from backend.data.store import health_connection
 
-CACHE = Path(__file__).resolve().parents[2] / "data" / "uploads" / "weekly-audio"
 VOICE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 DEFAULT_VOICE_ID = "JBFqnCBsd6RMkjVDRZzb"
 AUDIO_ID = re.compile(r"[a-f0-9]{64}")
@@ -35,10 +34,9 @@ class AudioUnavailable(RuntimeError):
         self.status_code = status_code
 
 
-def report_lines() -> list[dict]:
+def report_lines(user=None) -> list[dict]:
     lines = []
-    with store.connection() as conn:
-        clock = store.clock
+    with health_connection(user) as (conn, clock, _):
         for metric, label in METRICS:
             values, ids = load_series(conn, metric, clock - days(6), clock)
             if values.empty:
@@ -51,11 +49,19 @@ def report_lines() -> list[dict]:
     return lines
 
 
-def audio_path(audio_id: str) -> Path | None:
+def audio_connection():
+    conn = connect("audio")
+    initialize(conn, "weekly_audio", "CREATE TABLE weekly_audio (id text PRIMARY KEY, audio bytea NOT NULL)")
+    conn.commit()
+    return conn
+
+
+def cached_audio(audio_id: str) -> bytes | None:
     if not AUDIO_ID.fullmatch(audio_id):
         return None
-    path = CACHE / f"{audio_id}.mp3"
-    return path if path.is_file() and path.stat().st_size else None
+    with closing(audio_connection()) as conn:
+        row = conn.execute("SELECT audio FROM weekly_audio WHERE id = %s", (audio_id,)).fetchone()
+        return bytes(row[0]) if row else None
 
 
 def _provider_error_token(response: httpx.Response) -> str:
@@ -113,8 +119,8 @@ def render_audio(voice: str, key: str, payload: dict) -> bytes:
     return response.content
 
 
-def weekly_report() -> dict:
-    lines = report_lines()
+def weekly_report(user=None) -> dict:
+    lines = report_lines() if user is None else report_lines(user)
     load_dotenv()
     voice = os.environ.get("ELEVENLABS_VOICE_ID", "").strip() or DEFAULT_VOICE_ID
     key = os.environ.get("ELEVENLABS_API_KEY")
@@ -124,21 +130,14 @@ def weekly_report() -> dict:
     payload = {"model_id": tts_model, "text": "\n".join(line["text"] for line in lines)}
     digest = hashlib.sha256(json.dumps([voice, payload], sort_keys=True).encode()).hexdigest()
 
-    with CACHE_LOCK:
-        if audio_path(digest) is None:
+    with CACHE_LOCK, closing(audio_connection()) as conn, conn:
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (digest,))
+        if not conn.execute("SELECT 1 FROM weekly_audio WHERE id = %s", (digest,)).fetchone():
             if not key:
                 raise AudioUnavailable("Configure ELEVENLABS_API_KEY.", 503)
             try:
                 audio = render_audio(voice, key, payload)
-                CACHE.mkdir(parents=True, exist_ok=True)
-                with NamedTemporaryFile(dir=CACHE, delete=False) as writer:
-                    pending = Path(writer.name)
-                    try:
-                        writer.write(audio)
-                        writer.close()
-                        pending.replace(CACHE / f"{digest}.mp3")
-                    finally:
-                        pending.unlink(missing_ok=True)
+                conn.execute("INSERT INTO weekly_audio VALUES (%s, %s)", (digest, audio))
             except (httpx.HTTPError, OSError) as exc:
                 raise AudioUnavailable("Weekly report audio is temporarily unavailable.") from exc
     return {"lines": lines, "audio_url": f"/api/report/weekly/audio/{digest}"}

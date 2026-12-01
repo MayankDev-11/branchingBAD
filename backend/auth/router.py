@@ -1,6 +1,6 @@
 import os
 import secrets
-import sqlite3
+from psycopg2.errors import UniqueViolation
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -53,7 +53,7 @@ def _issue_session_cookie(response: Response, user_id: str) -> str:
     expires_at = (now + timedelta(seconds=SESSION_MAX_AGE_SECONDS)).isoformat()
     with get_connection() as conn:
         conn.execute(
-            "INSERT INTO sessions (session_id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+            "INSERT INTO sessions (session_id, user_id, created_at, expires_at) VALUES (%s, %s, %s, %s)",
             (session_id, user_id, now.isoformat(), expires_at),
         )
 
@@ -94,11 +94,11 @@ def register(payload: RegisterRequest, response: Response) -> AuthResponse:
             conn.execute(
                 """
                 INSERT INTO users (id, full_name, email, password_hash, data_source, is_demo, created_at)
-                VALUES (?, ?, ?, ?, ?, 0, ?)
+                VALUES (%s, %s, %s, %s, %s, 0, %s)
                 """,
                 (user_id, full_name, email, pw_hash, payload.data_source, created_at),
             )
-    except sqlite3.IntegrityError:
+    except UniqueViolation:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="An account with this email already exists.",
@@ -132,7 +132,7 @@ def login(payload: LoginRequest, request: Request, response: Response) -> AuthRe
 
     with get_connection() as conn:
         row = conn.execute(
-            "SELECT id, full_name, email, password_hash, data_source, is_demo FROM users WHERE email = ?",
+            "SELECT id, full_name, email, password_hash, data_source, is_demo FROM users WHERE email = %s",
             (email,),
         ).fetchone()
 
@@ -167,7 +167,7 @@ def logout(
     _set_no_store(response)
     if roottrace_session:
         with get_connection() as conn:
-            conn.execute("DELETE FROM sessions WHERE session_id = ?", (roottrace_session,))
+            conn.execute("DELETE FROM sessions WHERE session_id = %s", (roottrace_session,))
 
     is_prod = os.getenv("ENV", "development").lower() == "production"
     response.delete_cookie(
@@ -192,8 +192,9 @@ def demo_login(response: Response) -> AuthResponse:
     """Seeds/reuses a sandbox demo user and issues a real HttpOnly session cookie."""
     _set_no_store(response)
     with get_connection() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (DEMO_EMAIL,))
         row = conn.execute(
-            "SELECT id, full_name, email, data_source, is_demo FROM users WHERE email = ?",
+            "SELECT id, full_name, email, data_source, is_demo FROM users WHERE email = %s",
             (DEMO_EMAIL,),
         ).fetchone()
 
@@ -204,7 +205,7 @@ def demo_login(response: Response) -> AuthResponse:
             conn.execute(
                 """
                 INSERT INTO users (id, full_name, email, password_hash, data_source, is_demo, created_at)
-                VALUES (?, ?, ?, ?, ?, 1, ?)
+                VALUES (%s, %s, %s, %s, %s, 1, %s)
                 """,
                 (demo_id, "Judge Demo Workspace", DEMO_EMAIL, demo_hash, "Apple Health", utc_now_iso()),
             )

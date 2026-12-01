@@ -47,11 +47,11 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
   const [filterType, setFilterType] = useState<'all' | 'change' | 'relationship' | 'experiment'>('all');
 
   // The branch the running experiment belongs to (the headache question in the demo).
-  const focusBranchId = experiment?.branch_id ?? last(hypotheses)?.branch_id ?? 'br_1';
-  const focusHyps = hypotheses.filter((h) => h.branch_id === focusBranchId);
+  const focusBranchId = experiment?.branch_id ?? last(hypotheses)?.branch_id ?? graph?.branches[0]?.id ?? null;
+  const focusHyps = focusBranchId ? hypotheses.filter((h) => h.branch_id === focusBranchId) : [];
   const topHyp = focusHyps[0];
-  const shortSleep = findHyp(hypotheses, 'sleep_min', focusBranchId);
-  const lowWater = findHyp(hypotheses, 'water_ml', focusBranchId);
+  const shortSleep = findHyp(hypotheses, 'sleep_min', focusBranchId ?? undefined);
+  const lowWater = findHyp(hypotheses, 'water_ml', focusBranchId ?? undefined);
 
   const shiftIdx = shift ? days.findIndex((d) => d.date >= shift.date) : -1;
   const isCounterexample = (d: (typeof days)[number]) =>
@@ -165,7 +165,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
           shift.after_median_min
         )} over the next ${shift.post_window_days} days.`,
         records: shift.record_ids.slice(0, 4),
-        branchId: focusBranchId,
+        branchId: focusBranchId ?? undefined,
       });
     }
     for (const h of focusHyps) {
@@ -211,15 +211,17 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
             Personal Health Insights &amp; Evidence Charts
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={() => onOpenGraphBranch(focusBranchId)}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[12.5px] font-semibold transition-opacity hover:opacity-90"
-          style={{ backgroundColor: 'var(--trunk)', color: 'var(--btn-ink)' }}
-        >
-          <span>Inspect on Living Root Graph</span>
-          <ArrowUpRight className="w-4 h-4" />
-        </button>
+        {focusBranchId && (
+          <button
+            type="button"
+            onClick={() => onOpenGraphBranch(focusBranchId)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[12.5px] font-semibold transition-opacity hover:opacity-90"
+            style={{ backgroundColor: 'var(--trunk)', color: 'var(--btn-ink)' }}
+          >
+            <span>Inspect on Living Root Graph</span>
+            <ArrowUpRight className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
       {/* 1. KPI CARDS */}

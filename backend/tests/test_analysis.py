@@ -94,7 +94,7 @@ def test_summaries_cite_their_records(demo_conn):
 # Pattern finder (the demo story) ---------------------------------------------------------
 
 def patterns(conn, branch_id):
-    branch = conn.execute("SELECT * FROM branches WHERE id = ?", (branch_id,)).fetchone()
+    branch = conn.execute("SELECT * FROM branches WHERE id = %s", (branch_id,)).fetchone()
     return {p["label"]: p for p in branch_patterns(conn, branch, generate_demo.CLOCK_START)}
 
 
@@ -143,7 +143,7 @@ def test_running_experiment_progress(demo_conn):
 
 
 def test_advancing_the_clock_concludes_the_experiment():
-    conn = connect(":memory:")
+    conn = connect()
     generate_demo.build(conn)
     refresh_state(conn, generate_demo.DEMO_END)
     exp = conn.execute("SELECT * FROM experiments WHERE id = 'exp_1'").fetchone()
@@ -158,7 +158,7 @@ def _draft(conn, start="2026-11-25", criterion='{"kind":"count_days","metric":"s
     conn.execute(
         "INSERT INTO experiments (id, branch_id, hypothesis_id, description, start_date, duration_days,"
         " success_criterion, criterion, adherence_rule, knowledge_template) VALUES"
-        " ('exp_t', 'br_1', 'hy_11', 'test', ?, 10, 'Sleep over 7 hours on 7 of 10 nights', ?,"
+        " ('exp_t', 'br_1', 'hy_11', 'test', %s, 10, 'Sleep over 7 hours on 7 of 10 nights', %s,"
         " '{\"metric\":\"lights_out\",\"op\":\"<=\",\"threshold\":690}', '{}')",
         (start, criterion),
     )
@@ -166,7 +166,7 @@ def _draft(conn, start="2026-11-25", criterion='{"kind":"count_days","metric":"s
 
 
 def test_lock_freezes_the_baseline_once():
-    conn = connect(":memory:")
+    conn = connect()
     generate_demo.build(conn)
     _draft(conn)
     exp = lock_experiment(conn, "exp_t", generate_demo.CLOCK_START, locked_at="2026-11-20T09:00:00Z")
@@ -176,7 +176,7 @@ def test_lock_freezes_the_baseline_once():
 
 
 def test_cannot_lock_after_the_start():
-    conn = connect(":memory:")
+    conn = connect()
     generate_demo.build(conn)
     _draft(conn, start="2026-11-18")
     with pytest.raises(ExperimentError) as err:
@@ -185,7 +185,7 @@ def test_cannot_lock_after_the_start():
 
 
 def test_low_adherence_is_insufficient_data():
-    conn = connect(":memory:")
+    conn = connect()
     generate_demo.build(conn)
     # 3-12 Nov: lights out after 11:30 on most nights, so adherence is far below 70%.
     exp = _draft(conn, start="2026-11-03")
@@ -193,7 +193,7 @@ def test_low_adherence_is_insufficient_data():
 
 
 def test_too_few_days_is_insufficient_data():
-    conn = connect(":memory:")
+    conn = connect()
     generate_demo.build(conn)
     exp = _draft(conn, start="2026-11-13")
     # Only 5 days of the 10 have happened by 17 Nov.
@@ -201,7 +201,7 @@ def test_too_few_days_is_insufficient_data():
 
 
 def test_not_supported_when_criterion_missed():
-    conn = connect(":memory:")
+    conn = connect()
     generate_demo.build(conn)
     exp = _draft(
         conn,

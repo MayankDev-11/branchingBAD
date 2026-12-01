@@ -44,7 +44,7 @@ def _branch_hypotheses(conn, branch_id, clock, metric=None):
         return None, []
     metrics = {
         row["label"]: row["metric"]
-        for row in conn.execute("SELECT label, metric FROM hypotheses WHERE branch_id = ?", (branch_id,))
+        for row in conn.execute("SELECT label, metric FROM hypotheses WHERE branch_id = %s", (branch_id,))
     }
     return branch, [
         {
@@ -60,10 +60,10 @@ def _valid_record_ids(conn, clock, hypotheses):
     cited = {record for h in hypotheses for claim in h["claims"] for record in claim["record_ids"]}
     if not cited:
         return set()
-    placeholders = ",".join("?" for _ in cited)
+    placeholders = ",".join(["%s"] * len(cited))
     return {
         row["id"] for row in conn.execute(
-            f"SELECT id FROM observations WHERE id IN ({placeholders}) AND date <= ? AND is_excluded = 0",
+            f"SELECT id FROM observations WHERE id IN ({placeholders}) AND date <= %s AND is_excluded = 0",
             (*cited, clock.isoformat()),
         )
     }
@@ -72,7 +72,7 @@ def _valid_record_ids(conn, clock, hypotheses):
 @lru_cache(maxsize=8)
 def synthetic_hypotheses(question: DemoQuestion, clock):
     """Create Gemini evidence from the generator alone, independent of workspace data."""
-    with closing(connect(":memory:")) as conn:
+    with closing(connect()) as conn:
         generate_demo.build(conn)
         if clock != generate_demo.CLOCK_START:
             refresh_state(conn, clock)
@@ -110,7 +110,7 @@ def _demo_change(conn, question, clock):
     on_date = question.on_date.isoformat() if question.on_date else None
     row = conn.execute(
         "SELECT date, label, record_ids FROM change_events "
-        "WHERE metric = ? AND detected_on <= ? AND (? IS NULL OR date = ?) "
+        "WHERE metric = %s AND detected_on <= %s AND (%s IS NULL OR date = %s) "
         "ORDER BY date DESC LIMIT 1",
         (question.metric, clock.isoformat(), on_date, on_date),
     ).fetchone()
@@ -152,8 +152,8 @@ def collect_evidence(branch_id: str | None, question: str) -> tuple[dict, set[st
         if branch_id is None:
             outcome = "headache" if "headache" in question.casefold() else "sleep_min"
             row = conn.execute(
-                "SELECT id FROM branches WHERE start_date <= ? "
-                "ORDER BY (outcome_metric = ?) DESC, (status = 'open') DESC, start_date DESC LIMIT 1",
+                "SELECT id FROM branches WHERE start_date <= %s "
+                "ORDER BY (outcome_metric = %s) DESC, (status = 'open') DESC, start_date DESC LIMIT 1",
                 (clock.isoformat(), outcome),
             ).fetchone()
             branch_id = row["id"] if row else None
@@ -174,7 +174,7 @@ def collect_evidence(branch_id: str | None, question: str) -> tuple[dict, set[st
                  "record_ids": loads(row["record_ids"], [])}
                 for row in conn.execute(
                     "SELECT metric, date, delta, record_ids FROM change_events "
-                    "WHERE date <= ? AND detected_on <= ? ORDER BY date DESC LIMIT 6",
+                    "WHERE date <= %s AND detected_on <= %s ORDER BY date DESC LIMIT 6",
                     (clock.isoformat(), clock.isoformat()),
                 )
             ],

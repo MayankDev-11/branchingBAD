@@ -3,10 +3,10 @@ export type NavView = 'dashboard' | 'investigations' | 'insights' | 'history' | 
 
 export interface TrunkDay {
   date: string;
-  sleep_min: number;
-  steps: number;
-  water_ml: number;
-  headache: boolean;
+  sleep_min: number | null;
+  steps: number | null;
+  water_ml: number | null;
+  headache: boolean | null;
 }
 
 export interface ChangeEvent {

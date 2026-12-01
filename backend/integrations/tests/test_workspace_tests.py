@@ -1,4 +1,5 @@
-import sqlite3
+from backend.data.db import connect
+from psycopg2 import IntegrityError
 from contextlib import closing
 from datetime import date, timedelta
 
@@ -22,18 +23,16 @@ PAYLOAD = {
 
 @pytest.fixture
 def workspace(monkeypatch, tmp_path, fresh_store):
-    path = tmp_path / "workspace.db"
     monday = date(2026, 11, 23)
-    monkeypatch.setenv("ROOTTRACE_WORKSPACE_DB", str(path))
     monkeypatch.setattr(workspace_tests, "_today", lambda: monday)
     with TestClient(app) as client:
         client.post("/api/auth/demo").raise_for_status()
         branch = client.post("/api/branches", json=PAYLOAD).raise_for_status().json()["detail"]
-        yield client, f"/api/branches/{branch['id']}/tests", monday, path
+        yield client, f"/api/branches/{branch['id']}/tests", monday
 
 
 def test_workspace_test_compares_actual_paired_check_ins_and_locks_result(workspace, monkeypatch):
-    client, url, monday, path = workspace
+    client, url, monday = workspace
     protocol = client.get(f"{url}/protocol").raise_for_status().json()
     proposal = next(item for item in protocol["proposals"] if "sleep" in item["factor"].casefold())
     assert proposal["factor_question"] == "Did you sleep less than 6 hours last night?"
@@ -78,17 +77,18 @@ def test_workspace_test_compares_actual_paired_check_ins_and_locks_result(worksp
     assert client.post(f"{test_url}/finish").raise_for_status().json() == finished
     assert client.post(f"{test_url}/cancel").status_code == 409
     assert client.get(url).raise_for_status().json() == [finished]
-    with closing(sqlite3.connect(path)) as conn:
-        with pytest.raises(sqlite3.IntegrityError, match="test plan is locked"):
-            conn.execute("UPDATE workspace_experiment_tests SET threshold_points = 0 WHERE id = ?", (started["id"],))
-        with pytest.raises(sqlite3.IntegrityError, match="check-in is locked"):
-            conn.execute("UPDATE workspace_experiment_check_ins SET outcome = 0 WHERE test_id = ?", (started["id"],))
-        with pytest.raises(sqlite3.IntegrityError, match="test result is locked"):
-            conn.execute("UPDATE workspace_experiment_tests SET result = NULL WHERE id = ?", (started["id"],))
+    with closing(connect("workspace")) as conn:
+        conn.autocommit = True
+        with pytest.raises(IntegrityError, match="test plan is locked"):
+            conn.execute("UPDATE workspace_experiment_tests SET threshold_points = 0 WHERE id = %s", (started["id"],))
+        with pytest.raises(IntegrityError, match="check-in is locked"):
+            conn.execute("UPDATE workspace_experiment_check_ins SET outcome = 0 WHERE test_id = %s", (started["id"],))
+        with pytest.raises(IntegrityError, match="test result is locked"):
+            conn.execute("UPDATE workspace_experiment_tests SET result = NULL WHERE id = %s", (started["id"],))
 
 
 def test_workspace_test_can_cancel_and_survives_branch_closure(workspace):
-    client, url, monday, _ = workspace
+    client, url, monday = workspace
     proposed = client.get(f"{url}/protocol").raise_for_status().json()["proposals"][0]
     started = client.post(url, json={"rank": proposed["rank"]}).raise_for_status().json()
     test_url = f"{url}/{started['id']}"
@@ -122,7 +122,7 @@ def test_workspace_test_can_cancel_and_survives_branch_closure(workspace):
 
 @pytest.mark.parametrize("title", ["I have chest pain and headaches", "Why can't I pee properly?"])
 def test_workspace_test_declines_questions_that_need_local_guidance(workspace, title):
-    client, _, _, _ = workspace
+    client, _, _ = workspace
     detail = client.post("/api/branches", json={**PAYLOAD, "title": title}).raise_for_status().json()["detail"]
     assert detail["guidance"]
     url = f"/api/branches/{detail['id']}/tests"

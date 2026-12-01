@@ -259,11 +259,11 @@ def workspace_hypotheses(conn, payload, clock, *, include_context=False):
     }
     definitions = {}
     if source:
-        template = conn.execute("SELECT * FROM branches WHERE id = ?", (source,)).fetchone()
+        template = conn.execute("SELECT * FROM branches WHERE id = %s", (source,)).fetchone()
         if template is not None:
             definitions = {
                 row["metric"]: dict(row)
-                for row in conn.execute("SELECT * FROM hypotheses WHERE branch_id = ?", (source,))
+                for row in conn.execute("SELECT * FROM hypotheses WHERE branch_id = %s", (source,))
             }
             for key, definition in definitions.items():
                 if key in matched_metrics:

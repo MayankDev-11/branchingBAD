@@ -1,4 +1,4 @@
-"""Generate the 90-day demo dataset (one person, 25 Aug - 22 Nov 2026, seed 42) into SQLite.
+"""Generate the 90-day demo dataset (one person, 25 Aug - 22 Nov 2026, seed 42) into PostgreSQL.
 
 The story the data tells (CONTEXT.md):
 - Sleep is normal (about 7 h 07 m) until 3 Nov, then drops about 47 min, while late screen
@@ -15,12 +15,11 @@ The story the data tells (CONTEXT.md):
 Only change detection decides where the change event is, and only Python computes the
 confidences, outcomes and the numbers in each lesson.
 
-Run:  python -m backend.data.generate_demo  [path/to/roottrace.db]
+Run:  python -m backend.data.generate_demo
 """
 
 import hashlib
-import sqlite3
-import sys
+from backend.data.db import Connection
 from datetime import date
 
 import numpy as np
@@ -78,7 +77,7 @@ def hhmm(minutes_after_midnight: float, seconds: int = 0) -> str:
 
 
 class Writer:
-    def __init__(self, conn: sqlite3.Connection, rng: np.random.Generator):
+    def __init__(self, conn: Connection, rng: np.random.Generator):
         self.conn = conn
         self.rng = rng
         self.counters = {k: 0 for k in METRICS}
@@ -92,19 +91,19 @@ class Writer:
         src_id = hashlib.sha256(f"{m.source_id}|{recorded_at}|{m.raw_type}|{raw_value}".encode()).hexdigest()
         self.conn.execute(
             "INSERT INTO source_records (id, source_id, source_file, device, raw_type, raw_value, raw_unit,"
-            " recorded_at, imported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " recorded_at, imported_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (src_id, m.source_id, m.source_file, m.device, m.raw_type, raw_value, m.unit, recorded_at, IMPORTED_AT),
         )
         self.conn.execute(
             "INSERT INTO observations (id, source_record_id, metric, value, unit, date, time, device, source_id,"
-            " source_file, data_quality, normalization) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " source_file, data_quality, normalization) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (obs_id, src_id, metric, float(value), m.unit, iso(day), time, m.device, m.source_id, m.source_file,
              round(float(self.rng.uniform(*quality)), 2), m.normalization),
         )
         return obs_id
 
 
-def generate_observations(conn: sqlite3.Connection, seed: int = SEED) -> None:
+def generate_observations(conn: Connection, seed: int = SEED) -> None:
     rng = np.random.default_rng(seed)
     w = Writer(conn, rng)
     caffeine_prev = False
@@ -169,21 +168,21 @@ def add_branch(conn, branch: dict, hypotheses: list[dict], experiment: dict) -> 
     conn.execute(
         "INSERT INTO branches (id, title, status, start_date, end_date, lane, change_event_id, outcome_metric,"
         " outcome_op, outcome_threshold, outcome_text, control_text)"
-        " VALUES (:id, :title, 'open', :start_date, NULL, :lane, :change_event_id, :outcome_metric, :outcome_op,"
-        " :outcome_threshold, :outcome_text, :control_text)",
+        " VALUES (%(id)s, %(title)s, 'open', %(start_date)s, NULL, %(lane)s, %(change_event_id)s, %(outcome_metric)s, %(outcome_op)s,"
+        " %(outcome_threshold)s, %(outcome_text)s, %(control_text)s)",
         branch,
     )
     for h in hypotheses:
         conn.execute(
             "INSERT INTO hypotheses (id, branch_id, label, metric, op, threshold, lag_days, exposure_text,"
-            " claim_template, control_template, test, test_days) VALUES (:id, :branch_id, :label, :metric, :op,"
-            " :threshold, :lag_days, :exposure_text, :claim_template, :control_template, :test, :test_days)",
+            " claim_template, control_template, test, test_days) VALUES (%(id)s, %(branch_id)s, %(label)s, %(metric)s, %(op)s,"
+            " %(threshold)s, %(lag_days)s, %(exposure_text)s, %(claim_template)s, %(control_template)s, %(test)s, %(test_days)s)",
             {"branch_id": branch["id"], **h},
         )
     conn.execute(
         "INSERT INTO experiments (id, branch_id, hypothesis_id, description, start_date, duration_days,"
         " success_criterion, criterion, adherence_rule, status, knowledge_template)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)",
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'draft', %s)",
         (experiment["id"], branch["id"], experiment["hypothesis_id"], experiment["description"],
          experiment["start_date"], experiment["duration_days"], experiment["success_criterion"],
          dumps(experiment["criterion"]), dumps(experiment["adherence_rule"]), dumps(experiment["knowledge_template"])),
@@ -283,7 +282,7 @@ def add_headache_branch(conn, change_event: dict) -> None:
     )
 
 
-def build(conn: sqlite3.Connection, seed: int = SEED) -> None:
+def build(conn: Connection, seed: int = SEED) -> None:
     """Create the schema and fill it with the demo story, as of CLOCK_START."""
     init_schema(conn)
     generate_observations(conn, seed)
@@ -304,12 +303,7 @@ def build(conn: sqlite3.Connection, seed: int = SEED) -> None:
 
 
 if __name__ == "__main__":
-    target = sys.argv[1] if len(sys.argv) > 1 else "backend/data/roottrace.db"
-    from pathlib import Path
+    from backend.data.store import store
 
-    Path(target).unlink(missing_ok=True)
-    c = connect(target)
-    build(c)
-    c.commit()
-    n = c.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
-    print(f"Wrote {n} observations to {target}")
+    store.reset()
+    print("Generated the RootTrace demo in PostgreSQL.")

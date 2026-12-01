@@ -1,6 +1,6 @@
 """Personal baselines: the 30-day rolling median and MAD of a metric."""
 
-import sqlite3
+from backend.data.db import Connection
 
 from backend.analysis.series import days, iso, load_series, to_date
 
@@ -14,7 +14,7 @@ def mad(values) -> float:
     return float((values - med).abs().median())
 
 
-def get_baseline(conn: sqlite3.Connection, metric: str, on_date, respect_changes: bool = True, clock=None) -> dict | None:
+def get_baseline(conn: Connection, metric: str, on_date, respect_changes: bool = True, clock=None) -> dict | None:
     """The user's normal for `metric` just before `on_date`.
 
     Uses the 30 days before `on_date` (never past the demo clock). When a change event for this
@@ -28,7 +28,7 @@ def get_baseline(conn: sqlite3.Connection, metric: str, on_date, respect_changes
     start = on - days(WINDOW_DAYS)
     if respect_changes:
         row = conn.execute(
-            "SELECT MAX(date) AS d FROM change_events WHERE metric = ? AND date < ?",
+            "SELECT MAX(date) AS d FROM change_events WHERE metric = %s AND date < %s",
             (metric, iso(on)),
         ).fetchone()
         if row and row["d"] and to_date(row["d"]) > start:

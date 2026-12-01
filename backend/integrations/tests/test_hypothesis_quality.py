@@ -46,7 +46,7 @@ def test_paired_claims_link_both_readings_and_have_a_measurable_plan(demo_conn):
     assert "paired-day median" in activity["claims"][0]["text"]
     assert len(activity["claims"][0]["record_ids"]) == 2 * activity["context"]["paired_days"]
     for record_id in activity["claims"][0]["record_ids"]:
-        assert demo_conn.execute("SELECT id FROM observations WHERE id = ?", (record_id,)).fetchone()
+        assert demo_conn.execute("SELECT id FROM observations WHERE id = %s", (record_id,)).fetchone()
     assert workspace_test_questions(payload, activity) == (
         "Did you record fewer steps than usual?", "Was your mood rating lower than usual?",
     )

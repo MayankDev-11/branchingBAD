@@ -1,9 +1,9 @@
-"""Build the API responses from SQLite, in exactly the shapes of contracts/sample_*.json.
+"""Build the API responses from PostgreSQL, in exactly the shapes of contracts/sample_*.json.
 
 Nothing after the demo clock is ever returned: the clock is "today".
 """
 
-import sqlite3
+from backend.data.db import Connection
 from datetime import date
 
 from backend.analysis.experiments import progress
@@ -13,11 +13,11 @@ from backend.data.db import loads
 from backend.data.metrics import METRICS, TRUNK_METRICS, num
 
 
-def build_graph(conn: sqlite3.Connection, clock: date, range_start: date) -> dict:
+def build_graph(conn: Connection, clock: date, range_start: date) -> dict:
     clock_s = iso(clock)
     rows = conn.execute(
         "SELECT date, metric, value FROM observations"
-        " WHERE is_excluded = 0 AND date <= ? AND metric IN ('sleep_min', 'steps', 'water_ml', 'headache')"
+        " WHERE is_excluded = 0 AND date <= %s AND metric IN ('sleep_min', 'steps', 'water_ml', 'headache')"
         " ORDER BY date",
         (clock_s,),
     ).fetchall()
@@ -27,15 +27,14 @@ def build_graph(conn: sqlite3.Connection, clock: date, range_start: date) -> dic
     trunk = [
         {
             "date": d,
-            "sleep_min": int(v["sleep_min"]),
-            "steps": int(v["steps"]),
-            "water_ml": int(v["water_ml"]),
-            "headache": bool(v["headache"]),
+            "sleep_min": int(round(v["sleep_min"])) if "sleep_min" in v else None,
+            "steps": int(round(v["steps"])) if "steps" in v else None,
+            "water_ml": int(round(v["water_ml"])) if "water_ml" in v else None,
+            "headache": bool(v["headache"]) if "headache" in v else None,
         }
         for d, v in by_day.items()
-        if all(k in v for k in ("sleep_min", "steps", "water_ml", "headache"))
     ]
-    placeholders = ",".join("?" * len(TRUNK_METRICS))
+    placeholders = ",".join(["%s"] * len(TRUNK_METRICS))
     change_events = [
         {
             "id": r["id"],
@@ -46,7 +45,7 @@ def build_graph(conn: sqlite3.Connection, clock: date, range_start: date) -> dic
             "record_ids": loads(r["record_ids"], []),
         }
         for r in conn.execute(
-            f"SELECT * FROM change_events WHERE metric IN ({placeholders}) AND date <= ? ORDER BY date, id",
+            f"SELECT * FROM change_events WHERE metric IN ({placeholders}) AND date <= %s ORDER BY date, id",
             (*TRUNK_METRICS, clock_s),
         )
     ]
@@ -59,12 +58,12 @@ def build_graph(conn: sqlite3.Connection, clock: date, range_start: date) -> dic
             "end_date": r["end_date"],
             "lane": int(r["lane"]),
         }
-        for r in conn.execute("SELECT * FROM branches WHERE start_date <= ? ORDER BY start_date", (clock_s,))
+        for r in conn.execute("SELECT * FROM branches WHERE start_date <= %s ORDER BY start_date", (clock_s,))
     ]
     knowledge = [
         {"id": r["id"], "date": r["date"], "statement": r["statement"], "confidence": r["confidence"]}
         for r in conn.execute(
-            "SELECT * FROM knowledge WHERE date <= ? AND invalidated_at IS NULL ORDER BY date, id", (clock_s,)
+            "SELECT * FROM knowledge WHERE date <= %s AND invalidated_at IS NULL ORDER BY date, id", (clock_s,)
         )
     ]
     return {
@@ -76,7 +75,7 @@ def build_graph(conn: sqlite3.Connection, clock: date, range_start: date) -> dic
     }
 
 
-def build_experiment(conn: sqlite3.Connection, exp, clock: date, hypothesis_rank: int) -> dict:
+def build_experiment(conn: Connection, exp, clock: date, hypothesis_rank: int) -> dict:
     prog = progress(conn, exp, clock)
     return {
         "id": exp["id"],
@@ -93,27 +92,27 @@ def build_experiment(conn: sqlite3.Connection, exp, clock: date, hypothesis_rank
     }
 
 
-def experiment_rank(conn: sqlite3.Connection, exp, clock: date) -> int:
-    branch = conn.execute("SELECT * FROM branches WHERE id = ?", (exp["branch_id"],)).fetchone()
+def experiment_rank(conn: Connection, exp, clock: date) -> int:
+    branch = conn.execute("SELECT * FROM branches WHERE id = %s", (exp["branch_id"],)).fetchone()
     for result in branch_patterns(conn, branch, clock):
         if result["hypothesis_id"] == exp["hypothesis_id"]:
             return result["rank"]
     return 1
 
 
-def build_branch(conn: sqlite3.Connection, branch_id: str, clock: date) -> dict | None:
-    branch = conn.execute("SELECT * FROM branches WHERE id = ? AND start_date <= ?", (branch_id, iso(clock))).fetchone()
+def build_branch(conn: Connection, branch_id: str, clock: date) -> dict | None:
+    branch = conn.execute("SELECT * FROM branches WHERE id = %s AND start_date <= %s", (branch_id, iso(clock))).fetchone()
     if branch is None:
         return None
     change_event = None
     if branch["change_event_id"]:
-        ce = conn.execute("SELECT * FROM change_events WHERE id = ?", (branch["change_event_id"],)).fetchone()
+        ce = conn.execute("SELECT * FROM change_events WHERE id = %s", (branch["change_event_id"],)).fetchone()
         if ce:
             when = to_date(ce["date"]).strftime("%b %d").replace(" 0", " ")
             change_event = {"id": ce["id"], "label": f"{ce['label']} on {when}", "record_ids": loads(ce["record_ids"], [])}
 
     patterns = branch_patterns(conn, branch, clock)
-    hyp_rows = {h["id"]: h for h in conn.execute("SELECT * FROM hypotheses WHERE branch_id = ?", (branch_id,))}
+    hyp_rows = {h["id"]: h for h in conn.execute("SELECT * FROM hypotheses WHERE branch_id = %s", (branch_id,))}
     hypotheses = [
         {
             "rank": p["rank"],
@@ -128,13 +127,13 @@ def build_branch(conn: sqlite3.Connection, branch_id: str, clock: date) -> dict 
     rank_of = {p["hypothesis_id"]: p["rank"] for p in patterns}
 
     experiment = None
-    exp = conn.execute("SELECT * FROM experiments WHERE branch_id = ? ORDER BY start_date DESC", (branch_id,)).fetchone()
+    exp = conn.execute("SELECT * FROM experiments WHERE branch_id = %s ORDER BY start_date DESC", (branch_id,)).fetchone()
     if exp:
         experiment = build_experiment(conn, exp, clock, rank_of.get(exp["hypothesis_id"], 1))
 
     evidence_rows = conn.execute(
         "SELECT DISTINCT o.* FROM evidence e JOIN observations o ON o.id = e.observation_id"
-        " WHERE e.branch_id = ? AND o.date <= ? ORDER BY o.date DESC, o.metric LIMIT 20",
+        " WHERE e.branch_id = %s AND o.date <= %s ORDER BY o.date DESC, o.metric LIMIT 20",
         (branch_id, iso(clock)),
     ).fetchall()
     evidence = [
@@ -161,8 +160,8 @@ def build_branch(conn: sqlite3.Connection, branch_id: str, clock: date) -> dict 
     }
 
 
-def build_record(conn: sqlite3.Connection, record_id: str, clock: date) -> dict | None:
-    o = conn.execute("SELECT * FROM observations WHERE id = ? AND date <= ?", (record_id, iso(clock))).fetchone()
+def build_record(conn: Connection, record_id: str, clock: date) -> dict | None:
+    o = conn.execute("SELECT * FROM observations WHERE id = %s AND date <= %s", (record_id, iso(clock))).fetchone()
     if o is None:
         return None
     m = METRICS[o["metric"]]
@@ -182,6 +181,6 @@ def build_record(conn: sqlite3.Connection, record_id: str, clock: date) -> dict 
     }
 
 
-def get_records(conn: sqlite3.Connection, record_ids: list[str], clock: date) -> list[dict]:
+def get_records(conn: Connection, record_ids: list[str], clock: date) -> list[dict]:
     """Several raw records at once (for the AI's get_records tool)."""
     return [r for r in (build_record(conn, rid, clock) for rid in record_ids) if r is not None]
