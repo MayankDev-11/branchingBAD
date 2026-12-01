@@ -236,3 +236,29 @@ def test_watch_only_apple_export_populates_metric_series_on_insights(fresh_store
         assert series["latest"]["value"] == latest_val
         rid = series["latest"]["record_id"]
         assert user.get(f"/api/records/{rid}").status_code == 200
+
+
+def test_concurrent_first_load_on_new_account_has_no_ddl_race(fresh_store):
+    """Parallel GET /api/graph + GET /api/insights on a brand-new user must never 500."""
+    import concurrent.futures
+
+    user_client = TestClient(app)
+    r = user_client.post("/api/auth/register", json={
+        "email": "concurrent-first-load@example.test", "password": "Race-Test-2026!",
+        "full_name": "Concurrent User", "data_source": "apple_health",
+    })
+    assert r.status_code == 201, r.text
+    cookies = dict(user_client.cookies)
+
+    def fetch(path: str):
+        c = TestClient(app, cookies=cookies)
+        resp = c.get(path)
+        assert resp.status_code == 200, f"{path} failed: {resp.status_code} {resp.text}"
+        return resp.json()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        futs = [pool.submit(fetch, p) for p in ("/api/graph", "/api/insights", "/api/graph", "/api/insights")]
+        results = [f.result() for f in futs]
+
+    assert results[0]["trunk"] == []
+    assert results[1]["coverage"]["total_observations"] == 0
