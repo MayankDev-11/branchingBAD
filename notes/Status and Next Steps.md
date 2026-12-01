@@ -6,8 +6,8 @@ updated: 2026-12-01
 
 Back to [[00 Home]]. Details of the newest work: [[Latest Changes]]. Current goal and priorities: [[Hackathon Plan]].
 
-## Works (on `codex/postgresql-storage`, local)
-- Dashboard graph, investigation panel, record provenance, Insights, History, Profile, Data & help, with numbers computed in Python.
+## Works (on `main`)
+- Dashboard graph, investigation panel (with evidence day chips from `evidenceMeta.ts`), redesigned landing/auth pages & themed logo (PR #20), record provenance, Insights, History, Profile, Data & help, with numbers computed in Python.
 - **PostgreSQL storage** with triggers for rules 5 and 6 (`rt_auth`, `rt_demo`, `rt_workspace`, `rt_connections`, `rt_audio`, plus unified per-user `rt_user_<hash>` for raw health records); change detection; pattern finder; locked experiments; demo clock (Judge Demo only).
 - **Per-user isolation (Phase 2):** Real accounts start with 0 readings and no demo data; Apple Health and Google Health write into the account's own `rt_user_<hash>` schema (missing metrics stay `null`), trigger change detection, and refresh Data & Help / Insights / Graph live. Judge Demo stays on `rt_demo`.
 - Ask (Gemini path), red-flag gate, citation validator, "What the AI saw", retry on a busy Gemini.
@@ -16,7 +16,7 @@ Back to [[00 Home]]. Details of the newest work: [[Latest Changes]]. Current goa
 - Apple Health import (upload and command line): now imports 18 metrics (sleep, lights out, steps, water, caffeine, headache, active/resting energy, distance, exercise/stand time, flights climbed, heart rate, resting HR, HRV, environmental audio, VO2 Max, body weight) using fast `execute_values` bulk inserts.
 - Fitbit / Pixel Watch through the Google Health API. **Judge Demo uses a built-in simulated Google** (no Google keys needed), labelled SIMULATED. Real accounts use real Google; disconnecting with `delete_data=true` deletes only Google rows and preserves Apple Health records in the same user schema.
 - **Dynamic graph layout engine (Satwik, merged in PR #18):** single-tier dynamic graph layout (`frontend/src/components/graph/layoutEngine.ts`) with exact AABB spacing, trunk collar stagger (`>= 56px`), `zIndex: -1` `Evidence Links` behind `zIndex: 2` cards, `BranchHubNode` title truncation (`max-w-[320px]`), `0.16` min wheel zoom, and ElevenLabs paid-voice fallback to premade defaults.
-- Checks on 1 Dec: 196 backend PostgreSQL tests, `frontend/tests/layoutEngine.test.ts` (2/2), `tsc -b`, and `vite build` pass. Planned later: switch local PostgreSQL to Neon (direct URL + connection pool) for online deployment, and add natural-language manual logging.
+- Checks on 1 Dec: 196 backend PostgreSQL tests, 8/8 frontend tests (`layoutEngine.test.ts` + `evidenceMeta.test.ts`), `tsc -b`, and `vite build` pass. Planned later: trim low-value Apple Health metrics, switch local PostgreSQL to Neon (direct URL + connection pool) for online deployment, and add natural-language manual logging.
 
 ## Demo questions
 Re-checked 1 Dec with the AI stubbed. See [[Mayank AI Integration]].
