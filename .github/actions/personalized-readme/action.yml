@@ -1,0 +1,118 @@
+name: "wHACKiest Personalized README Generator"
+description: "Analyzes any repository and its hackathon problem statement to generate or update a category-tailored README while preserving existing human documentation."
+
+inputs:
+  problem-statement:
+    description: "Hackathon problem statement text or relative path to a markdown/text file (optional; auto-discovered from .whackiest.json or repo docs if omitted)."
+    required: false
+    default: ""
+  config-path:
+    description: "Optional path to a .whackiest.json configuration file."
+    required: false
+    default: ".whackiest.json"
+  readme-path:
+    description: "Relative path to the README file to create or update."
+    required: false
+    default: "README.md"
+  mode:
+    description: "Generation mode: auto (full for new/minimal READMEs, preserve-first for rich existing READMEs), preserve-first, or full."
+    required: false
+    default: "auto"
+  llm-provider:
+    description: "LLM provider: auto, gemini, openai, anthropic, github-models, or offline."
+    required: false
+    default: "auto"
+  dry-run:
+    description: "When true, prints the analysis and summary without modifying the README or committing."
+    required: false
+    default: "false"
+  commit-changes:
+    description: "When true (and dry-run is false), commits and pushes the updated README back to the branch."
+    required: false
+    default: "true"
+  commit-message:
+    description: "Commit message used when committing README updates (defaults to wHACKiest scribble convention)."
+    required: false
+    default: "scribble: update personalized README [skip ci]"
+
+outputs:
+  changed:
+    description: "Whether the README file changed (true/false)."
+    value: ${{ steps.generate.outputs.changed }}
+  category:
+    description: "Detected primary project category (ai_ml, fintech, web_app, dev_tool)."
+    value: ${{ steps.generate.outputs.category }}
+  category_label:
+    description: "Human-readable project category label including secondary/hybrid domains."
+    value: ${{ steps.generate.outputs.category_label }}
+  readme_path:
+    description: "Path to the README file processed."
+    value: ${{ steps.generate.outputs.readme_path }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Analyze repository and generate personalized README
+      id: generate
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_PROBLEM_STATEMENT: ${{ inputs.problem-statement }}
+        INPUT_CONFIG_PATH: ${{ inputs.config-path }}
+        INPUT_README_PATH: ${{ inputs.readme-path }}
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_LLM_PROVIDER: ${{ inputs.llm-provider }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+      run: |
+        set -euo pipefail
+        TOOLKIT_ROOT="$(cd "$ACTION_PATH/../../.." && pwd)"
+        export PYTHONPATH="$TOOLKIT_ROOT${PYTHONPATH:+:$PYTHONPATH}"
+
+        ARGS=(
+          -m whackiest readme
+          --repo "$GITHUB_WORKSPACE"
+          --readme "$INPUT_README_PATH"
+          --mode "$INPUT_MODE"
+          --provider "$INPUT_LLM_PROVIDER"
+          --github-output
+        )
+
+        if [ -n "$INPUT_PROBLEM_STATEMENT" ]; then
+          ARGS+=(--problem-statement "$INPUT_PROBLEM_STATEMENT")
+        fi
+
+        if [ -n "$INPUT_CONFIG_PATH" ] && [ -f "$GITHUB_WORKSPACE/$INPUT_CONFIG_PATH" ]; then
+          ARGS+=(--config "$GITHUB_WORKSPACE/$INPUT_CONFIG_PATH")
+        fi
+
+        if [ "$INPUT_DRY_RUN" = "true" ]; then
+          ARGS+=(--dry-run)
+        else
+          ARGS+=(--write)
+        fi
+
+        python "${ARGS[@]}"
+
+    - name: Commit and push updated README
+      if: inputs.commit-changes == 'true' && inputs.dry-run != 'true' && steps.generate.outputs.changed == 'true'
+      shell: bash
+      env:
+        INPUT_README_PATH: ${{ inputs.readme-path }}
+        INPUT_COMMIT_MESSAGE: ${{ inputs.commit-message }}
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_WORKSPACE"
+        if [ -z "$(git status --porcelain -- "$INPUT_README_PATH")" ]; then
+          echo "No uncommitted README diff to push."
+          exit 0
+        fi
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add -- "$INPUT_README_PATH"
+        git commit --no-verify -m "$INPUT_COMMIT_MESSAGE"
+        git push

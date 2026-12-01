@@ -1,0 +1,29 @@
+#!/usr/bin/env sh
+set -eu
+
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+HOOK_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+TOOLKIT_ROOT="${WHACKIEST_TOOLKIT_DIR:-$(CDPATH= cd -- "$HOOK_DIR/.." && pwd)}"
+
+find_python() {
+    for cand in \
+        "$REPO_ROOT/.venv/Scripts/python.exe" \
+        "$REPO_ROOT/.venv/bin/python" \
+        "$TOOLKIT_ROOT/.venv/Scripts/python.exe" \
+        "$TOOLKIT_ROOT/.venv/bin/python" \
+        python3 \
+        python; do
+        if [ -n "$cand" ] && "$cand" -c "import sys; assert sys.version_info >= (3, 10)" >/dev/null 2>&1; then
+            echo "$cand"
+            return 0
+        fi
+    done
+    echo ""
+}
+
+PYTHON_BIN="$(find_python)"
+if [ -z "$PYTHON_BIN" ]; then
+    exit 0
+fi
+
+PYTHONPATH="$TOOLKIT_ROOT${PYTHONPATH:+:$PYTHONPATH}" exec "$PYTHON_BIN" -m whackiest hook commit-msg "$@"

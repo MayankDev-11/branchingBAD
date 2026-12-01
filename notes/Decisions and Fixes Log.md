@@ -51,3 +51,10 @@ Back to [[00 Home]]
 
 Keep the opening green hero full-screen with section navigation below it. Both arrows scroll linearly in 340 ms. A text row intercepted clicks near the down arrow's upper rim, so the arrow now sits above it. Account links below the hero return to the top before the form slides in. The 480 ms panel animation slows near the end.
 
+## 2026-12-01 Brownie Challenge 1 (`feat/brownie-challenge`)
+- **Pure Python stdlib toolkit (`whackiest/`):** Built with zero third-party runtime dependencies (`urllib.request` for optional Gemini/OpenAI/Anthropic/GitHub Models calls) so both Git hooks and the composite GitHub Action run cleanly in any repository without requiring `pip install`.
+- **3-hook Git lifecycle:** Wired `pre-commit` (inspects staged diff, handles ambiguity/mixed splits, interactive review, caches by staged tree SHA) + `prepare-commit-msg` (pre-fills editor/message) + `commit-msg` (enforces `<prefix>: <description>` while allowing Merge/Revert commits).
+- **Windows Python alias fix:** Hook shims verify candidate Python binaries (`-c "import sys; assert sys.version_info >= (3, 10)"`) rather than trusting `command -v python3` (which matches Windows' non-working Microsoft Store alias).
+- **Host-repo domain isolation in README analyzer:** Embedded `whackiest/` analyzer files are excluded from host-repo keyword scanning when application source files exist, preventing self-referential fintech/AI keyword lists from biasing a host repo's detected category.
+- **Preservation-first README safety:** Rich existing READMEs default to `preserve-first` mode (updating only the managed `<!-- whackiest:auto-section:start/end -->` block), while `full` mode adapts section blueprints per project archetype (`ai_ml`, `fintech`, `web_app`, `dev_tool`, hybrids) and enforces a post-generation heading & `<!-- whackiest:preserve:start/end -->` guard.
+
