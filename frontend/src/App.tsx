@@ -20,8 +20,10 @@ import type {
   AskResponse,
   BranchAction,
   BranchDetailResponse,
+  BranchPrefill,
   CreateBranchInput,
   GraphResponse,
+  HabitConfigInput,
   InsightsResponse,
   NavView,
   RecordDetailResponse,
@@ -82,6 +84,7 @@ export const App: React.FC = () => {
 
   const [newBranchOpen, setNewBranchOpen] = useState(false);
   const [newBranchMode, setNewBranchMode] = useState<'manual' | 'voice'>('manual');
+  const [newBranchPrefill, setNewBranchPrefill] = useState<BranchPrefill | null>(null);
 
   const [replaying, setReplaying] = useState(false);
   const [branchClosure, setBranchClosure] = useState<BranchClosure | null>(null);
@@ -211,8 +214,11 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleCreateBranch = async (input: CreateBranchInput) => {
+  const handleCreateBranch = async (input: CreateBranchInput, habitConfig?: HabitConfigInput) => {
     const { branch, detail, draft_error } = await api.createBranch(input);
+    if (habitConfig) {
+      await api.saveHabit(branch.id, habitConfig);
+    }
     setErrorMsg(null);
     setSavedDraftNotice(draft_error ? { branchId: branch.id, message: draft_error } : null);
     const updatedGraph = await api.getGraph();
@@ -307,9 +313,24 @@ export const App: React.FC = () => {
     setIsDataConnected(false);
   };
 
-  const openNewBranch = (mode: 'manual' | 'voice') => {
+  const openNewBranch = (mode: 'manual' | 'voice', prefill: BranchPrefill | null = null) => {
+    setNewBranchPrefill(prefill);
     setNewBranchMode(mode);
     setNewBranchOpen(true);
+  };
+
+  const refreshGraphState = async () => {
+    try {
+      const updatedGraph = await api.getGraph();
+      setGraph(updatedGraph);
+      if (selectedBranchId) {
+        const refreshedBranch = await api.getBranch(selectedBranchId);
+        setSelectedBranch(refreshedBranch);
+        setBranchDetailsMap((prev) => ({ ...prev, [selectedBranchId]: refreshedBranch }));
+      }
+    } catch {
+      // Non-fatal background refresh after inline habit lifecycle change
+    }
   };
 
   const isRightPanelOpen = Boolean(selectedBranch || askResult);
@@ -455,6 +476,8 @@ export const App: React.FC = () => {
                           onLockExperiment={handleLockExperiment}
                           onBranchTransition={handleBranchTransition}
                           onGenerateDrafts={handleGenerateBranchDrafts}
+                          onPromoteToHabit={(prefill) => openNewBranch('manual', prefill)}
+                          onHabitChanged={() => { void refreshGraphState(); }}
                           focusedHypothesisRank={focusedHypothesisRank}
                           draftNotice={savedDraftNotice?.branchId === selectedBranch?.id ? savedDraftNotice?.message : undefined}
                           resolution={workspaceHistory.find(({ id }) => id === selectedBranch?.id)?.resolution ?? null}
@@ -545,7 +568,11 @@ export const App: React.FC = () => {
         open={newBranchOpen}
         initialMode={newBranchMode}
         timelineDate={graph?.range.end ?? new Date().toISOString().slice(0, 10)}
-        onClose={() => setNewBranchOpen(false)}
+        prefill={newBranchPrefill}
+        onClose={() => {
+          setNewBranchOpen(false);
+          setNewBranchPrefill(null);
+        }}
         onCreate={handleCreateBranch}
       />
     </div>

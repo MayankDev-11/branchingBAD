@@ -362,3 +362,140 @@ export interface SynthesizeVoiceOptions {
   languageCode?: VoiceLanguageCode;
   translate?: boolean;
 }
+
+export type HabitScheduleDay = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+export type HabitTargetOp = '>=' | '<=' | '==';
+export type HabitChannel = 'telegram' | 'whatsapp' | 'email' | 'none';
+export type HabitStatus = 'active' | 'paused' | 'completed' | 'discontinued';
+export type HabitCheckInStatus = 'done' | 'auto_verified' | 'skipped' | 'pending' | 'unscheduled';
+
+export interface HabitMetricOption {
+  key: string;
+  title: string;
+  unit: string;
+}
+
+export interface HabitBaselineEntry {
+  median: number | null;
+  n: number;
+  unit: string;
+  label: string;
+  missing: boolean;
+  reason: string | null;
+}
+
+export interface HabitConfigInput {
+  habit_name: string;
+  target_value: number;
+  target_unit: string;
+  target_metric?: string | null;
+  target_op?: HabitTargetOp | null;
+  frequency_per_week?: number;
+  schedule_days?: HabitScheduleDay[];
+  reminder_time?: string;
+  timezone?: string;
+  channel?: HabitChannel;
+  channel_target?: string | null;
+  n8n_enabled?: boolean;
+  source_branch_id?: string | null;
+  source_knowledge_id?: string | null;
+  monitored_metrics?: string[];
+}
+
+export interface HabitConfig {
+  branch_id: string;
+  habit_name: string;
+  target_value: number;
+  target_unit: string;
+  target_metric: string | null;
+  target_op: HabitTargetOp | null;
+  frequency_per_week: number;
+  schedule_days: HabitScheduleDay[];
+  reminder_time: string;
+  timezone: string;
+  channel: HabitChannel;
+  channel_target_masked: string | null;
+  n8n_enabled: boolean;
+  source_branch_id: string | null;
+  source_knowledge_id: string | null;
+  status: HabitStatus;
+  monitored_metrics: string[];
+  baseline_snapshot: Record<string, HabitBaselineEntry>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HabitCheckInDay {
+  date: string;
+  weekday: HabitScheduleDay;
+  scheduled: boolean;
+  status: HabitCheckInStatus;
+  source: 'ui' | 'n8n_telegram' | 'n8n_whatsapp' | 'biometric' | null;
+  evidence_record_id: string | null;
+}
+
+export interface HabitMetricComparison {
+  metric: string;
+  label: string;
+  unit: string;
+  baseline_median: number | null;
+  baseline_n: number;
+  current_median: number | null;
+  current_n: number;
+  delta: number | null;
+  missing: boolean;
+  reason: string | null;
+}
+
+export interface HabitNotificationItem {
+  id: string;
+  branch_id: string;
+  scheduled_date: string;
+  kind: 'primary' | 'followup' | 'test';
+  channel: string;
+  delivery_status: 'dispatched' | 'replied' | 'failed';
+  dispatched_at: string;
+  responded_at: string | null;
+  error_code: string | null;
+  sent_payload: Record<string, unknown>;
+}
+
+export interface HabitUnconfiguredResponse {
+  configured: false;
+  branch_id: string;
+  available_metrics: HabitMetricOption[];
+}
+
+export interface HabitConfiguredResponse {
+  configured: true;
+  branch_id: string;
+  config: HabitConfig;
+  streak_days: number;
+  adherence_pct: number | null;
+  today_status: HabitCheckInStatus;
+  check_ins_14d: HabitCheckInDay[];
+  metric_comparisons: HabitMetricComparison[];
+  missing_data: boolean;
+  missing_data_metrics: string[];
+  notifications: HabitNotificationItem[];
+  causality_note: string;
+  available_metrics: HabitMetricOption[];
+}
+
+export type HabitDashboardResponse = HabitUnconfiguredResponse | HabitConfiguredResponse;
+
+export interface HabitNudgeResponse {
+  dispatched: boolean;
+  notification: HabitNotificationItem;
+  habit: HabitDashboardResponse;
+}
+
+export interface BranchPrefill {
+  branchType?: 'investigation' | 'habit';
+  title?: string;
+  sourceBranchId?: string;
+  sourceKnowledgeId?: string;
+  monitoredMetrics?: string[];
+  targetValue?: number;
+  targetUnit?: string;
+}

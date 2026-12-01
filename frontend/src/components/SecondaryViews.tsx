@@ -649,7 +649,7 @@ const PRIVACY_FAQS = [
   },
   {
     q: 'What does "your knowledge lives in files you own" mean?',
-    a: 'SQLite runs your fast rolling baselines and locked-criterion triggers, while 1-click Obsidian Export downloads your branches and verified conclusions as standard plain-text Markdown files with wikilinks—zero vendor lock-in.',
+    a: 'PostgreSQL runs your fast rolling baselines and locked-criterion triggers, while 1-click Obsidian Export downloads your branches and verified conclusions as standard plain-text Markdown files with wikilinks—zero vendor lock-in.',
   },
 ];
 

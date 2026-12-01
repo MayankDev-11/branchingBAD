@@ -13,15 +13,58 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../../api';
-import type { CreateBranchInput } from '../../types';
+import type {
+  BranchPrefill,
+  CreateBranchInput,
+  HabitChannel,
+  HabitConfigInput,
+  HabitScheduleDay,
+} from '../../types';
 
 interface NewBranchModalProps {
   open: boolean;
   initialMode: 'manual' | 'voice';
   timelineDate: string;
+  prefill?: BranchPrefill | null;
   onClose: () => void;
-  onCreate: (input: CreateBranchInput) => Promise<void>;
+  onCreate: (input: CreateBranchInput, habitConfig?: HabitConfigInput) => Promise<void>;
 }
+
+const WEEKDAY_OPTIONS: Array<{ id: HabitScheduleDay; label: string }> = [
+  { id: 'mon', label: 'Mon' },
+  { id: 'tue', label: 'Tue' },
+  { id: 'wed', label: 'Wed' },
+  { id: 'thu', label: 'Thu' },
+  { id: 'fri', label: 'Fri' },
+  { id: 'sat', label: 'Sat' },
+  { id: 'sun', label: 'Sun' },
+];
+
+const DEFAULT_SCHEDULE_DAYS: HabitScheduleDay[] = ['mon', 'tue', 'wed', 'thu', 'fri'];
+
+const HABIT_UNIT_OPTIONS = [
+  'minutes',
+  'steps',
+  'ml',
+  'hours',
+  'times',
+  'kcal',
+  'km',
+  'cutoff',
+] as const;
+
+const HABIT_METRIC_OPTIONS: Array<{ key: string; label: string }> = [
+  { key: 'steps', label: 'Daily steps' },
+  { key: 'exercise_min', label: 'Exercise minutes' },
+  { key: 'resting_hr_bpm', label: 'Resting HR' },
+  { key: 'sleep_min', label: 'Sleep duration' },
+  { key: 'hrv_ms', label: 'HRV (ms)' },
+  { key: 'water_ml', label: 'Water intake' },
+  { key: 'screen_late_min', label: 'Late screen time' },
+  { key: 'caffeine_pm', label: 'Afternoon caffeine' },
+];
+
+const DEFAULT_MONITORED_METRICS = ['steps', 'exercise_min', 'resting_hr_bpm', 'sleep_min'];
 
 const VOICE_INPUT_LANGUAGES = [
   { id: 'auto', label: 'Auto (90+)' },
@@ -89,6 +132,7 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
   open,
   initialMode,
   timelineDate,
+  prefill = null,
   onClose,
   onCreate,
 }) => {
@@ -98,9 +142,46 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
   const [hypInput, setHypInput] = useState('');
   const [outcome, setOutcome] = useState<NonNullable<CreateBranchInput['outcome']>>('auto');
   const [startDate, setStartDate] = useState(timelineDate);
+
+  // Habit Branch configuration state
+  const [targetValue, setTargetValue] = useState('30');
+  const [targetUnit, setTargetUnit] = useState('minutes');
+  const [scheduleDays, setScheduleDays] = useState<HabitScheduleDay[]>(DEFAULT_SCHEDULE_DAYS);
+  const [reminderTime, setReminderTime] = useState('18:00');
+  const [channel, setChannel] = useState<HabitChannel>('telegram');
+  const [telegramChatId, setTelegramChatId] = useState('');
+  const [monitoredMetrics, setMonitoredMetrics] = useState<string[]>(DEFAULT_MONITORED_METRICS);
+
   useEffect(() => {
-    if (open) setStartDate(timelineDate);
-  }, [open, timelineDate]);
+    if (!open) return;
+    setStartDate(timelineDate);
+    if (prefill) {
+      setMode('manual');
+      setBranchType(prefill.branchType ?? 'habit');
+      setTitle(prefill.title ?? '');
+      setHypInput('');
+      setOutcome('auto');
+      setTargetValue(String(prefill.targetValue && prefill.targetValue > 0 ? prefill.targetValue : 30));
+      setTargetUnit(prefill.targetUnit ?? 'minutes');
+      setMonitoredMetrics(
+        prefill.monitoredMetrics && prefill.monitoredMetrics.length > 0
+          ? prefill.monitoredMetrics
+          : DEFAULT_MONITORED_METRICS,
+      );
+    } else {
+      setBranchType('investigation');
+      setTitle('');
+      setHypInput('');
+      setOutcome('auto');
+      setTargetValue('30');
+      setTargetUnit('minutes');
+      setScheduleDays(DEFAULT_SCHEDULE_DAYS);
+      setReminderTime('18:00');
+      setChannel('telegram');
+      setTelegramChatId('');
+      setMonitoredMetrics(DEFAULT_MONITORED_METRICS);
+    }
+  }, [open, timelineDate, prefill]);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
 
@@ -271,9 +352,53 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
     setVoiceStatus('Sample voice draft ready · Review before creating the branch');
   };
 
+  const toggleScheduleDay = (day: HabitScheduleDay) => {
+    setScheduleDays((prev) => {
+      if (prev.includes(day)) {
+        return prev.length > 1 ? prev.filter((d) => d !== day) : prev;
+      }
+      return WEEKDAY_OPTIONS.map((w) => w.id).filter((id) => id === day || prev.includes(id));
+    });
+  };
+
+  const toggleMonitoredMetric = (metricKey: string) => {
+    setMonitoredMetrics((prev) =>
+      prev.includes(metricKey) ? prev.filter((k) => k !== metricKey) : [...prev, metricKey],
+    );
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
+
+    let habitConfig: HabitConfigInput | undefined;
+    if (branchType === 'habit') {
+      const parsedTarget = Number(targetValue);
+      if (!Number.isFinite(parsedTarget) || parsedTarget <= 0) {
+        setSubmitError('Target value must be greater than 0.');
+        return;
+      }
+      const timezone =
+        typeof Intl !== 'undefined' && Intl.DateTimeFormat
+          ? Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata'
+          : 'Asia/Kolkata';
+      habitConfig = {
+        habit_name: title.trim(),
+        target_value: parsedTarget,
+        target_unit: targetUnit.trim() || 'minutes',
+        frequency_per_week: scheduleDays.length || 5,
+        schedule_days: scheduleDays,
+        reminder_time: reminderTime || '18:00',
+        timezone,
+        channel,
+        channel_target: channel === 'telegram' && telegramChatId.trim() ? telegramChatId.trim() : null,
+        n8n_enabled: channel === 'telegram',
+        source_branch_id: prefill?.sourceBranchId ?? null,
+        source_knowledge_id: prefill?.sourceKnowledgeId ?? null,
+        monitored_metrics: monitoredMetrics,
+      };
+    }
+
     setSubmitting(true);
     setSubmitError('');
     try {
@@ -281,23 +406,27 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean);
-      await onCreate({
-        title: title.trim(),
-        branch_type: branchType,
-        start_date: startDate,
-        metrics: [],
-        outcome,
-        hypotheses: hyps,
-        generate_drafts: branchType === 'investigation' && hyps.length === 0,
-        created_via: mode === 'voice' ? 'elevenlabs_voice' : 'manual',
-        voice_transcript: mode === 'voice' ? transcript : undefined,
-      });
+      await onCreate(
+        {
+          title: title.trim(),
+          branch_type: branchType,
+          start_date: startDate,
+          metrics: branchType === 'habit' ? monitoredMetrics : [],
+          outcome,
+          hypotheses: branchType === 'habit' ? [] : hyps,
+          generate_drafts: branchType === 'investigation' && hyps.length === 0,
+          created_via: mode === 'voice' ? 'elevenlabs_voice' : 'manual',
+          voice_transcript: mode === 'voice' ? transcript : undefined,
+        },
+        habitConfig,
+      );
       setTitle('');
       setHypInput('');
       setOutcome('auto');
       setTranscript('');
       setEnglishTranscript('');
       setDetectedLanguage('');
+      setTelegramChatId('');
       onClose();
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Could not create branch.');
@@ -522,6 +651,26 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
             })}
           </div>
 
+          {prefill?.sourceBranchId && (
+            <div
+              className="rounded-xl px-3.5 py-2.5 flex items-start gap-2.5 text-[11.5px]"
+              style={{
+                backgroundColor: 'rgba(103, 232, 249, 0.08)',
+                border: '1px solid rgba(103, 232, 249, 0.35)',
+                color: 'var(--sub-cyan)',
+              }}
+            >
+              <Sparkles className="w-4 h-4 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-semibold">Promoted from investigation finding</div>
+                <div className="text-t2 text-[11px] mt-0.5">
+                  Linked to source branch <span className="font-mono text-t1">{prefill.sourceBranchId}</span>. Review target,
+                  schedule, and Telegram reminder below.
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Question / Branch Title */}
           <div>
             <label htmlFor="new-branch-title" className="block font-mono text-[10px] uppercase text-t3 mb-1.5">
@@ -535,7 +684,7 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
               onChange={(e) => { setTitle(e.target.value); setSubmitError(''); }}
               placeholder={
                 branchType === 'habit'
-                  ? 'e.g. Walk 25 min every morning before 9 AM'
+                  ? 'e.g. Walk 30 min every evening'
                   : 'e.g. Why do I crash at 3 PM after lunch?'
               }
               className="w-full px-3.5 py-2.5 rounded-xl text-[13.5px] text-t1 placeholder:text-t3 focus:outline-none"
@@ -543,37 +692,180 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
             />
           </div>
 
-          {/* Sub-branches (Hypotheses) */}
-          <div>
-            <label className="block font-mono text-[10px] uppercase text-t3 mb-1.5">
-              Possible factors (optional, comma-separated)
-            </label>
-            <input
-              type="text"
-              placeholder="e.g. short sleep, late caffeine"
-              value={hypInput}
-              onChange={(e) => setHypInput(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl font-mono text-[11.5px] text-t2 focus:outline-none"
+          {branchType === 'habit' ? (
+            <div
+              className="rounded-xl p-3.5 space-y-3.5"
               style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--border)' }}
-            />
-          </div>
+            >
+              {/* Target + Reminder time */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <label className="block space-y-1">
+                  <span className="block font-mono text-[10px] uppercase text-t3">Target</span>
+                  <input
+                    type="number"
+                    min="0.1"
+                    step="any"
+                    required
+                    value={targetValue}
+                    onChange={(e) => { setTargetValue(e.target.value); setSubmitError(''); }}
+                    className="w-full rounded-lg px-2.5 py-1.5 font-mono text-[12px] text-t1 focus:outline-none"
+                    style={{ backgroundColor: 'var(--s1)', border: '1px solid var(--border-strong)' }}
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="block font-mono text-[10px] uppercase text-t3">Unit</span>
+                  <select
+                    value={targetUnit}
+                    onChange={(e) => setTargetUnit(e.target.value)}
+                    className="w-full rounded-lg px-2.5 py-1.5 text-[12px] text-t1 focus:outline-none"
+                    style={{ backgroundColor: 'var(--s1)', border: '1px solid var(--border-strong)' }}
+                  >
+                    {HABIT_UNIT_OPTIONS.map((unit) => (
+                      <option key={unit} value={unit}>
+                        {unit}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block space-y-1">
+                  <span className="block font-mono text-[10px] uppercase text-t3">Reminder time</span>
+                  <input
+                    type="time"
+                    value={reminderTime}
+                    onChange={(e) => setReminderTime(e.target.value)}
+                    className="w-full rounded-lg px-2.5 py-1.5 font-mono text-[12px] text-t1 focus:outline-none"
+                    style={{ backgroundColor: 'var(--s1)', border: '1px solid var(--border-strong)' }}
+                  />
+                </label>
+              </div>
 
-          {branchType === 'investigation' && (
-            <label className="block space-y-1.5">
-              <span className="block font-mono text-[10px] uppercase text-t3">Outcome to explain</span>
-              <select
-                value={outcome}
-                onChange={(e) => setOutcome(e.target.value as NonNullable<CreateBranchInput['outcome']>)}
-                className="w-full rounded-lg px-2.5 py-1.5 text-[11px] text-t1"
-                style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--border-strong)' }}
-              >
-                <option value="auto">Infer from my question</option>
-                <option value="headache">Headache days</option>
-                <option value="sleep_min">Short sleep</option>
-                <option value="afternoon_energy">Afternoon energy (no demo readings)</option>
-                <option value="untracked">Other outcome</option>
-              </select>
-            </label>
+              {/* Weekday schedule pills */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="font-mono text-[10px] uppercase text-t3">Schedule Days</span>
+                  <span className="font-mono text-[10px] text-t3">{scheduleDays.length}x / week</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {WEEKDAY_OPTIONS.map((day) => {
+                    const selected = scheduleDays.includes(day.id);
+                    return (
+                      <button
+                        key={day.id}
+                        type="button"
+                        onClick={() => toggleScheduleDay(day.id)}
+                        className="px-2.5 py-1 rounded-lg font-mono text-[11px] font-medium transition-all"
+                        style={{
+                          backgroundColor: selected ? 'rgba(20, 184, 166, 0.16)' : 'var(--s1)',
+                          border: selected ? '1px solid var(--branch-open)' : '1px solid var(--border)',
+                          color: selected ? 'var(--branch-open)' : 'var(--t3)',
+                        }}
+                      >
+                        {day.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Channel + Telegram Chat ID */}
+              <div className="space-y-2">
+                <label className="block space-y-1">
+                  <span className="block font-mono text-[10px] uppercase text-t3">Reminder Channel</span>
+                  <select
+                    value={channel}
+                    onChange={(e) => setChannel(e.target.value as HabitChannel)}
+                    className="w-full rounded-lg px-2.5 py-1.5 text-[12px] text-t1 focus:outline-none"
+                    style={{ backgroundColor: 'var(--s1)', border: '1px solid var(--border-strong)' }}
+                  >
+                    <option value="telegram">Telegram (via n8n)</option>
+                    <option value="none">In-app only</option>
+                    <option value="whatsapp" disabled>
+                      WhatsApp (coming next)
+                    </option>
+                  </select>
+                </label>
+
+                {channel === 'telegram' && (
+                  <div className="space-y-1">
+                    <label htmlFor="habit-telegram-chat-id" className="block font-mono text-[10px] uppercase text-t3">
+                      Telegram Chat ID
+                    </label>
+                    <input
+                      id="habit-telegram-chat-id"
+                      type="text"
+                      value={telegramChatId}
+                      onChange={(e) => setTelegramChatId(e.target.value)}
+                      placeholder="e.g. 123456789 (optional for in-app check-ins)"
+                      className="w-full rounded-lg px-2.5 py-1.5 font-mono text-[11.5px] text-t1 placeholder:text-t3 focus:outline-none"
+                      style={{ backgroundColor: 'var(--s1)', border: '1px solid var(--border-strong)' }}
+                    />
+                    <p className="text-[10.5px] text-t3">
+                      Stored encrypted (Fernet) in <span className="font-mono">rt_connections</span> for n8n reminders. Get your Chat ID from @userinfobot.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Monitored metrics */}
+              <div>
+                <div className="font-mono text-[10px] uppercase text-t3 mb-1.5">
+                  Biometric metrics to monitor
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {HABIT_METRIC_OPTIONS.map((m) => {
+                    const active = monitoredMetrics.includes(m.key);
+                    return (
+                      <button
+                        key={m.key}
+                        type="button"
+                        onClick={() => toggleMonitoredMetric(m.key)}
+                        className="px-2.5 py-1 rounded-full text-[11px] font-medium transition-all"
+                        style={{
+                          backgroundColor: active ? 'rgba(103, 232, 249, 0.14)' : 'var(--s1)',
+                          border: active ? '1px solid var(--sub-cyan)' : '1px solid var(--border)',
+                          color: active ? 'var(--sub-cyan)' : 'var(--t3)',
+                        }}
+                      >
+                        {m.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Sub-branches (Hypotheses) */}
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-t3 mb-1.5">
+                  Possible factors (optional, comma-separated)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. short sleep, late caffeine"
+                  value={hypInput}
+                  onChange={(e) => setHypInput(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-xl font-mono text-[11.5px] text-t2 focus:outline-none"
+                  style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--border)' }}
+                />
+              </div>
+
+              <label className="block space-y-1.5">
+                <span className="block font-mono text-[10px] uppercase text-t3">Outcome to explain</span>
+                <select
+                  value={outcome}
+                  onChange={(e) => setOutcome(e.target.value as NonNullable<CreateBranchInput['outcome']>)}
+                  className="w-full rounded-lg px-2.5 py-1.5 text-[11px] text-t1"
+                  style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--border-strong)' }}
+                >
+                  <option value="auto">Infer from my question</option>
+                  <option value="headache">Headache days</option>
+                  <option value="sleep_min">Short sleep</option>
+                  <option value="afternoon_energy">Afternoon energy (no demo readings)</option>
+                  <option value="untracked">Other outcome</option>
+                </select>
+              </label>
+            </>
           )}
 
           <p className="text-[11.5px] text-t2">
