@@ -44,8 +44,8 @@ def env_secrets(monkeypatch):
 def test_habit_creation_baselines_and_fernet_encryption(fresh_store, env_secrets, monkeypatch):
     monkeypatch.setattr(habits, "_now_utc", lambda: MON_AFTERNOON_IST.astimezone(timezone.utc))
 
-    # 1. Demo user captures real baselines for demo-present metrics (sleep_min, steps)
-    #    and missing=True for absent Watch metrics (resting_hr_bpm, exercise_min).
+    # 1. Demo user captures real baselines for demo-present metrics (including Apple Watch
+    #    signals resting_hr_bpm & exercise_min) and missing=True for absent metrics (vo2_max).
     with TestClient(app) as demo_client:
         demo_client.post("/api/auth/demo").raise_for_status()
         unconfigured = _create_habit_branch(demo_client)
@@ -86,7 +86,7 @@ def test_habit_creation_baselines_and_fernet_encryption(fresh_store, env_secrets
                 "timezone": "Asia/Kolkata",
                 "channel": "telegram",
                 "channel_target": raw_chat_id,
-                "monitored_metrics": ["sleep_min", "steps", "resting_hr_bpm", "exercise_min"],
+                "monitored_metrics": ["sleep_min", "steps", "resting_hr_bpm", "exercise_min", "vo2_max"],
             },
         ).raise_for_status().json()
 
@@ -96,14 +96,24 @@ def test_habit_creation_baselines_and_fernet_encryption(fresh_store, env_secrets
         snapshot = saved["config"]["baseline_snapshot"]
         assert snapshot["sleep_min"]["missing"] is False and snapshot["sleep_min"]["n"] >= 7
         assert snapshot["steps"]["missing"] is False and snapshot["steps"]["n"] >= 7
-        assert snapshot["resting_hr_bpm"]["missing"] is True and snapshot["resting_hr_bpm"]["median"] is None
-        assert snapshot["exercise_min"]["missing"] is True and snapshot["exercise_min"]["median"] is None
-        assert set(saved["missing_data_metrics"]) == {"resting_hr_bpm", "exercise_min"}
+        assert snapshot["resting_hr_bpm"]["missing"] is False and snapshot["resting_hr_bpm"]["n"] >= 7
+        assert snapshot["exercise_min"]["missing"] is False and snapshot["exercise_min"]["n"] >= 7
+        assert snapshot["vo2_max"]["missing"] is True and snapshot["vo2_max"]["median"] is None
+        assert set(saved["missing_data_metrics"]) == {"vo2_max"}
         by_metric = {c["metric"]: c for c in saved["metric_comparisons"]}
         assert by_metric["sleep_min"]["missing"] is False
+        assert by_metric["sleep_min"]["current_n"] == 1
         assert by_metric["sleep_min"]["delta"] == round(
             by_metric["sleep_min"]["current_median"] - by_metric["sleep_min"]["baseline_median"], 2
         )
+
+        # Demo habit check-in works identically to real accounts.
+        checked = demo_client.post(
+            f"/api/branches/{unconfigured}/habit/check-ins",
+            json={"status": "done"},
+        ).raise_for_status().json()
+        assert checked["today_status"] == "done"
+        assert checked["streak_days"] == 1
 
         # Subsequent edit preserves original baseline_snapshot and masked target does not wipe link.
         edited = demo_client.put(
@@ -114,7 +124,7 @@ def test_habit_creation_baselines_and_fernet_encryption(fresh_store, env_secrets
                 "target_unit": "minutes",
                 "channel": "telegram",
                 "channel_target": "••••8807",
-                "monitored_metrics": ["sleep_min", "steps", "resting_hr_bpm", "exercise_min"],
+                "monitored_metrics": ["sleep_min", "steps", "resting_hr_bpm", "exercise_min", "vo2_max"],
             },
         ).raise_for_status().json()
         assert edited["config"]["baseline_snapshot"] == snapshot
@@ -415,3 +425,116 @@ def test_nudge_now_sends_scrubbed_payload_and_masks_audit(env_secrets, monkeypat
 
         monkeypatch.delenv("ROOTTRACE_N8N_SECRET", raising=False)
         assert client.get("/api/automation/habits/due").status_code == 503
+
+
+def test_habit_baseline_isolation_before_start_days_and_day1_readings(env_secrets, monkeypatch):
+    monkeypatch.setattr(habits, "_now_utc", lambda: MON_AFTERNOON_IST.astimezone(timezone.utc))
+
+    with TestClient(app) as client:
+        reg = client.post(
+            "/api/auth/register",
+            json={
+                "full_name": "Priya Patel",
+                "email": "priya.isolation@example.test",
+                "password": "Password123",
+                "data_source": "Apple Health",
+            },
+        ).raise_for_status().json()
+        user_id = reg["user"]["id"]
+
+        # Seed 30 prior days (2026-10-24 through 2026-11-22) of steps = 6000, strictly before created_day (2026-11-23).
+        with closing(connect(user_health_store(user_id))) as hconn, hconn:
+            init_schema(hconn)
+            for idx in range(30):
+                d = (MON_AFTERNOON_IST.date() - timedelta(days=30 - idx)).isoformat()
+                hconn.execute(
+                    "INSERT INTO source_records (id, source_id, source_file, device, raw_type, raw_value, raw_unit, recorded_at, imported_at) "
+                    "VALUES (%s, 'src_ah_1', 'export.xml', 'Apple Watch', 'HKQuantityTypeIdentifierStepCount', '6000', 'steps', %s, %s)",
+                    (f"src_pre_{idx}", f"{d}T23:55:00+05:30", f"{d}T23:59:00+05:30"),
+                )
+                hconn.execute(
+                    "INSERT INTO observations (id, source_record_id, metric, value, unit, date, time, device, source_id, source_file, data_quality, normalization) "
+                    "VALUES (%s, %s, 'steps', 6000, 'steps', %s, '23:55:00', 'Apple Watch', 'src_ah_1', 'export.xml', 0.95, 'daily sum')",
+                    (f"st_pre_{idx}", f"src_pre_{idx}", d),
+                )
+
+        branch_id = _create_habit_branch(client, "Walk 8000 steps")
+        created = client.put(
+            f"/api/branches/{branch_id}/habit",
+            json={
+                "habit_name": "Walk 8000 steps",
+                "target_value": 8000,
+                "target_unit": "steps",
+                "frequency_per_week": 5,
+                "schedule_days": ["mon", "tue", "wed", "thu", "fri"],
+                "reminder_time": "18:00",
+                "timezone": "Asia/Kolkata",
+                "channel": "none",
+                "monitored_metrics": ["steps"],
+            },
+        ).raise_for_status().json()
+
+        # (d) target_unit="steps" auto-infers target_metric="steps", target_op=">=".
+        assert created["config"]["target_metric"] == "steps"
+        assert created["config"]["target_op"] == ">="
+
+        # (a) Pre-creation readings populate baseline_snapshot ONLY; current_n == 0 and delta is None.
+        comp = created["metric_comparisons"][0]
+        assert comp["metric"] == "steps"
+        assert comp["baseline_median"] == 6000.0
+        assert comp["baseline_n"] == 30
+        assert comp["current_n"] == 0
+        assert comp["current_median"] is None
+        assert comp["delta"] is None
+        assert comp["reason"] == "Tracking started today — waiting for synced readings from start date"
+
+        # (b) All 13 days strictly before created_day (2026-11-23) are "before_start" with scheduled=False.
+        pre_days = created["check_ins_14d"][:-1]
+        assert len(pre_days) == 13
+        assert all(d["status"] == "before_start" and d["scheduled"] is False for d in pre_days)
+        today_slot = created["check_ins_14d"][-1]
+        assert today_slot["date"] == "2026-11-23"
+        assert today_slot["scheduled"] is True
+        assert today_slot["status"] == "pending"
+
+        # (c) Once a post-start reading arrives on day 1 (2026-11-23), current_n=1 and delta reflects only post-start.
+        with closing(connect(user_health_store(user_id))) as hconn, hconn:
+            hconn.execute(
+                "INSERT INTO source_records (id, source_id, source_file, device, raw_type, raw_value, raw_unit, recorded_at, imported_at) "
+                "VALUES ('src_day1', 'src_ah_1', 'export.xml', 'Apple Watch', 'HKQuantityTypeIdentifierStepCount', '9200', 'steps', '2026-11-23T19:00:00+05:30', '2026-11-23T19:05:00+05:30')"
+            )
+            hconn.execute(
+                "INSERT INTO observations (id, source_record_id, metric, value, unit, date, time, device, source_id, source_file, data_quality, normalization) "
+                "VALUES ('st_day1', 'src_day1', 'steps', 9200, 'steps', '2026-11-23', '19:00:00', 'Apple Watch', 'src_ah_1', 'export.xml', 0.95, 'daily sum')"
+            )
+
+        after_day1 = client.get(f"/api/branches/{branch_id}/habit").raise_for_status().json()
+        comp_day1 = after_day1["metric_comparisons"][0]
+        assert comp_day1["baseline_median"] == 6000.0
+        assert comp_day1["current_n"] == 1
+        assert comp_day1["current_median"] == 9200.0
+        assert comp_day1["delta"] == 3200.0
+        assert comp_day1["missing"] is False
+        assert after_day1["today_status"] == "auto_verified"
+
+
+def test_habit_target_metric_auto_inference():
+    cases = [
+        ("steps", ["steps"], "steps", ">="),
+        ("km", ["distance_km"], "distance_km", ">="),
+        ("ml", ["water_ml"], "water_ml", ">="),
+        ("kcal", ["active_energy_kcal"], "active_energy_kcal", ">="),
+        ("minutes", ["exercise_min", "sleep_min"], "exercise_min", ">="),
+        ("minutes", ["sleep_min"], None, None),
+        ("hours", ["sleep_min"], None, None),
+    ]
+    for unit, monitored, expected_metric, expected_op in cases:
+        cfg = habits.HabitConfigInput(
+            habit_name="Test habit",
+            target_value=10,
+            target_unit=unit,
+            monitored_metrics=monitored,
+            channel="none",
+        )
+        assert cfg.target_metric == expected_metric
+        assert cfg.target_op == expected_op

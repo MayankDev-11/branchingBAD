@@ -47,6 +47,7 @@ def test_elevenlabs_voice_uses_server_key_and_local_text_scrubbing(monkeypatch):
             "transcript": "Demo transcript",
             "language_code": "en",
             "english_text": "Demo transcript",
+            "red_flag": False,
         }
         assert result.headers["cache-control"] == "no-store"
         monkeypatch.setenv("ELEVENLABS_API_KEY", "")
@@ -231,6 +232,7 @@ def test_transcribe_auto_detects_and_translates_non_english(monkeypatch):
             "transcript": "मेरी नींद कम हो रही है",
             "language_code": "hi",
             "english_text": "My sleep is decreasing",
+            "red_flag": False,
         }
 
         explicit_res = client.post(
@@ -388,3 +390,96 @@ def test_paid_env_voice_falls_back_to_premade_default_for_weekly_and_unspecified
         "WQP7cQUF5aAS6Axh5yaa",
         weekly.DEFAULT_VOICE_ID,
     ]
+
+
+@pytest.mark.parametrize(("transcript", "detected_lang", "expected_lang"), [
+    ("मुझे सीने में दर्द हो रहा है", "hin", "hi"),
+    ("ನನಗೆ ಎದೆ ನೋವು ಇದೆ", "kan", "kn"),
+    ("I have sudden severe chest pain", "eng", "en"),
+])
+def test_transcribe_red_flag_skips_translation_and_flags_immediately(monkeypatch, transcript, detected_lang, expected_lang):
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "mock-elevenlabs-key")
+    monkeypatch.setenv("ELEVENLABS_STT_MODEL", "")
+    translate = Mock(side_effect=AssertionError("Must not call translate_text on red-flag transcript"))
+    monkeypatch.setattr(voice, "translate_text", translate)
+    monkeypatch.setattr(
+        voice.httpx,
+        "post",
+        Mock(return_value=httpx.Response(
+            200,
+            json={"text": f" {transcript} ", "language_code": detected_lang},
+            request=httpx.Request("POST", "https://api.elevenlabs.io/v1/speech-to-text"),
+        )),
+    )
+
+    with TestClient(app) as client:
+        client.post("/api/auth/demo").raise_for_status()
+        res = client.post("/api/voice/transcribe", files={"audio": ("check-in", b"audio", "audio/webm")})
+    assert res.status_code == 200
+    assert res.json() == {
+        "text": transcript,
+        "transcript": transcript,
+        "language_code": expected_lang,
+        "english_text": transcript,
+        "red_flag": True,
+    }
+    translate.assert_not_called()
+
+
+def test_transcribe_checks_red_flag_after_translation(monkeypatch):
+    from backend.privacy.questions import PrivacyUnavailable
+
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "mock-elevenlabs-key")
+    monkeypatch.setattr(voice, "scrub_question", Mock(side_effect=PrivacyUnavailable("missing spacy")))
+    monkeypatch.setattr(
+        voice.httpx,
+        "post",
+        Mock(return_value=httpx.Response(
+            200,
+            json={"text": "मैं गिरने वाला हूँ", "language_code": "hin"},
+            request=httpx.Request("POST", "https://api.elevenlabs.io/v1/speech-to-text"),
+        )),
+    )
+    monkeypatch.setattr(
+        voice,
+        "translate_text",
+        lambda text, target_language, preserve_clinical_tokens=True: "I am fainting right now",
+    )
+
+    with TestClient(app) as client:
+        client.post("/api/auth/demo").raise_for_status()
+        res = client.post("/api/voice/transcribe", files={"audio": ("check-in", b"audio", "audio/webm")})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["english_text"] == "I am fainting right now"
+    assert body["red_flag"] is True
+
+
+@pytest.mark.parametrize("bad_translation", [
+    "नींद में 57 मिनट की कमी",
+    "नींद में कमी हुई",
+])
+def test_synthesize_falls_back_when_translation_alters_or_drops_numbers(monkeypatch, bad_translation):
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "mock-elevenlabs-key")
+    monkeypatch.setenv("ELEVENLABS_TTS_MODEL", "")
+    monkeypatch.setattr(voice, "scrub_question", lambda text, full_name, email: text)
+    monkeypatch.setattr(
+        voice,
+        "translate_text",
+        lambda text, target_language, preserve_clinical_tokens=True: bad_translation,
+    )
+    sent = []
+
+    def provider(url, **kwargs):
+        sent.append(kwargs["json"])
+        return httpx.Response(200, content=b"mp3", headers={"Content-Type": "audio/mpeg"}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(voice.httpx, "post", provider)
+    with TestClient(app) as client:
+        client.post("/api/auth/demo").raise_for_status()
+        res = client.post(
+            "/api/voice/synthesize",
+            json={"text": "Sleep dropped by 47 min", "voice_key": "sarah", "language_code": "hi", "translate": True},
+        )
+    assert res.status_code == 200
+    assert sent[0]["text"] == "Sleep dropped by 47 min"

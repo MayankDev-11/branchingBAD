@@ -121,6 +121,13 @@ const CHECKIN_STYLE: Record<
     bg: 'transparent',
     border: 'var(--border)',
   },
+  before_start: {
+    label: 'Before habit started',
+    short: '—',
+    color: 'var(--t3)',
+    bg: 'transparent',
+    border: 'var(--border)',
+  },
 };
 
 function formatNumber(val: number | null, unit: string): string {
@@ -851,8 +858,8 @@ export const HabitPanel: React.FC<HabitPanelProps> = ({
           </div>
           <div className="grid grid-cols-7 gap-1.5">
             {data.check_ins_14d.map((day) => {
-              const st = CHECKIN_STYLE[day.status];
-              const locked = day.status === 'auto_verified';
+              const st = CHECKIN_STYLE[day.status] ?? CHECKIN_STYLE.before_start;
+              const locked = day.status === 'auto_verified' || day.status === 'before_start';
               return (
                 <button
                   key={day.date}

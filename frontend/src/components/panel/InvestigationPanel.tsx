@@ -36,6 +36,7 @@ import type {
 } from '../../types';
 
 interface InvestigationPanelProps {
+  isDemo: boolean;
   branch: BranchDetailResponse | null;
   askResult: AskResponse | null;
   askQuestion: string | null;
@@ -658,6 +659,7 @@ const HypothesisCard: React.FC<{
 };
 
 export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
+  isDemo,
   branch,
   askResult,
   askQuestion,
@@ -834,7 +836,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
                 <span className="uppercase">
                   {provider ? `${provider} · Citation-checked` :
                     askResult.sent_to_ai ? 'Citation-checked' :
-                    hasEvidence ? 'Python · Demo evidence' : 'Ask RootTrace'}
+                    hasEvidence ? 'Python · Evidence checked' : 'Ask RootTrace'}
                 </span>
               </div>
               <h2 className="font-serif italic text-[17px] text-t1 truncate">{askQuestion}</h2>
@@ -876,7 +878,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
 
           {hasEvidence ? (
             <div className="flex items-center justify-between gap-2">
-              <div className="font-mono text-[9.5px] uppercase tracking-wider text-t3">Answer from demo evidence</div>
+              <div className="font-mono text-[9.5px] uppercase tracking-wider text-t3">{isDemo ? 'Answer from demo evidence' : 'Answer from your data'}</div>
               <button
                 type="button"
                 aria-pressed={showRawIds}
@@ -893,7 +895,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
             </div>
           ) : (
             <div className="rounded-xl border border-border p-4">
-              <h3 className="text-sm font-semibold text-t1">No matching demo evidence</h3>
+              <h3 className="text-sm font-semibold text-t1">{isDemo ? 'No matching demo evidence' : 'No matching readings yet'}</h3>
               <p className="mt-2 text-[12px] leading-relaxed text-t2">
                 Try asking “How much did I sleep last week?”, “What does water intake have to do with headaches?”,
                 or “What should I do next?” on a demo investigation.
@@ -916,7 +918,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
 
           {hasEvidence && (
             <p className="pt-2 font-mono text-[10px] text-t3 leading-relaxed">
-              These findings use synthetic demo records. Open a record ID to inspect the source.
+              Open a linked reading to inspect its source.
             </p>
           )}
         </div>
@@ -1143,6 +1145,15 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
           </section>
         )}
 
+        {workspace && !USE_MOCK && !guidance && branch.branch_type === 'habit' && (
+          <HabitPanel
+            key={branch.id}
+            branchId={branch.id}
+            branchTitle={branch.title}
+            onBranchStatusChange={onHabitChanged}
+          />
+        )}
+
         {workspace && draftContext && ((!guidance && draftContext.can_generate) || draftContext.sent_to_ai) && (
           <section className="space-y-2 rounded-xl border border-border p-3.5">
             <h3 className="text-[12px] font-semibold text-t1">{draftContext.provider === 'bedrock' ? 'Claude drafts' : 'Gemini drafts'}</h3>
@@ -1183,7 +1194,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
             ))}
           </section>
         )}
-        {workspace && !guidance && !branch.hypotheses.length && !draftContext?.can_generate && (
+        {workspace && !guidance && branch.branch_type !== 'habit' && !branch.hypotheses.length && !draftContext?.can_generate && (
           <p className="text-[12px] text-t2">There is no supported comparison for this question. Try naming an outcome and a factor, for example, “Does late caffeine affect my sleep?”</p>
         )}
 
@@ -1220,7 +1231,9 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
         {!guidance && branch.hypotheses.length > 0 && <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-[9.5px] uppercase tracking-wider text-t3">
-              {branch.hypotheses.length} Competing Hypotheses
+              {branch.branch_type === 'habit'
+                ? 'Linked Baseline Readings'
+                : `${branch.hypotheses.length} Competing Hypotheses`}
             </span>
             <div className="flex items-center gap-2">
               <VoiceControl
@@ -1300,15 +1313,6 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
             />
           ))}
         </div>}
-
-        {workspace && !USE_MOCK && !guidance && branch.branch_type === 'habit' && (
-          <HabitPanel
-            key={branch.id}
-            branchId={branch.id}
-            branchTitle={branch.title}
-            onBranchStatusChange={onHabitChanged}
-          />
-        )}
 
         {!guidance && branch.branch_type !== 'habit' && onPromoteToHabit && (
           <div

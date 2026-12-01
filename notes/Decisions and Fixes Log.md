@@ -68,6 +68,15 @@ Claude (`BEDROCK_MODEL_ID` via shared `backend/ai/bedrock.py`, requiring `BEDROC
 
 New Branch accepts an empty Claude ranking and shows guidance. Unknown selections are discarded individually, and a recognized question with an untracked outcome does not produce factor cards. The prior-day buffer is used for alignment and excluded from reported coverage.
 
+## 2026-12-02 Usability Audit Fixes (`review/product-usability-dec01`)
+- **Habit tracking starts strictly on creation day (`habits.py`, `HabitPanel.tsx`):** Pre-creation readings populate `baseline_snapshot` only; `check_ins_14d` marks earlier dates `before_start` (locked), and `_metric_comparisons` reads strictly `date >= created_day` (starting day 1 inclusive) so new habits never show fake deltas before post-start readings arrive. `target_metric`/`target_op` auto-infer from tracked units (`steps`, `km`, `ml`, `kcal`, exercise `minutes`).
+- **Real-user Ask isolation (`ask.py`, `evidence.py`, `routes.py`):** Non-demo users now read strictly from `health_connection(user)` and their own `workspace_branches` across both Bedrock and Gemini paths, and demo branch IDs (`br_0`, `br_1`) return `404` for real accounts.
+- **Judge Demo Watch metric parity (`generate_demo.py`):** Added 90 daily rows for 6 modern Watch metrics (`active_energy_kcal`, `resting_hr_bpm`, `hrv_ms`, `heart_rate_bpm`, `exercise_min`, `distance_km`) using an isolated `random.Random(9042)` stream so all existing demo IDs, values, and test assertions remain bit-for-bit identical.
+- **Voice Rule 4 & Rule 9 hardening (`voice.py`):** `/api/voice/transcribe` runs `is_red_flag` before calling `translate_text` (and re-checks English output), and `/api/voice/synthesize` verifies numeric tokens survive translation.
+- **Noisy-sleep change detection (`change_detection.py`):** Rolling baseline window excludes active same-direction run-flagged days when ≥14 clean baseline days remain, preventing MAD inflation from masking real wearable sleep drops.
+- **Weekly report & Insights real-user resilience (`weekly.py`, `insights.py`):** `GET /api/report/weekly` returns HTTP 200 with cited `lines` and `audio_url: null` if TTS is unavailable; `GET /api/insights` extends its sleep window back to `shift_date - 14d` (up to 60d) when a shift is older than 28 days and computes candidate headache drivers from `observations` when no branches exist yet.
+- **Full account wipe (`DELETE /api/account/data`) & cross-origin cookies (`auth/router.py`):** Real users can wipe all rows across `rt_user_<hash>`, `rt_workspace`, and `rt_connections` (`403` on Judge Demo). Cookie `SameSite`/`Secure` flags now read `ROOTTRACE_COOKIE_SAMESITE` / `ROOTTRACE_COOKIE_SECURE`.
+
 ## Signup tour and dissolve state
 
 The onboarding guide spotlights live import and theme controls. The example question and trend are previews. Branch closure applies the returned graph immediately, and the short dissolve only animates a temporary snapshot while the graph is visible.

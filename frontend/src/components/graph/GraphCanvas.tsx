@@ -11,8 +11,8 @@ import {
   type Edge,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Clock, FileSearch, GitBranch, Mic, Plus, RotateCcw, Sparkles } from 'lucide-react';
-import type { BranchAction, BranchDetailResponse, BranchHypothesis, GraphResponse, InsightsResponse } from '../../types';
+import { AlertTriangle, Clock, FileSearch, GitBranch, Mic, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
+import type { BranchAction, BranchDetailResponse, BranchHypothesis, ChangeEvent, GraphResponse, InsightsResponse } from '../../types';
 import { buildTimelineScale, MIN_GRAPH_ZOOM, TRUNK_Y, viewportForBranch, type LocalRect } from './graphMath';
 import { computeBranchLayout, computeResolutionPositions, customBranchBounds } from './layoutEngine';
 import {
@@ -157,6 +157,7 @@ interface GraphCanvasProps {
   onOpenRecord: (id: string, tab?: 'raw' | 'ai') => void;
   onAdvanceDemo: (days: number) => void;
   onOpenNewBranch: (mode: 'manual' | 'voice') => void;
+  onInvestigateChangeEvent?: (ce: ChangeEvent) => void;
 }
 
 const BranchViewport: React.FC<{
@@ -210,11 +211,26 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   onOpenRecord,
   onAdvanceDemo,
   onOpenNewBranch,
+  onInvestigateChangeEvent,
 }) => {
   const [showEvidenceNodes, setShowEvidenceNodes] = useState(true);
   const [showSharedMycelium, setShowSharedMycelium] = useState(false);
   const flowContainerRef = useRef<HTMLDivElement | null>(null);
   const [spotlightIds, setSpotlightIds] = useState<string[]>([]);
+  const [activeChangeEvent, setActiveChangeEvent] = useState<ChangeEvent | null>(null);
+
+  useEffect(() => {
+    setActiveChangeEvent(null);
+  }, [graph]);
+
+  useEffect(() => {
+    if (!activeChangeEvent) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveChangeEvent(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeChangeEvent]);
 
   const extraBranches = useMemo(() => graph.branches
     .filter(({ id, status }) => id.startsWith('br_custom_') && status === 'open')
@@ -241,10 +257,11 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
     // 1. Living Organic Main Root Trunk & Dynamic Branch Layout
     const trunkStartX = 40;
+    const endTickX = scale.toX(graph.range.end);
     const noteTarget = branchClosure?.action === 'resolve'
       ? computeResolutionPositions(branchClosure.nextGraph, !isDemo).find(({ id }) => id === `kn_${branchClosure.id}`)?.x
       : undefined;
-    const trunkEndX = Math.max(layout.trunkEndX, (noteTarget ?? 0) + 180);
+    const trunkEndX = Math.max(layout.trunkEndX, (noteTarget ?? 0) + 180, endTickX + 155);
     n.push(
       { id: 'trunk-start', type: 'anchor', position: { x: trunkStartX, y: TRUNK_Y }, data: {} },
       { id: 'trunk-end', type: 'anchor', position: { x: trunkEndX, y: TRUNK_Y }, data: {} }
@@ -272,7 +289,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       dateTicks.push({ x: tx, label: shortDate(d) });
       lastTick = d;
     }
-    dateTicks.push({ x: trunkEndX - 180, label: 'Future Growth' });
+    dateTicks.push({ x: Math.max(endTickX + 95, trunkEndX - 60), label: 'Future Growth' });
 
     e.push({
       id: 'edge-trunk',
@@ -303,8 +320,8 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           onClick: () => {
             if (hasDemoBr1) {
               onSelectBranch('br_1');
-            } else if (ce.record_ids[0]) {
-              onOpenRecord(ce.record_ids[0]);
+            } else {
+              setActiveChangeEvent(ce);
             }
           },
         },
@@ -850,17 +867,16 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
             <span className="shrink-0 text-[10.5px] font-semibold text-t2">Health changes</span>
             <ol className="flex min-w-0 items-center gap-1 overflow-x-auto">
               {chronologicalEvents.map((event) => {
-                const recordId = event.record_ids[0];
                 const label = `${event.date} · ${event.label}`;
                 return (
                   <li key={event.id} className="shrink-0">
                     <button
                       type="button"
-                      disabled={!recordId}
                       title={label}
                       aria-label={label}
-                      onClick={() => onOpenRecord(recordId)}
-                      className="flex min-h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-[10.5px] text-t2 hover:bg-s2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-change disabled:opacity-70"
+                      aria-haspopup="dialog"
+                      onClick={() => setActiveChangeEvent(event)}
+                      className="flex min-h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-[10.5px] text-t2 hover:bg-s2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-change"
                     >
                       <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-change" />
                       <time dateTime={event.date}>{shortDate(event.date)}</time>
@@ -881,6 +897,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           edgeTypes={edgeTypes}
           nodeOrigin={[0.5, 0.5]}
           onInit={frameActiveGraph}
+          onPaneClick={() => setActiveChangeEvent(null)}
           defaultViewport={{ x: 12, y: 56, zoom: MIN_OVERVIEW_ZOOM }}
           minZoom={MIN_GRAPH_ZOOM}
           maxZoom={1.85}
@@ -901,6 +918,76 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         <BranchViewport bounds={branchBounds} containerRef={flowContainerRef} alignLeft={!isDemo} />
         <SmoothZoomControls containerRef={flowContainerRef} />
       </ReactFlowProvider>
+
+      {activeChangeEvent && (
+        <div
+          role="dialog"
+          aria-label="Change event actions"
+          className="absolute top-16 left-1/2 -translate-x-1/2 z-20 w-[340px] max-w-[calc(100%_-_2rem)] rounded-2xl p-4 shadow-2xl space-y-3"
+          style={{
+            backgroundColor: 'var(--s1)',
+            border: '1px solid rgba(255, 77, 109, 0.45)',
+          }}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 font-mono text-[9.5px] font-bold uppercase tracking-wider text-change">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>Change Event · {shortDate(activeChangeEvent.date)}</span>
+              </div>
+              <h3 className="mt-1 text-[14px] font-semibold text-t1 leading-snug">
+                {activeChangeEvent.metric === 'sleep_min'
+                  ? `Sleep shifted ${activeChangeEvent.delta} min`
+                  : activeChangeEvent.label}
+              </h3>
+              <p className="mt-0.5 text-[11.5px] text-t3">
+                Detected by PELT on {shortDate(activeChangeEvent.date)}. Start an investigation or inspect the source reading.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveChangeEvent(null)}
+              aria-label="Close change event menu"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-t3 hover:text-t1 shrink-0"
+              style={{ backgroundColor: 'var(--s2)', border: '1px solid var(--border)' }}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {onInvestigateChangeEvent && (
+              <button
+                type="button"
+                onClick={() => {
+                  const ce = activeChangeEvent;
+                  setActiveChangeEvent(null);
+                  onInvestigateChangeEvent(ce);
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[12px] font-semibold transition-opacity hover:opacity-90"
+                style={{ backgroundColor: 'var(--trunk)', color: 'var(--btn-ink)' }}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Investigate this shift</span>
+              </button>
+            )}
+            {activeChangeEvent.record_ids[0] && (
+              <button
+                type="button"
+                onClick={() => {
+                  const rid = activeChangeEvent.record_ids[0];
+                  setActiveChangeEvent(null);
+                  onOpenRecord(rid, 'raw');
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[12px] font-semibold text-t1 transition-opacity hover:opacity-90"
+                style={{ backgroundColor: 'var(--s2)', border: '1px solid var(--border-strong)' }}
+              >
+                <FileSearch className="w-3.5 h-3.5 text-evi" />
+                <span>Inspect raw record</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Bottom Interactive Dock */}
       <div className="pointer-events-none absolute bottom-4 left-5 right-44 flex flex-wrap items-end justify-between gap-3">

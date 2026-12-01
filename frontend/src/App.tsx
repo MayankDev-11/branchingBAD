@@ -7,7 +7,7 @@ import { Topbar } from './components/Topbar';
 import { GraphCanvas, type BranchClosure } from './components/graph/GraphCanvas';
 import { InvestigationPanel } from './components/panel/InvestigationPanel';
 import { RecordModal } from './components/modal/RecordModal';
-import { NewBranchModal } from './components/modal/NewBranchModal';
+import { NewBranchModal, type NewBranchPrefill } from './components/modal/NewBranchModal';
 import { InsightsView } from './components/InsightsView';
 import { HistoryReplayView } from './components/HistoryReplayView';
 import { initialOnboardingStep, ONBOARDING_VIEWS, OnboardingTour, type OnboardingStep } from './components/OnboardingTour';
@@ -20,7 +20,7 @@ import type {
   AskResponse,
   BranchAction,
   BranchDetailResponse,
-  BranchPrefill,
+  ChangeEvent,
   CreateBranchInput,
   GraphResponse,
   HabitConfigInput,
@@ -48,7 +48,18 @@ export const App: React.FC = () => {
     return saved && VALID_THEMES.includes(saved) ? saved : 'ppt-light';
   });
 
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 768
+  );
+  useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth < 768) {
+        setSidebarCollapsed(true);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
   const [tourStep, setTourStep] = useState(() => initialOnboardingStep(user?.id, isDemo));
   const [tourQuestionOpen, setTourQuestionOpen] = useState(false);
   // After Google's sign-in the backend redirects to /dashboard?connect=google&result=<code>:
@@ -92,7 +103,7 @@ export const App: React.FC = () => {
   const [newBranchOpen, setNewBranchOpen] = useState(false);
   const [growingBranchId, setGrowingBranchId] = useState<string | null>(null);
   const [newBranchMode, setNewBranchMode] = useState<'manual' | 'voice'>('manual');
-  const [newBranchPrefill, setNewBranchPrefill] = useState<BranchPrefill | null>(null);
+  const [newBranchPrefill, setNewBranchPrefill] = useState<NewBranchPrefill | null>(null);
 
   const [replaying, setReplaying] = useState(false);
   const [branchClosure, setBranchClosure] = useState<BranchClosure | null>(null);
@@ -200,7 +211,11 @@ export const App: React.FC = () => {
   const handleNavigate = (view: NavView) => {
     setActiveView(view);
     if (view === 'investigations') {
-      const targetId = selectedBranchId ?? graph?.branches[0]?.id ?? null;
+      const targetId =
+        selectedBranchId ??
+        graph?.branches.find((b) => b.status === 'open')?.id ??
+        graph?.branches[0]?.id ??
+        null;
       if (targetId) {
         handleSelectBranch(targetId, 'investigations');
       }
@@ -389,15 +404,51 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleDeleteAllData = () => {
-    setIsDataConnected(false);
+  const handleDeleteAllData = async () => {
+    if (isDemo) {
+      setIsDataConnected(false);
+      return;
+    }
+    setSelectedBranchId(null);
+    setSelectedBranch(null);
+    setBranchDetailsMap({});
+    setWorkspaceHistory([]);
+    setAskResult(null);
+    setAskQuestion(null);
+    await loadInitialData();
   };
 
-  const openNewBranch = (mode: 'manual' | 'voice', prefill: BranchPrefill | null = null) => {
+  const openNewBranch = useCallback((mode: 'manual' | 'voice', prefill: NewBranchPrefill | null = null) => {
     setNewBranchPrefill(prefill);
     setNewBranchMode(mode);
     setNewBranchOpen(true);
-  };
+  }, []);
+
+  const handleInvestigateChangeEvent = useCallback((ce: ChangeEvent) => {
+    const formattedDate = new Date(`${ce.date}T00:00:00Z`).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    });
+    const metricWord =
+      ce.metric === 'sleep_min'
+        ? 'sleep'
+        : ce.metric === 'headache'
+        ? 'headaches'
+        : ce.metric.replace(/_(min|ml|bpm|ms|kcal|km|kg|db)$/i, '').replace(/_/g, ' ');
+    const outcome: CreateBranchInput['outcome'] =
+      ce.metric === 'sleep_min'
+        ? 'sleep_min'
+        : ce.metric === 'headache'
+        ? 'headache'
+        : 'auto';
+    openNewBranch('manual', {
+      branchType: 'investigation',
+      title: `Why did my ${metricWord} change around ${formattedDate}?`,
+      anchorDate: ce.date,
+      outcome,
+    });
+  }, [openNewBranch]);
 
   const refreshGraphState = async () => {
     try {
@@ -429,6 +480,8 @@ export const App: React.FC = () => {
         collapsed={sidebarCollapsed}
         activeView={activeView}
         openCount={openCount}
+        hasActiveData={hasActiveData}
+        totalRecords={totalRecords}
         searchQuery={searchQuery}
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
         onNavigate={handleNavigate}
@@ -518,6 +571,7 @@ export const App: React.FC = () => {
                         onOpenRecord={handleOpenRecord}
                         onAdvanceDemo={handleAdvanceDemo}
                         onOpenNewBranch={(mode) => tourStep === 'investigate' ? setTourQuestionOpen(true) : openNewBranch(mode)}
+                        onInvestigateChangeEvent={handleInvestigateChangeEvent}
                       />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center font-mono text-[12px] text-t3">
@@ -538,6 +592,7 @@ export const App: React.FC = () => {
                         className="h-full overflow-hidden shrink-0"
                       >
                         <InvestigationPanel
+                          isDemo={isDemo}
                           branch={selectedBranch}
                           askResult={askResult}
                           askQuestion={askQuestion}

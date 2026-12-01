@@ -123,19 +123,19 @@ def weekly_report(user=None) -> dict:
     lines = report_lines() if user is None else report_lines(user)
     load_dotenv()
     voice = os.environ.get("ELEVENLABS_VOICE_ID", "").strip() or DEFAULT_VOICE_ID
-    key = os.environ.get("ELEVENLABS_API_KEY")
+    key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
     if not VOICE_ID.fullmatch(voice):
-        raise AudioUnavailable("Configure ELEVENLABS_VOICE_ID.", 503)
+        return {"lines": lines, "audio_url": None, "audio_error": "Configure ELEVENLABS_VOICE_ID."}
     tts_model = os.environ.get("ELEVENLABS_TTS_MODEL", "").strip() or "eleven_v4_turbo"
     payload = {"model_id": tts_model, "text": "\n".join(line["text"] for line in lines)}
     digest = hashlib.sha256(json.dumps([voice, payload], sort_keys=True).encode()).hexdigest()
 
-    with CACHE_LOCK, closing(audio_connection()) as conn, conn:
-        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (digest,))
-        if not conn.execute("SELECT 1 FROM weekly_audio WHERE id = %s", (digest,)).fetchone():
-            if not key:
-                raise AudioUnavailable("Configure ELEVENLABS_API_KEY.", 503)
-            try:
+    try:
+        with CACHE_LOCK, closing(audio_connection()) as conn, conn:
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (digest,))
+            if not conn.execute("SELECT 1 FROM weekly_audio WHERE id = %s", (digest,)).fetchone():
+                if not key:
+                    return {"lines": lines, "audio_url": None, "audio_error": "Configure ELEVENLABS_API_KEY."}
                 try:
                     audio = render_audio(voice, key, payload)
                 except AudioUnavailable as exc:
@@ -149,6 +149,8 @@ def weekly_report(user=None) -> dict:
                     else:
                         raise
                 conn.execute("INSERT INTO weekly_audio VALUES (%s, %s) ON CONFLICT (id) DO NOTHING", (digest, audio))
-            except (httpx.HTTPError, OSError) as exc:
-                raise AudioUnavailable("Weekly report audio is temporarily unavailable.") from exc
+    except AudioUnavailable as exc:
+        return {"lines": lines, "audio_url": None, "audio_error": str(exc)}
+    except (httpx.HTTPError, OSError):
+        return {"lines": lines, "audio_url": None, "audio_error": "Weekly report audio is temporarily unavailable."}
     return {"lines": lines, "audio_url": f"/api/report/weekly/audio/{digest}"}

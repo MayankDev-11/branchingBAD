@@ -68,7 +68,7 @@ core_routes = APIRouter()
 for source, paths in (
     (branches.router, {"/api/records/{record_id}"}),
     (experiments.router, {"/api/experiments/{experiment_id}/lock"}),
-    (insights.router, {"/api/insights", "/api/import/apple-health"}),
+    (insights.router, {"/api/insights", "/api/import/apple-health", "/api/account/data"}),
 ):
     core_routes.routes.extend(route for route in source.routes if route.path in paths)
 app.include_router(core_routes, dependencies=[Depends(get_current_user)])

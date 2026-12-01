@@ -21,11 +21,16 @@ import type {
   HabitScheduleDay,
 } from '../../types';
 
+export type NewBranchPrefill = BranchPrefill & {
+  anchorDate?: string;
+  outcome?: CreateBranchInput['outcome'];
+};
+
 interface NewBranchModalProps {
   open: boolean;
   initialMode: 'manual' | 'voice';
   timelineDate: string;
-  prefill?: BranchPrefill | null;
+  prefill?: NewBranchPrefill | null;
   onClose: () => void;
   onCreate: (input: CreateBranchInput, onSaved: () => void, habitConfig?: HabitConfigInput) => Promise<void>;
 }
@@ -154,13 +159,13 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    setStartDate(timelineDate);
+    setStartDate(prefill?.anchorDate ?? timelineDate);
     if (prefill) {
       setMode('manual');
       setBranchType(prefill.branchType ?? 'habit');
       setTitle(prefill.title ?? '');
       setHypInput('');
-      setOutcome('auto');
+      setOutcome(prefill.outcome ?? 'auto');
       setTargetValue(String(prefill.targetValue && prefill.targetValue > 0 ? prefill.targetValue : 30));
       setTargetUnit(prefill.targetUnit ?? 'minutes');
       setMonitoredMetrics(
@@ -876,7 +881,7 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
                   <option value="auto">Infer from my question</option>
                   <option value="headache">Headache days</option>
                   <option value="sleep_min">Short sleep</option>
-                  <option value="afternoon_energy">Afternoon energy (no demo readings)</option>
+                  <option value="afternoon_energy">Afternoon energy (manual check-in)</option>
                   <option value="untracked">Other outcome</option>
                 </select>
               </label>
