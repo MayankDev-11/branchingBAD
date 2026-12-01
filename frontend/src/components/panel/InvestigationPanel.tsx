@@ -16,6 +16,7 @@ import {
 import { api, synthesizeWithElevenLabs, USE_MOCK } from '../../api';
 import { readAskAudit } from '../../askAudit';
 import { VoiceControl, useVoicePreferences } from '../VoiceControl';
+import { HabitPanel } from './HabitPanel';
 import { WorkspaceTests } from './WorkspaceTests';
 import {
   annotateHypothesisClaims,
@@ -30,6 +31,7 @@ import type {
   BranchDetailResponse,
   BranchDraftContext,
   BranchHypothesis,
+  BranchPrefill,
   InsightsDay,
 } from '../../types';
 
@@ -49,6 +51,71 @@ interface InvestigationPanelProps {
   onGenerateDrafts: (id: string) => Promise<BranchDraftContext>;
   draftNotice?: string | null;
   focusedHypothesisRank?: number | null;
+  onPromoteToHabit?: (prefill: BranchPrefill) => void;
+  onHabitChanged?: () => void;
+}
+
+function buildHabitPrefillFromBranch(branch: BranchDetailResponse): BranchPrefill {
+  const top = branch.hypotheses[0];
+  const combined = `${branch.title} ${top?.label ?? ''} ${top?.test ?? ''}`.toLowerCase();
+
+  if (combined.includes('caffeine') || combined.includes('4 pm')) {
+    return {
+      branchType: 'habit',
+      title: 'Avoid caffeine after 4 PM',
+      sourceBranchId: branch.id,
+      targetValue: 1,
+      targetUnit: 'cutoff',
+      monitoredMetrics: ['caffeine_pm', 'sleep_min', 'hrv_ms'],
+    };
+  }
+  if (combined.includes('water') || combined.includes('hydrat')) {
+    return {
+      branchType: 'habit',
+      title: 'Drink 2500 ml water before 6 PM',
+      sourceBranchId: branch.id,
+      targetValue: 2500,
+      targetUnit: 'ml',
+      monitoredMetrics: ['water_ml', 'sleep_min'],
+    };
+  }
+  if (combined.includes('screen') || combined.includes('bed')) {
+    return {
+      branchType: 'habit',
+      title: 'Screens off 45 min before sleep',
+      sourceBranchId: branch.id,
+      targetValue: 45,
+      targetUnit: 'minutes',
+      monitoredMetrics: ['screen_late_min', 'sleep_min', 'resting_hr_bpm'],
+    };
+  }
+  if (combined.includes('walk') || combined.includes('step') || combined.includes('exercise')) {
+    return {
+      branchType: 'habit',
+      title: 'Walk 30 min daily',
+      sourceBranchId: branch.id,
+      targetValue: 30,
+      targetUnit: 'minutes',
+      monitoredMetrics: ['steps', 'exercise_min', 'resting_hr_bpm', 'sleep_min'],
+    };
+  }
+
+  const cleanedTest = (top?.test ?? '')
+    .replace(/\bfor\s+\d+\s+(days?|nights?|weeks?)\b/gi, '')
+    .trim();
+  const title =
+    cleanedTest.length >= 6 && cleanedTest.length <= 68
+      ? cleanedTest
+      : `Habit from: ${branch.title.slice(0, 56)}`;
+
+  return {
+    branchType: 'habit',
+    title,
+    sourceBranchId: branch.id,
+    targetValue: 1,
+    targetUnit: 'times',
+    monitoredMetrics: ['steps', 'exercise_min', 'resting_hr_bpm', 'sleep_min'],
+  };
 }
 
 const ConfidenceRing: React.FC<{ value: number; rank: number }> = ({ value, rank }) => {
@@ -567,6 +634,8 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
   onGenerateDrafts,
   draftNotice,
   focusedHypothesisRank,
+  onPromoteToHabit,
+  onHabitChanged,
 }) => {
   const [speakingSummary, setSpeakingSummary] = useState(false);
   const [loadingAudio, setLoadingAudio] = useState(false);
@@ -950,7 +1019,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
           </button>
           <div className="min-w-0">
             <div className="font-mono text-[9.5px] text-t3">
-              Investigation ·{' '}
+              {branch.branch_type === 'habit' ? 'Habit Branch' : 'Investigation'} ·{' '}
               {branch.status === 'open'
                 ? `Open since ${startedOn}`
                 : branch.status === 'inconclusive'
@@ -1189,6 +1258,43 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
           ))}
         </div>}
 
+        {workspace && !USE_MOCK && !guidance && branch.branch_type === 'habit' && (
+          <HabitPanel
+            key={branch.id}
+            branchId={branch.id}
+            branchTitle={branch.title}
+            onBranchStatusChange={onHabitChanged}
+          />
+        )}
+
+        {!guidance && branch.branch_type !== 'habit' && onPromoteToHabit && (
+          <div
+            className="rounded-xl p-3 flex items-center justify-between gap-3"
+            style={{
+              backgroundColor: 'rgba(20, 184, 166, 0.08)',
+              border: '1px solid rgba(20, 184, 166, 0.35)',
+            }}
+          >
+            <div className="min-w-0">
+              <div className="text-[12px] font-semibold text-t1">
+                Ready to act on this finding?
+              </div>
+              <div className="text-[11px] text-t2">
+                Track adherence &amp; Telegram nudges while monitoring your baseline.
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onPromoteToHabit(buildHabitPrefillFromBranch(branch))}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold shrink-0"
+              style={{ backgroundColor: 'var(--trunk)', color: 'var(--btn-ink)' }}
+            >
+              <span>Turn into Habit Branch</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {workspace && !USE_MOCK && !guidance && branch.branch_type !== 'habit' && (
           <div ref={testSection}>
             <WorkspaceTests
@@ -1259,7 +1365,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
                     month: 'short',
                     day: 'numeric',
                     timeZone: 'UTC',
-                  })} (enforced by SQLite trigger)`
+                  })} (enforced by PostgreSQL trigger)`
                 : ''}
             </div>
           </div>

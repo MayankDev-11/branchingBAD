@@ -231,7 +231,7 @@ const buildMilestones = (d: HistoryData): HistoryMilestone[] => {
         tone: 'var(--sub-cyan)',
         title: `Experiment locked: ${exp.description} (${exp.duration_days}d)`,
         branchId: 'br_1',
-        whyCreated: `The success criterion was locked before night 1 (${shortDate(exp.start_date)}). A SQLite trigger stops anyone changing it afterwards.`,
+        whyCreated: `The success criterion was locked before night 1 (${shortDate(exp.start_date)}). A PostgreSQL trigger stops anyone changing it afterwards.`,
         hypotheses: d1.hypotheses.map((h, i) => ({
           name: h.label ?? h.text ?? 'Hypothesis',
           status: i === 0 ? 'testing' : 'active',

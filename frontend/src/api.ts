@@ -16,6 +16,10 @@ import type {
   GoogleHealthStatus,
   GoogleHealthSync,
   GraphResponse,
+  HabitConfigInput,
+  HabitDashboardResponse,
+  HabitNudgeResponse,
+  HabitStatus,
   ImportSummary,
   InsightsResponse,
   RecordDetailResponse,
@@ -33,6 +37,15 @@ const API_BASE = ''; // Proxied via Vite /api -> http://localhost:8000 for same-
 
 async function workspaceTestRequest<T>(branchId: string, path: string, fallback: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}/api/branches/${encodeURIComponent(branchId)}/tests${path}`, {
+    credentials: 'include',
+    ...init,
+  });
+  if (!response.ok) throw new Error(await errorDetail(response, fallback));
+  return response.json();
+}
+
+async function habitRequest<T>(branchId: string, path: string, fallback: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_BASE}/api/branches/${encodeURIComponent(branchId)}/habit${path}`, {
     credentials: 'include',
     ...init,
   });
@@ -580,6 +593,43 @@ export const api = {
       body: JSON.stringify({ delete_data: deleteData }),
     });
     if (!res.ok) throw new Error(`Disconnect failed (${res.status})`);
+  },
+
+  async getHabit(branchId: string): Promise<HabitDashboardResponse> {
+    return habitRequest<HabitDashboardResponse>(branchId, '', 'Could not load habit settings');
+  },
+
+  async saveHabit(branchId: string, input: HabitConfigInput): Promise<HabitDashboardResponse> {
+    return habitRequest<HabitDashboardResponse>(branchId, '', 'Could not save habit settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+  },
+
+  async logHabitCheckIn(
+    branchId: string,
+    payload: { date?: string; status: 'done' | 'skipped' },
+  ): Promise<HabitDashboardResponse> {
+    return habitRequest<HabitDashboardResponse>(branchId, '/check-ins', 'Could not save check-in', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateHabitStatus(branchId: string, status: HabitStatus): Promise<HabitDashboardResponse> {
+    return habitRequest<HabitDashboardResponse>(branchId, '/status', 'Could not update habit status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  async sendHabitNudgeNow(branchId: string): Promise<HabitNudgeResponse> {
+    return habitRequest<HabitNudgeResponse>(branchId, '/nudge-now', 'Could not trigger reminder', {
+      method: 'POST',
+    });
   },
 
   getDefaultAskSample(): AskResponse {

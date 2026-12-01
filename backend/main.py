@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.auth import auth_router, get_current_user, init_auth_db
 from backend.integrations.branches import router as workspace_router
 from backend.integrations.connect import router as google_health_router
+from backend.integrations.habits import router as habits_router
 from backend.integrations.routes import router as integrations_router
 from backend.integrations.voice import router as voice_router
 from backend.integrations.workspace_tests import router as workspace_tests_router
@@ -56,6 +57,7 @@ app.include_router(auth_router)
 # /api/graph, and /api/demo/* resolve cleanly without path shadowing.
 app.include_router(workspace_router)
 app.include_router(workspace_tests_router)
+app.include_router(habits_router)
 app.include_router(integrations_router)
 app.include_router(voice_router)
 # Fitbit / Pixel Watch through the Google Health API. Each route checks sign-in itself

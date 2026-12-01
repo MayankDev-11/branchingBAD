@@ -20,7 +20,7 @@ export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ childr
               VERIFYING LOCAL SESSION
             </p>
             <p className="text-[12px] mt-0.5" style={{ color: 'var(--rl-ink-muted)' }}>
-              Checking HttpOnly session cookie against SQLite store...
+              Checking HttpOnly session cookie against PostgreSQL store...
             </p>
           </div>
         </div>
