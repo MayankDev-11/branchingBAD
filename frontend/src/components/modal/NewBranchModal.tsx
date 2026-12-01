@@ -27,7 +27,7 @@ interface NewBranchModalProps {
   timelineDate: string;
   prefill?: BranchPrefill | null;
   onClose: () => void;
-  onCreate: (input: CreateBranchInput, habitConfig?: HabitConfigInput) => Promise<void>;
+  onCreate: (input: CreateBranchInput, onSaved: () => void, habitConfig?: HabitConfigInput) => Promise<void>;
 }
 
 const WEEKDAY_OPTIONS: Array<{ id: HabitScheduleDay; label: string }> = [
@@ -182,7 +182,9 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
       setMonitoredMetrics(DEFAULT_MONITORED_METRICS);
     }
   }, [open, timelineDate, prefill]);
-  const [submitting, setSubmitting] = useState(false);
+  const [submitStage, setSubmitStage] = useState<'saving' | 'drafting' | 'updating' | null>(null);
+  const submitting = submitStage !== null;
+  const submitInProgress = useRef(false);
   const [submitError, setSubmitError] = useState('');
 
   // Voice + ElevenLabs state
@@ -222,7 +224,7 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !submitInProgress.current) onClose();
     };
     if (open) window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -369,7 +371,7 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (submitInProgress.current || !title.trim()) return;
 
     let habitConfig: HabitConfigInput | undefined;
     if (branchType === 'habit') {
@@ -399,13 +401,12 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
       };
     }
 
-    setSubmitting(true);
+    const hypotheses = hypInput.split(',').map((text) => text.trim()).filter(Boolean);
+    const generateDrafts = branchType === 'investigation' && hypotheses.length === 0;
+    submitInProgress.current = true;
+    setSubmitStage(generateDrafts ? 'drafting' : 'saving');
     setSubmitError('');
     try {
-      const hyps = hypInput
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
       await onCreate(
         {
           title: title.trim(),
@@ -413,11 +414,12 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
           start_date: startDate,
           metrics: branchType === 'habit' ? monitoredMetrics : [],
           outcome,
-          hypotheses: branchType === 'habit' ? [] : hyps,
-          generate_drafts: branchType === 'investigation' && hyps.length === 0,
+          hypotheses: branchType === 'habit' ? [] : hypotheses,
+          generate_drafts: generateDrafts,
           created_via: mode === 'voice' ? 'elevenlabs_voice' : 'manual',
           voice_transcript: mode === 'voice' ? transcript : undefined,
         },
+        () => setSubmitStage('updating'),
         habitConfig,
       );
       setTitle('');
@@ -431,17 +433,25 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Could not create branch.');
     } finally {
-      setSubmitting(false);
+      submitInProgress.current = false;
+      setSubmitStage(null);
     }
   };
+
+  const progressMessage = submitStage === 'updating' ? 'Branch saved. Updating the timeline…'
+    : submitStage === 'drafting' ? 'Checking linked evidence…'
+    : 'Saving your branch…';
 
   const modal = (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
       style={{ backgroundColor: 'var(--overlay)' }}
-      onClick={onClose}
+      onClick={() => { if (!submitInProgress.current) onClose(); }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-branch-heading"
         className="w-full max-w-[580px] rounded-2xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
         style={{ backgroundColor: 'var(--s1)', border: '1px solid var(--border-strong)' }}
         onClick={(e) => e.stopPropagation()}
@@ -452,12 +462,14 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
             <div className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-branchOpen">
               Grow Your Root Graph
             </div>
-            <h2 className="font-serif text-[22px] text-t1 leading-tight">Create a New Branch</h2>
+            <h2 id="new-branch-heading" className="font-serif text-[22px] text-t1 leading-tight">Create a New Branch</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full flex items-center justify-center text-t2 hover:text-t1"
+            disabled={submitting}
+            aria-label="Close New Branch"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-t2 hover:text-t1 disabled:opacity-45"
             style={{ backgroundColor: 'var(--s2)', border: '1px solid var(--border)' }}
           >
             <X className="w-4 h-4" />
@@ -472,6 +484,7 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
           <button
             type="button"
             onClick={() => setMode('manual')}
+            disabled={submitting}
             className="py-2 rounded-lg text-[12.5px] font-semibold flex items-center justify-center gap-2 transition-all"
             style={{
               backgroundColor: mode === 'manual' ? 'rgba(20, 184, 166, 0.18)' : 'transparent',
@@ -484,6 +497,7 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
           <button
             type="button"
             onClick={() => setMode('voice')}
+            disabled={submitting}
             className="py-2 rounded-lg text-[12.5px] font-semibold flex items-center justify-center gap-2 transition-all"
             style={{
               backgroundColor: mode === 'voice' ? 'rgba(20, 184, 166, 0.18)' : 'transparent',
@@ -519,7 +533,7 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => setVoiceInputLang(opt.id)}
-                      disabled={voiceBusy}
+                      disabled={submitting || voiceBusy}
                       aria-pressed={active}
                       className="px-2 py-0.5 rounded-full font-mono text-[9.5px] font-semibold transition-colors disabled:opacity-50"
                       style={{
@@ -542,7 +556,7 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
               <button
                 type="button"
                 onClick={isRecording ? stopVoiceCapture : startVoiceCapture}
-                disabled={voiceBusy && !isRecording}
+                disabled={submitting || (voiceBusy && !isRecording)}
                 className="flex items-center gap-2 rounded-full px-4 py-2.5 text-[12.5px] font-semibold disabled:opacity-50"
                 style={{
                   backgroundColor: isRecording ? 'var(--change)' : 'var(--trunk)',
@@ -565,7 +579,7 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
                     key={p.label}
                     type="button"
                     onClick={() => runVoicePreset(p)}
-                    disabled={voiceBusy}
+                    disabled={submitting || voiceBusy}
                     className="px-2.5 py-1 rounded-full font-mono text-[10px] text-t2 hover:text-t1 transition-colors"
                     style={{ backgroundColor: 'var(--s2)', border: '1px solid var(--border)' }}
                   >
@@ -613,6 +627,7 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
 
         {/* STRUCTURED CONFIRMATION / MANUAL FORM */}
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+          <fieldset disabled={submitting} className="min-w-0 space-y-4">
           {/* Type Switcher */}
           <div className="grid grid-cols-2 gap-2.5">
             {[
@@ -881,14 +896,25 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
             />
           </label>
 
+          </fieldset>
+
           {submitError && (
             <p role="alert" className="text-[12px] text-change">
               {submitError}
             </p>
           )}
 
-          {/* Submit */}
-          <div className="pt-2 flex items-center justify-end gap-2.5">
+          <div role="status" aria-atomic="true" className="sr-only">
+            {submitting && progressMessage}
+          </div>
+          {submitting ? (
+            <div className="flex min-h-12 items-center gap-3 rounded-xl border border-border-strong bg-s2 px-3.5 py-2.5" aria-hidden="true">
+              <span className="branch-submit-animation">
+                <span /><span /><span />
+              </span>
+              <span className="text-[12.5px] font-semibold text-t1">{progressMessage}</span>
+            </div>
+          ) : <div className="pt-2 flex items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={onClose}
@@ -899,14 +925,14 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={submitting || !title.trim()}
+              disabled={!title.trim()}
               className="inline-flex items-center gap-2 px-5 py-2 rounded-xl text-[12.5px] font-semibold transition-opacity disabled:opacity-45"
               style={{ backgroundColor: 'var(--trunk)', color: 'var(--btn-ink)' }}
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>{submitting ? 'Saving branch and checking evidence…' : 'Approve & Grow Branch'}</span>
+              <span>Approve & Grow Branch</span>
             </button>
-          </div>
+          </div>}
         </form>
       </div>
     </div>

@@ -35,7 +35,7 @@ const LINEAGE_CHAIN = [
   {
     step: '04',
     chip: 'exp_1 · Lights out 11:30 PM',
-    meta: '10 nights · success rule locked by a SQLite trigger before night 1',
+    meta: '10 nights · success rule locked by a database trigger before night 1',
     accent: 'var(--rl-accent-primary)',
   },
   {
@@ -399,7 +399,7 @@ export const LandingPage: React.FC = () => {
                 style={{ borderColor: 'var(--rl-border-hairline)' }}
               >
                 {[
-                  { val: 'SQLite', label: 'Local structured store' },
+                  { val: 'PostgreSQL', label: 'Structured health data store' },
                   { val: 'PELT + MAD', label: 'Deterministic stats' },
                   { val: 'Read-Only', label: 'AI write boundary' },
                   { val: '90+ Languages', label: 'ElevenLabs Scribe v3 · v4 Turbo (EN · हिन्दी · ಕನ್ನಡ)' },
@@ -447,8 +447,8 @@ export const LandingPage: React.FC = () => {
               {[
                 {
                   num: '01 / Observational History',
-                  body: 'Local immutable log of wearables, biomarkers, and daily notes.',
-                  detail: 'SHA-256 deduplicated records in SQLite with unit normalization and source-quality tags.',
+                  body: 'Health readings and daily notes stored in your workspace.',
+                  detail: 'Apple Health imports deduplicate source records and normalize units while keeping source and quality details.',
                 },
                 {
                   num: '02 / Hypotheses',
@@ -458,7 +458,7 @@ export const LandingPage: React.FC = () => {
                 {
                   num: '03 / Experiments',
                   body: 'Structured N=1 trials linking behavioral changes back to physiological outcomes.',
-                  detail: 'Success criteria lock in SQLite before day one; outcomes are decided strictly in Python.',
+                  detail: 'Success criteria lock before tracking starts. Python evaluates the results.',
                 },
               ].map((tier) => (
                 <div
@@ -656,7 +656,7 @@ export const LandingPage: React.FC = () => {
                     {
                       dim: 'Data Ownership',
                       generic: 'Proprietary cloud silos; raw histories locked behind vendor accounts.',
-                      roottrace: 'Local SQLite database you own, with a plain-text Markdown (Obsidian) export of your findings.',
+                      roottrace: 'Download your health readings and investigation history as linked HTML pages and CSV files.',
                     },
                     {
                       dim: 'Insight Engine',

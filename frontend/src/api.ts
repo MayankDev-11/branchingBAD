@@ -193,6 +193,8 @@ const customBranches: GraphBranch[] = [];
 const customBranchDetails: Record<string, BranchDetailResponse> = {};
 
 export const api = {
+  accountExportUrl: `${API_BASE}/api/export/account`,
+
   async getGraph(): Promise<GraphResponse> {
     if (USE_MOCK) {
       const base = structuredClone(sampleGraph) as GraphResponse;

@@ -34,7 +34,7 @@ export const THEME_OPTIONS: Array<{
   {
     id: 'slate-pro',
     name: 'Obsidian Slate',
-    tag: 'RECOMMENDED DEFAULT',
+    tag: 'DARK WORKSPACE',
     desc: 'Refined clinical dark slate with crisp teal signals and high contrast for demos & projectors.',
     swatches: ['#090e14', '#0f1620', '#14b8a6', '#38bdf8'],
   },
@@ -62,7 +62,7 @@ export const THEME_OPTIONS: Array<{
   {
     id: 'ppt-light',
     name: 'Editorial Cream',
-    tag: 'PITCH DECK MATCH',
+    tag: 'DEFAULT WORKSPACE',
     desc: 'High-contrast warm cream, deep navy, and orange matching the pitch deck palette.',
     swatches: ['#f8f2e4', '#fffdf8', '#1b1f6b', '#fd9b36'],
   },
@@ -76,6 +76,16 @@ const sourceCount = (insights: InsightsResponse | null, ...files: string[]) =>
   (insights?.coverage.sources ?? [])
     .filter((s) => files.includes(s.source_file))
     .reduce((sum, s) => sum + s.count, 0);
+
+const DownloadAccountData = () => (
+  <a
+    href={api.accountExportUrl}
+    className="inline-flex w-fit items-center gap-2 rounded-xl border border-border-strong bg-s2 px-4 py-2.5 text-[12px] font-semibold text-t1 hover:border-branchOpen"
+  >
+    <Download className="w-4 h-4 text-branchOpen" aria-hidden="true" />
+    Download my data
+  </a>
+);
 
 export const ProfileView: React.FC<{
   theme: ThemeMode;
@@ -122,7 +132,7 @@ export const ProfileView: React.FC<{
             {/workspace$/i.test(name) ? name : `${name} · Personal Workspace`}
           </h1>
           <p className="font-mono text-[11px] text-t3">
-            {totalRecords.toLocaleString()} observations indexed · Privacy Gate: Presidio + Bedrock Guardrail (ap-south-1 Mumbai)
+            {totalRecords.toLocaleString()} observations indexed
           </p>
         </div>
       </div>
@@ -216,6 +226,7 @@ export const ProfileView: React.FC<{
 
     {/* 5-Theme Workspace Gallery */}
     <div
+      data-onboarding-target="themes"
       className="rounded-2xl p-6 space-y-4"
       style={{ backgroundColor: 'var(--s1)', border: '1px solid var(--border)' }}
     >
@@ -317,6 +328,7 @@ export const ConnectDataView: React.FC<{
   };
 
   const coverage = insights?.coverage;
+  const importedAppleCount = isDemo ? 0 : sourceCount(insights, 'export.xml', 'apple_health_export.xml');
   const weeklyBars = (coverage?.weekly ?? []).map((w, idx) => ({
     week: `W${idx + 1}`,
     apple: isDataConnected ? w.apple_health : 0,
@@ -342,6 +354,7 @@ export const ConnectDataView: React.FC<{
             Uploaded Data Coverage &amp; Help Center
           </h1>
         </div>
+        <DownloadAccountData />
         {isDemo && !isDataConnected && (
           <button
             type="button"
@@ -507,14 +520,23 @@ export const ConnectDataView: React.FC<{
           className="rounded-2xl p-5 space-y-4"
           style={{ backgroundColor: 'var(--s1)', border: '1px solid var(--border)' }}
         >
-          <h2 className="text-[14.5px] font-semibold text-t1">Import your Apple Health export</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[14.5px] font-semibold text-t1">Import your Apple Health export</h2>
+            {importedAppleCount > 0 && (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ok">
+                <CheckCircle2 className="w-4 h-4" />
+                Apple Health already imported · {importedAppleCount.toLocaleString()} readings
+              </span>
+            )}
+          </div>
           <label
+            data-onboarding-target="import"
             className="flex flex-col items-center justify-center p-8 rounded-xl border-2 border-dashed cursor-pointer transition-colors"
             style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg)' }}
           >
             <FileUp className="w-7 h-7 text-branchOpen mb-2.5" />
             <span className="text-[13px] font-medium text-t1 text-center">
-              Choose export.zip or export.xml
+              {importedAppleCount > 0 ? 'Upload another export' : 'Choose export.zip or export.xml'}
             </span>
             <span className="mt-1 font-mono text-[10.5px] text-t3 text-center">
               {isDemo
@@ -628,28 +650,28 @@ export const ConnectDataView: React.FC<{
 // =========================================================
 const PRIVACY_FAQS = [
   {
-    q: 'Does my raw Apple Health file or exact timestamped log ever go to the AI?',
-    a: 'Never. Python parses your file, computes rolling 30-day medians and pattern counts, and sends only compact aggregated summaries (for example a count like "4 of 5 headache days" plus the record IDs behind it) to Amazon Bedrock.',
+    q: 'What does Claude receive when I create an investigation?',
+    a: 'If Bedrock is enabled, Claude receives your redacted question, available metrics and, when relevant, summary counts and redacted notes from previous resolutions. RootTrace keeps the original Apple Health file out of the request and calculates pattern scores and evidence links in Python.',
   },
   {
-    q: 'How are personal names, phone numbers, Aadhaar, and PAN protected?',
-    a: 'Every free-text question, note, or voice transcript passes through Microsoft Presidio locally on our backend first—replacing identifiers with placeholders like [PERSON_1] and [PHONE_1]. Amazon Bedrock Guardrails (Mask mode) runs as a second safety net, and you can verify the exact payload via "What the AI saw".',
+    q: 'How are personal identifiers protected?',
+    a: 'Before sending text to Bedrock, RootTrace uses local rules and Microsoft Presidio to replace detected identifiers with [REDACTED]. You can inspect the request recorded for supported AI features under “What the AI saw.”',
   },
   {
-    q: 'Where are AI requests processed, and does AWS train on my data?',
-    a: 'All Bedrock calls use Claude Haiku 4.5 via the India inference profile in the Mumbai region (ap-south-1). Amazon Bedrock does not store, log, or train models on your prompts or completions.',
+    q: 'Where are Bedrock requests processed?',
+    a: 'RootTrace calls the model and AWS region configured for this installation. Ask and investigation drafts use the configured Bedrock guardrail.',
   },
   {
-    q: 'How does RootTrace handle ElevenLabs voice privacy?',
-    a: 'Spoken summaries use ElevenLabs text-to-speech only after text has been scrubbed of personal details. Voice input is strictly opt-in, audio buffers are discarded from browser RAM after transcription, and we display a reminder not to speak personal names.',
+    q: 'What does ElevenLabs receive when I use voice?',
+    a: 'When you use Speak, the audio clip is sent to ElevenLabs for transcription. For text-to-speech, RootTrace redacts detected identifiers before sending the text. Voice translation sends redacted text to the configured AI provider.',
   },
   {
-    q: 'Is RootTrace medical advice? What happens with serious symptoms?',
-    a: 'No. RootTrace surfaces personal patterns for self-experimentation and never names diseases or suggests medicines/doses. A deterministic red-flag rule runs BEFORE the AI on chest pain, fainting, sudden severe headache, trouble breathing, one-sided weakness, or self-harm—immediately showing urgent care guidance (call 112).',
+    q: 'What happens if my question mentions a serious symptom?',
+    a: 'RootTrace helps you explore tracked patterns. When its safety rules detect an urgent symptom, it returns guidance to seek care and skips the model call.',
   },
   {
-    q: 'What does "your knowledge lives in files you own" mean?',
-    a: 'PostgreSQL runs your fast rolling baselines and locked-criterion triggers, while 1-click Obsidian Export downloads your branches and verified conclusions as standard plain-text Markdown files with wikilinks—zero vendor lock-in.',
+    q: 'What is included in my download?',
+    a: 'The ZIP includes an offline HTML overview with linked readings, metrics, branch history, resolutions and check-ins. It also includes CSVs of the stored observations and source records. Extract the ZIP and open index.html to browse it.',
   },
 ];
 
@@ -661,30 +683,16 @@ export const PrivacyView: React.FC<{
   onInspectPayload: () => void;
   onDeleteAllData: () => void;
   onReloadDemo: () => void;
-  getExportMarkdown: () => string;
-}> = ({ theme, isDataConnected, isDemo = false, onThemeChange, onInspectPayload, onDeleteAllData, onReloadDemo, getExportMarkdown }) => {
+}> = ({ theme, isDataConnected, isDemo = false, onThemeChange, onInspectPayload, onDeleteAllData, onReloadDemo }) => {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [exportedNote, setExportedNote] = useState(false);
-
-  const handleDownloadObsidianNote = () => {
-    const md = getExportMarkdown();
-    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'RootTrace-Obsidian-Vault-Summary.md';
-    a.click();
-    URL.revokeObjectURL(url);
-    setExportedNote(true);
-  };
 
   return (
     <div className="h-full overflow-y-auto p-7 max-w-5xl mx-auto space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-branchOpen">
-            Trust Architecture · Zero Raw AI Exposure
+            Data handling and controls
           </div>
           <h1 className="mt-1 font-serif text-[28px] text-t1 leading-tight">
             Privacy, Data Policy &amp; Ownership
@@ -699,31 +707,9 @@ export const PrivacyView: React.FC<{
           >
             Inspect "What the AI saw"
           </button>
-          <button
-            type="button"
-            onClick={handleDownloadObsidianNote}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[12px] font-semibold text-t1"
-            style={{ backgroundColor: 'var(--s2)', border: '1px solid var(--border-strong)' }}
-          >
-            <Download className="w-3.5 h-3.5 text-branchOpen" />
-            <span>Export Obsidian Markdown</span>
-          </button>
+          <DownloadAccountData />
         </div>
       </div>
-
-      {exportedNote && (
-        <div
-          className="rounded-xl px-4 py-2.5 flex items-center gap-2 font-mono text-[11px]"
-          style={{
-            backgroundColor: 'rgba(16, 185, 129, 0.12)',
-            border: '1px solid rgba(16, 185, 129, 0.35)',
-            color: 'var(--ok)',
-          }}
-        >
-          <CheckCircle2 className="w-4 h-4" />
-          <span>Downloaded RootTrace-Obsidian-Vault-Summary.md — open directly in Obsidian or any text editor.</span>
-        </div>
-      )}
 
       {/* 1. FIVE-LAYER PRIVACY ARCHITECTURE */}
       <div
@@ -732,15 +718,15 @@ export const PrivacyView: React.FC<{
       >
         <div className="flex items-center gap-2 font-mono text-[10.5px] font-bold text-branchOpen">
           <Shield className="w-4 h-4" />
-          <span>5-LAYER PRIVACY GATE (ENFORCED IN PYTHON, NOT JUST PROMPTS)</span>
+          <span>How RootTrace handles your data</span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {[
-            { step: '01', title: 'Strip at Import', desc: 'Drops DOB, sex, blood type, GPS workout tracks & owner names before storage.' },
-            { step: '02', title: 'Summaries Only', desc: 'AI receives compact pandas stats & record IDs — never raw timestamped rows.' },
-            { step: '03', title: 'Presidio Scrub', desc: 'Masks names, phones, emails, Aadhaar & PAN locally into [PERSON_1] tokens.' },
-            { step: '04', title: 'Bedrock Mumbai', desc: 'Guardrail in Mask mode inside ap-south-1 (India). Zero logging or model training.' },
-            { step: '05', title: 'Citation Check', desc: 'Python verifies every record ID & number before display. Uncited claims drop.' },
+            { step: '01', title: 'Health imports', desc: 'Keeps supported readings and source details. Skips Apple Health profile fields and GPS routes.' },
+            { step: '02', title: 'Evidence summaries', desc: 'Sends selected metrics and summary statistics for Claude drafts. Original readings stay in RootTrace.' },
+            { step: '03', title: 'Local redaction', desc: 'Local rules and Presidio replace detected identifiers in text sent to Bedrock.' },
+            { step: '04', title: 'Bedrock Guardrails', desc: 'Bedrock Ask and investigation drafts use the configured guardrail.' },
+            { step: '05', title: 'Evidence checks', desc: 'Python checks Ask citations against approved evidence and calculates investigation scores from readings.' },
           ].map((l) => (
             <div
               key={l.step}
@@ -763,9 +749,8 @@ export const PrivacyView: React.FC<{
         <div className="px-5 py-3.5 border-b flex items-center justify-between" style={{ borderColor: 'var(--border)' }}>
           <div className="flex items-center gap-2">
             <Lock className="w-4 h-4 text-branchOpen" />
-            <h2 className="text-[14.5px] font-semibold text-t1">Data Policy: Where Every Byte Goes</h2>
+            <h2 className="text-[14.5px] font-semibold text-t1">What each service receives</h2>
           </div>
-          <span className="font-mono text-[10px] text-ok">No data is ever sold or used for ads</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -779,24 +764,34 @@ export const PrivacyView: React.FC<{
             <tbody className="divide-y text-[12px]" style={{ borderColor: 'var(--border)' }}>
               {[
                 {
-                  svc: 'RootTrace Backend (AWS Mumbai)',
-                  recv: 'Cleaned observations, encrypted file store',
-                  prot: 'Random user ID separated from email; request bodies never logged; 1-click full wipe.',
+                  svc: 'RootTrace backend',
+                  recv: 'Account details, health uploads, synced readings and investigation history.',
+                  prot: 'PostgreSQL stores supported records and workspace history. Access to personal data requires your signed-in session.',
                 },
                 {
-                  svc: 'Amazon Bedrock (Claude Haiku 4.5)',
-                  recv: 'Presidio-scrubbed summaries & tool numbers only',
-                  prot: 'India inference profile (ap-south-1) + Guardrail Mask mode; zero storage or training.',
+                  svc: 'Amazon Bedrock',
+                  recv: 'Redacted questions and selected evidence. Drafts may include redacted context from earlier resolutions. Voice translation can send redacted text.',
+                  prot: 'Redaction happens on the RootTrace backend before Bedrock receives the request.',
                 },
                 {
-                  svc: 'ElevenLabs Voice (Opt-In)',
-                  recv: 'Scrubbed summary text (TTS) / opt-in voice clips (STT)',
-                  prot: 'Audio discarded from browser RAM post-parse; cached clips avoid repeat calls.',
+                  svc: 'Google Gemini',
+                  recv: 'Prepared demo evidence for supported AI features, or redacted text for voice translation when Gemini is configured.',
+                  prot: 'RootTrace prepares the request from the context needed by that feature.',
                 },
                 {
-                  svc: 'Your Local Obsidian Export',
-                  recv: 'Plain Markdown notes + YAML frontmatter',
-                  prot: '100% owned on your machine; works without RootTrace servers forever.',
+                  svc: 'Google Health',
+                  recv: 'Requests for the health data you authorize when you connect Google Health.',
+                  prot: 'You grant access through Google. RootTrace stores encrypted connection tokens.',
+                },
+                {
+                  svc: 'ElevenLabs',
+                  recv: 'Audio clips for transcription and redacted text for voice playback.',
+                  prot: 'Transcription redacts detected identifiers from text before sending it to a translation provider.',
+                },
+                {
+                  svc: 'Habit reminder automation',
+                  recv: 'Your linked chat destination, habit target and message details when a reminder is sent.',
+                  prot: 'RootTrace stores linked chat destinations encrypted and masks them in its reminder audit.',
                 },
               ].map((row) => (
                 <tr key={row.svc} style={{ borderColor: 'var(--border)' }}>

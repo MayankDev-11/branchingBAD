@@ -53,8 +53,8 @@ export const AuthPage: React.FC = () => {
   }, [mode]);
 
   useEffect(() => {
-    if (user) navigate(redirectTo, { replace: true });
-  }, [user, navigate, redirectTo]);
+    if (user && !busy) navigate(redirectTo, { replace: true });
+  }, [user, busy, navigate, redirectTo]);
 
   const switchMode = (nextMode: AuthMode) => {
     setError(null);
@@ -88,7 +88,7 @@ export const AuthPage: React.FC = () => {
     try {
       if (signingUp) {
         await register({ full_name: fullName.trim(), email: email.trim(), password, data_source: dataSource || undefined });
-        navigate('/dashboard', { replace: true });
+        navigate('/dashboard?onboarding=1', { replace: true });
       } else {
         await login(email.trim(), password);
         navigate(redirectTo, { replace: true });

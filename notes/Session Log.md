@@ -91,3 +91,19 @@ Added mocked New Branch scenarios (`backend/integrations/tests/test_bedrock_draf
 
 ## 2026-12-01 Quiet-span trunk compression (`polish/compress-empty-trunk`)
 - Added `buildTimelineScale` in `frontend/src/components/graph/graphMath.ts` and wired it into `layoutEngine.ts`, `GraphCanvas.tsx`, and `CustomEdges.tsx` so long multi-month imports (`> 120` days) compress empty gaps (`> 21` days) into compact `220–320px` segments with a subtle `··· X mo quiet ···` pill while keeping the 90-day Judge Demo 100% unchanged. Verified 11/11 frontend unit tests, `tsc -b`, and `vite build`, plus installed `presidio-analyzer` + `en_core_web_sm` locally (12/12 `test_bedrock_drafts.py` pass).
+
+## 2026-12-02 Signup guide and dissolve
+
+Added the seven-screen signup walkthrough from the onboarding design. The five stops spotlight data import, branch links, Insights, question setup, and workspace themes. Finishing or skipping the guide opens the dashboard. Dissolve commits the closed state when the server responds and drops the animation if the graph or browser tab is left.
+
+## 2026-12-02 Personal timeline and account export
+
+Moved health change events to an independently scrollable timeline. Personal branches grow from the left, and their original dates stay visible. Centered the Insights heading and used persisted source counts to show Apple Health imports in Data & help. Added an authenticated account download with linked HTML and source and observation CSVs.
+
+## 2026-12-02 Privacy and download cleanup
+
+Removed the Obsidian export UI, API, and generators. Download my data now provides the only product export. Updated the privacy screen to describe configured AI providers, redaction, evidence checks, and voice and health connections without deployment-specific claims.
+
+## Investigation test copy and evidence dialogs
+
+Proposed tests use the structured factor and outcome questions for Bedrock and short local prompts for fallback branches. Review shows the check-in questions and scoring rule once. Evidence and score details open in keyboard-accessible dialogs with links to raw records.

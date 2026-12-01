@@ -10,10 +10,10 @@ Back to [[00 Home]]
 - **Code:**
   - `backend/ai/`: `ask.py`, `bedrock.py` (`new_bedrock_client`), `gemini.py`, `evidence.py`, `demo_questions.py`, `knowledge_catalog.py`, `requirements.txt` (`boto3`, `presidio-analyzer`)
   - `backend/privacy/questions.py`: red flags (English, Hindi, Kannada) and scrubbing
-  - `backend/integrations/`: `branches.py`, `bedrock_drafts.py`, `branch_drafts.py`, `branch_evidence.py`, `workspace_tests.py`, `habits.py`, `routes.py`, `voice.py`, `weekly.py`, `obsidian.py`, `knowledge_store.py`, `connect.py`, `google_health.py`, `google_health_sim.py`
+  - `backend/integrations/`: `branches.py`, `bedrock_drafts.py`, `branch_drafts.py`, `branch_evidence.py`, `workspace_tests.py`, `habits.py`, `routes.py`, `voice.py`, `weekly.py`, `account_export.py`, `knowledge_store.py`, `connect.py`, `google_health.py`, `google_health_sim.py`
 - **Entry point:** one app, `uvicorn backend.main:app --port 8000`. Satwik made `backend/integrations/app.py` a thin alias.
 - **Routes:**
-  - `POST /api/ask`, `GET /api/report/weekly`, `GET /api/report/weekly/audio/{audio_id}`, `GET /api/export/obsidian` (ZIP)
+  - `POST /api/ask`, `GET /api/report/weekly`, `GET /api/report/weekly/audio/{audio_id}`, `GET /api/export/account` (ZIP)
   - `POST /api/branches`, `/api/branches/{id}/drafts|transition|tests...`, `/api/branches/{id}/habit...`, `GET /api/branches/history`, `GET /api/knowledge`
   - `GET /api/automation/habits/due`, `POST /api/automation/habits/callback` (n8n `X-RootTrace-Secret`)
   - `GET /api/voice/presets`, `POST /api/voice/synthesize|transcribe`, `/api/connect/google/...`
@@ -58,7 +58,7 @@ Scrubbing: pattern rules (emails, phone numbers, ID numbers) plus the user's own
 | **Avoid:** "Is water **related** to my headaches?" | takes a different path and gives a weaker, wordier answer |
 
 Gemini sometimes returns "high demand" errors; the backend tries 3 times, then the UI shows **Retry question**.
-The weekly report and Obsidian ZIP had no UI button when checked on 26 Nov: open `localhost:5173/api/report/weekly` and `localhost:5173/api/export/obsidian` while signed in.
+The weekly report is available at `localhost:5173/api/report/weekly` after sign-in. The account archive is available through **Download my data** in Data & help and Privacy & settings.
 
 ## Settings
 Keys live only in a local `.env` (git-ignored). Setting names are in [[Environment Setup]]. Never print or commit key values.

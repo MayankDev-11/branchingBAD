@@ -107,7 +107,6 @@ def generate_workspace_drafts(payload, clock):
     drafts = [
         {"label": item["text"], "approach": choices.get(item["rank"], "track_prospectively"), "test": prospective_test(
             outcome, item["factor_question"], lunch_context=lunch_context,
-            review_logs=choices.get(item["rank"]) == "compare_logs" and item["context"]["comparison_ready"],
         )}
         for item in (by_rank[rank] for rank in selected)
     ]

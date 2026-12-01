@@ -8,7 +8,7 @@ RootTrace turns wearable and phone health logs into honest, falsifiable self-exp
 ## Folder Ownership (Never Edit Another Person's Folder)
 - **Satwik (`frontend/`):** React + Vite + TypeScript + `@xyflow/react` + Tailwind + Framer Motion + `lucide-react`.
 - **Parikshit (`backend/app/data/`, `backend/app/analysis/`, `backend/app/routes/`):** SQLite (9 tables + `lock_criterion` trigger), 90-day demo dataset (`seed=42`), pandas baselines, `ruptures` PELT change detection, FastAPI routes.
-- **Mayank (`backend/app/ai/`, `backend/app/privacy/`, `backend/app/integrations/`):** Bedrock Converse loop (`in.anthropic.claude-haiku-4-5-20251001-v1:0`), `submit_answer` tool schema, Presidio PII scrubbing, red-flag keyword gate, citation validator, ElevenLabs TTS, Obsidian export.
+- **Mayank (`backend/app/ai/`, `backend/app/privacy/`, `backend/app/integrations/`):** Bedrock Converse loop (`in.anthropic.claude-haiku-4-5-20251001-v1:0`), `submit_answer` tool schema, Presidio PII scrubbing, red-flag keyword gate, citation validator, ElevenLabs TTS, account export.
 - **Presenter (`docs/`):** PPT, video, pitch script, Q&A prep.
 
 ## API Contract (`http://localhost:8000`, CORS allow `http://localhost:5173`)

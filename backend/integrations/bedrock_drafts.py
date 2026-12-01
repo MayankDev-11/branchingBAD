@@ -15,7 +15,7 @@ from backend.ai.knowledge_catalog import CHECK_INS, TOPICS, medical_request
 from backend.analysis.series import load_frame
 from backend.data.metrics import METRICS
 from backend.data.store import health_connection
-from backend.integrations.branch_evidence import BEDROCK_WINDOW_DAYS, FACTOR_LABELS, _prior_day
+from backend.integrations.branch_evidence import BEDROCK_WINDOW_DAYS, FACTOR_LABELS, _prior_day, bedrock_test_plan
 from backend.privacy.questions import PrivacyUnavailable, is_red_flag, scrub_question
 
 CLOCK_TIME = re.compile(r"\b(0?[1-9]|1[0-2])(?::[0-5]\d)?\s*(am|pm)\b", re.IGNORECASE)
@@ -227,9 +227,7 @@ def _hypotheses(selection, candidates):
         item = candidates[metric]
         hypothesis = {
             **item, "rank": rank,
-            "test": f"Log the factor and outcome together on the next several days. {item['factor_question']} "
-                    f"{item['outcome_question']}" if item["outcome_question"] else
-                    "Choose a measurable outcome for your question before comparing it with this factor.",
+            "test": bedrock_test_plan(item),
         }
         hypotheses.append(hypothesis)
     focus = next((item for item in hypotheses if item["metric"] == selection.summary_metric), hypotheses[0])

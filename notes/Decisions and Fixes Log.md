@@ -67,3 +67,11 @@ Keep the opening green hero full-screen with section navigation below it. Both a
 Claude (`BEDROCK_MODEL_ID` via shared `backend/ai/bedrock.py`, requiring `BEDROCK_GUARDRAIL_ID`/`BEDROCK_GUARDRAIL_VERSION` and `boto3>=1.40,<2` in root `requirements.txt`) chooses the outcome, candidate metrics, direction, and draft order. Python compares paired days over up to 60 days from `health_connection(user)` and requires at least 10 pairs with at least three observations in each of the 4 comparison cells before scoring. Branch closures fall back in priority order `user_note` → `completed_test` → `status_only` for future account-scoped drafts, and `branches.py:_detail()` clears stale scores if reimports remove cited `record_ids`.
 
 New Branch accepts an empty Claude ranking and shows guidance. Unknown selections are discarded individually, and a recognized question with an untracked outcome does not produce factor cards. The prior-day buffer is used for alignment and excluded from reported coverage.
+
+## Signup tour and dissolve state
+
+The onboarding guide spotlights live import and theme controls. The example question and trend are previews. Branch closure applies the returned graph immediately, and the short dissolve only animates a temporary snapshot while the graph is visible.
+
+## Personal timeline and account export
+
+Keep dated change events outside the zoomable branch graph so the timeline stays legible. Serve the account export as a private ZIP with an offline HTML index, stable links to observation IDs, and spreadsheet-safe CSV files.
