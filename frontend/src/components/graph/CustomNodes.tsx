@@ -246,7 +246,12 @@ export const BranchHubNode: React.FC<NodeProps> = ({ data }) => {
         >
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: ringColor }} />
-            <span className="font-serif italic text-[14.5px] text-t1 leading-tight">{d.title}</span>
+            <span
+              title={d.title}
+              className="font-serif italic text-[14.5px] text-t1 leading-tight max-w-[320px] truncate"
+            >
+              {d.title}
+            </span>
           </div>
           <p className="mt-0.5 font-mono text-[9.5px] text-t3 pl-4">{d.subtitle}</p>
         </div>

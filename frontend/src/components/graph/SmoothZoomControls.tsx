@@ -71,7 +71,7 @@ export const SmoothZoomControls: React.FC<SmoothZoomControlsProps> = ({ containe
       // Normalize delta across mouse wheel & trackpad pinch smoothly
       const clampedDelta = Math.max(-120, Math.min(120, e.deltaY));
       const factor = Math.exp(-clampedDelta * 0.0022);
-      const nextZoom = Math.min(1.85, Math.max(0.28, targetZoom * factor));
+      const nextZoom = Math.min(1.85, Math.max(0.16, targetZoom * factor));
       const ratio = nextZoom / targetZoom;
 
       // Keep point under mouse cursor locked while zooming smoothly
