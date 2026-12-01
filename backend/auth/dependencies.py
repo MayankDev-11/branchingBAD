@@ -34,7 +34,7 @@ def get_current_user(
             SELECT u.id, u.full_name, u.email, u.data_source, u.is_demo, s.expires_at
             FROM sessions s
             JOIN users u ON u.id = s.user_id
-            WHERE s.session_id = ?
+            WHERE s.session_id = %s
             """,
             (roottrace_session,),
         ).fetchone()
@@ -46,7 +46,7 @@ def get_current_user(
             )
 
         if row["expires_at"] <= now_iso:
-            conn.execute("DELETE FROM sessions WHERE session_id = ?", (roottrace_session,))
+            conn.execute("DELETE FROM sessions WHERE session_id = %s", (roottrace_session,))
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Session expired.",

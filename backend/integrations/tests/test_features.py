@@ -107,7 +107,6 @@ def test_claim_tolerance_preserves_wording_and_units():
 
 
 def test_weekly_audio_is_cached_and_authenticated(browser, monkeypatch, tmp_path):
-    monkeypatch.setattr(weekly, "CACHE", tmp_path)
     monkeypatch.setenv("ELEVENLABS_VOICE_ID", "test-voice")
     monkeypatch.setenv("ELEVENLABS_API_KEY", "mock-key")
     request = Mock(return_value=httpx.Response(

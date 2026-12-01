@@ -1,6 +1,6 @@
 """Apple Health importer, on a small hand-made export.xml (never a real one)."""
 
-import sqlite3
+from psycopg2 import IntegrityError
 import zipfile
 
 import pytest
@@ -50,7 +50,7 @@ RECORDS = [
     rec("HKCategoryTypeIdentifierHeadache", "2026-11-03 15:00:00 +0530", "2026-11-03 17:00:00 +0530",
         "HKCategoryValueSeverityModerate", source="Health"),
     # A type we do not use.
-    rec("HKQuantityTypeIdentifierHeartRate", "2026-11-03 09:00:00 +0530", value="72", unit="count/min"),
+    rec("HKQuantityTypeIdentifierWalkingDoubleSupportPercentage", "2026-11-03 09:00:00 +0530", value="0.29", unit="%"),
 ]
 
 FOOD = (
@@ -85,13 +85,13 @@ def export_file(tmp_path):
 
 @pytest.fixture
 def imported(export_file):
-    conn = connect(":memory:")
+    conn = connect()
     summary = import_export(conn, export_file, imported_at="2026-11-20T10:00:00+05:30")
     return conn, summary
 
 
 def obs(conn, metric, day):
-    return conn.execute("SELECT * FROM observations WHERE metric = ? AND date = ?", (metric, day)).fetchone()
+    return conn.execute("SELECT * FROM observations WHERE metric = %s AND date = %s", (metric, day)).fetchone()
 
 
 def test_names_are_removed_from_device_names():
@@ -103,7 +103,12 @@ def test_names_are_removed_from_device_names():
 def test_profile_and_names_never_reach_the_database(imported):
     conn, summary = imported
     assert summary.profile_skipped
-    dump = "\n".join(conn.iterdump())
+    tables = conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = current_schema()")
+    from psycopg2 import sql
+    dump = "\n".join(
+        str(tuple(row)) for (name,) in tables
+        for row in conn.execute(sql.SQL("SELECT * FROM {}").format(sql.Identifier(name)))
+    )
     for secret in ("Parikshit", "2007-03-14", "HKBiologicalSex", "HKBloodType"):
         assert secret not in dump
 
@@ -158,8 +163,47 @@ def test_headache_and_late_caffeine_flags(imported):
 
 def test_unused_types_are_skipped(imported):
     conn, summary = imported
-    assert summary.records_skipped == 2  # heart rate and the "awake" segment
-    assert conn.execute("SELECT COUNT(*) FROM source_records WHERE raw_type LIKE '%HeartRate%'").fetchone()[0] == 0
+    assert summary.records_skipped == 2  # unused gait metric and the "awake" segment
+    assert conn.execute("SELECT COUNT(*) FROM source_records WHERE raw_type LIKE '%WalkingDoubleSupport%'").fetchone()[0] == 0
+
+
+def test_watch_activity_and_vitals_metrics_are_imported(tmp_path):
+    xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<HealthData locale="en_IN">
+  {rec("HKQuantityTypeIdentifierActiveEnergyBurned", "2026-11-03 08:00:00 +0530", "2026-11-03 09:00:00 +0530", "320", "kcal")}
+  {rec("HKQuantityTypeIdentifierActiveEnergyBurned", "2026-11-03 18:00:00 +0530", "2026-11-03 19:00:00 +0530", "180", "kcal")}
+  {rec("HKQuantityTypeIdentifierActiveEnergyBurned", "2026-11-03 08:00:00 +0530", "2026-11-03 09:00:00 +0530", "200", "kcal", source=PHONE)}
+  {rec("HKQuantityTypeIdentifierDistanceWalkingRunning", "2026-11-03 09:00:00 +0530", value="2.0", unit="mi")}
+  {rec("HKQuantityTypeIdentifierAppleExerciseTime", "2026-11-03 09:00:00 +0530", value="35", unit="min")}
+  {rec("HKQuantityTypeIdentifierHeartRate", "2026-11-03 09:00:00 +0530", value="60", unit="count/min")}
+  {rec("HKQuantityTypeIdentifierHeartRate", "2026-11-03 15:00:00 +0530", value="80", unit="count/min")}
+  {rec("HKQuantityTypeIdentifierRestingHeartRate", "2026-11-03 07:00:00 +0530", value="58", unit="count/min")}
+  {rec("HKQuantityTypeIdentifierHeartRateVariabilitySDNN", "2026-11-03 07:00:00 +0530", value="44.5", unit="ms")}
+  {rec("HKQuantityTypeIdentifierEnvironmentalAudioExposure", "2026-11-03 12:00:00 +0530", value="62.4", unit="dBASPL")}
+  {rec("HKQuantityTypeIdentifierVO2Max", "2026-11-03 09:00:00 +0530", value="38.2", unit="mL/min·kg")}
+  {rec("HKQuantityTypeIdentifierBodyMass", "2026-11-03 08:00:00 +0530", value="154.32358", unit="lb")}
+</HealthData>"""
+    path = tmp_path / "watch.xml"
+    path.write_text(xml, encoding="utf-8")
+    conn = connect()
+    summary = import_export(conn, path)
+    assert summary.observations == {
+        "active_energy_kcal": 1,
+        "audio_db": 1,
+        "body_mass_kg": 1,
+        "distance_km": 1,
+        "exercise_min": 1,
+        "heart_rate_bpm": 1,
+        "hrv_ms": 1,
+        "resting_hr_bpm": 1,
+        "vo2_max": 1,
+    }
+    assert obs(conn, "active_energy_kcal", "2026-11-03")["value"] == 500.0
+    assert obs(conn, "distance_km", "2026-11-03")["value"] == 3.2
+    assert obs(conn, "heart_rate_bpm", "2026-11-03")["value"] == 70.0
+    assert obs(conn, "resting_hr_bpm", "2026-11-03")["value"] == 58.0
+    assert obs(conn, "hrv_ms", "2026-11-03")["value"] == 44.5
+    assert obs(conn, "body_mass_kg", "2026-11-03")["value"] == 70.0
 
 
 def test_every_observation_points_at_its_raw_record(imported):
@@ -183,7 +227,7 @@ def test_importing_twice_adds_nothing(export_file, imported):
 
 def test_imported_observations_are_still_immutable(imported):
     conn, _ = imported
-    with pytest.raises(sqlite3.IntegrityError, match="immutable"):
+    with pytest.raises(IntegrityError, match="immutable"):
         conn.execute("UPDATE observations SET value = 480 WHERE metric = 'sleep_min'")
 
 
@@ -192,13 +236,13 @@ def test_reads_apples_zip(tmp_path):
     with zipfile.ZipFile(archive, "w") as zf:
         zf.writestr("apple_health_export/export.xml", EXPORT)
         zf.writestr("apple_health_export/export_cda.xml", "<ClinicalDocument/>")
-    conn = connect(":memory:")
+    conn = connect()
     summary = import_export(conn, archive)
     assert summary.observations["sleep_min"] == 2
 
 
 def test_import_into_the_demo_database_keeps_ids_unique(tmp_path):
-    conn = connect(":memory:")
+    conn = connect()
     generate_demo.build(conn)
     before = {r["id"]: r["value"] for r in conn.execute("SELECT id, value FROM observations")}
     late = rec(WATER, "2026-11-30 09:00:00 +0530", value="1800", unit="mL")

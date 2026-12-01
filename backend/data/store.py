@@ -1,24 +1,12 @@
-"""The demo database and the demo clock.
-
-The demo database is rebuilt from seed 42 the first time the API is used in a process (and on
-POST /api/demo/reset), so every run of the demo starts from the same state. The clock says what
-"today" is: nothing after it is ever returned.
-
-Database file: $ROOTTRACE_DB, or backend/data/roottrace.db (git-ignored by *.db).
-"""
-
-import os
+"""Seeded demo store. Reset only the PostgreSQL demo schema."""
 import threading
 from contextlib import contextmanager
 from datetime import date
-from pathlib import Path
 
-from backend.analysis.series import days
+from backend.analysis.series import days, to_date
 from backend.analysis.state import refresh_state
 from backend.data import generate_demo
-from backend.data.db import connect
-
-DEFAULT_DB = Path(__file__).with_name("roottrace.db")
+from backend.data.db import connect, init_schema, user_health_store
 
 
 class DemoStore:
@@ -28,20 +16,16 @@ class DemoStore:
         self.clock: date = generate_demo.CLOCK_START
 
     @property
-    def path(self) -> Path:
-        return Path(os.environ.get("ROOTTRACE_DB", DEFAULT_DB))
-
-    @property
     def range_start(self) -> date:
         return generate_demo.DEMO_START
 
     def reset(self) -> None:
         with self._lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            for suffix in ("", "-journal", "-wal", "-shm"):
-                Path(f"{self.path}{suffix}").unlink(missing_ok=True)
-            conn = connect(self.path)
+            conn = connect("demo")
             try:
+                generate_demo.init_schema(conn)
+                conn.execute("TRUNCATE source_records, observations, notes, change_events, branches, "
+                             "hypotheses, experiments, evidence, knowledge RESTART IDENTITY")
                 generate_demo.build(conn)
                 conn.commit()
             finally:
@@ -54,7 +38,7 @@ class DemoStore:
         with self._lock:
             if not self._ready:
                 self.reset()
-            conn = connect(self.path)
+            conn = connect("demo")
             try:
                 yield conn
                 conn.commit()
@@ -73,3 +57,30 @@ class DemoStore:
 
 
 store = DemoStore()
+
+
+@contextmanager
+def health_connection(user=None):
+    """Yield (conn, clock, range_start) for either the Judge Demo or a real user's own schema."""
+    if user is None or user.is_demo:
+        with store.connection() as conn:
+            yield conn, store.clock, store.range_start
+        return
+
+    conn = connect(user_health_store(user.id))
+    try:
+        init_schema(conn)
+        row = conn.execute("SELECT MIN(date) AS first_date, MAX(date) AS last_date FROM observations").fetchone()
+        if row and row["first_date"] and row["last_date"]:
+            range_start = to_date(row["first_date"])
+            clock = to_date(row["last_date"])
+        else:
+            today = date.today()
+            range_start = clock = today
+        yield conn, clock, range_start
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()

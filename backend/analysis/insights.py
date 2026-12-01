@@ -4,7 +4,7 @@ Rule 9: the frontend shows these numbers as they are and never invents its own.
 Nothing after the demo clock is used.
 """
 
-import sqlite3
+from backend.data.db import Connection
 from collections import defaultdict
 from datetime import date
 
@@ -20,22 +20,27 @@ from backend.data.metrics import METRICS, num
 
 CHART_DAYS = 28                      # days shown on the sleep chart and the scatter plot
 CHART_METRICS = ("sleep_min", "water_ml", "screen_late_min", "headache")
-COVERAGE_METRICS = ("sleep_min", "steps", "screen_late_min", "water_ml", "headache", "caffeine_pm", "lights_out", "mood")
+COVERAGE_METRICS = (
+    "sleep_min", "steps", "screen_late_min", "water_ml", "headache", "caffeine_pm", "lights_out", "mood",
+    "active_energy_kcal", "basal_energy_kcal", "distance_km", "exercise_min", "stand_min",
+    "flights_climbed", "heart_rate_bpm", "resting_hr_bpm", "hrv_ms", "audio_db", "vo2_max", "body_mass_kg",
+)
+APPLE_SOURCE_FILES = {"apple_health_export.xml", "export.xml"}
 
 
-def _change_event(conn: sqlite3.Connection, clock: date):
+def _change_event(conn: Connection, clock: date):
     return conn.execute(
-        "SELECT * FROM change_events WHERE metric = 'sleep_min' AND date <= ? ORDER BY date DESC, id LIMIT 1",
+        "SELECT * FROM change_events WHERE metric = 'sleep_min' AND date <= %s ORDER BY date DESC, id LIMIT 1",
         (iso(clock),),
     ).fetchone()
 
 
-def _days(conn: sqlite3.Connection, start: date, clock: date) -> list[dict]:
+def _days(conn: Connection, start: date, clock: date) -> list[dict]:
     """One row per day: each chart metric's value and its record id (None when not logged)."""
-    placeholders = ",".join("?" * len(CHART_METRICS))
+    placeholders = ",".join(["%s"] * len(CHART_METRICS))
     by_day: dict[str, dict] = defaultdict(dict)
     for r in conn.execute(
-        f"SELECT id, date, metric, value FROM observations WHERE is_excluded = 0 AND date BETWEEN ? AND ?"
+        f"SELECT id, date, metric, value FROM observations WHERE is_excluded = 0 AND date BETWEEN %s AND %s"
         f" AND metric IN ({placeholders}) ORDER BY date",
         (iso(start), iso(clock), *CHART_METRICS),
     ):
@@ -52,7 +57,7 @@ def _days(conn: sqlite3.Connection, start: date, clock: date) -> list[dict]:
     return out
 
 
-def _sleep_shift(conn: sqlite3.Connection, ce, clock: date) -> dict | None:
+def _sleep_shift(conn: Connection, ce, clock: date) -> dict | None:
     if ce is None:
         return None
     before = float(ce["baseline_median"])
@@ -76,7 +81,7 @@ def _sleep_shift(conn: sqlite3.Connection, ce, clock: date) -> dict | None:
     }
 
 
-def _screen_weeks(conn: sqlite3.Connection, start: date, clock: date, change_date: str | None) -> dict:
+def _screen_weeks(conn: Connection, start: date, clock: date, change_date: str | None) -> dict:
     """Average late screen minutes per week, plus before vs since the sleep change."""
     vals, _ = load_series(conn, "screen_late_min", start, clock)
     weeks = []
@@ -98,10 +103,10 @@ def _screen_weeks(conn: sqlite3.Connection, start: date, clock: date, change_dat
     return out
 
 
-def _hypotheses(conn: sqlite3.Connection, clock: date) -> list[dict]:
+def _hypotheses(conn: Connection, clock: date) -> list[dict]:
     out = []
     rows = {r["id"]: r for r in conn.execute("SELECT * FROM hypotheses")}
-    for branch in conn.execute("SELECT * FROM branches WHERE start_date <= ? ORDER BY start_date", (iso(clock),)):
+    for branch in conn.execute("SELECT * FROM branches WHERE start_date <= %s ORDER BY start_date", (iso(clock),)):
         for p in branch_patterns(conn, branch, clock):
             first = p["claims"][0] if p["claims"] else None
             h = rows[p["hypothesis_id"]]
@@ -123,9 +128,9 @@ def _hypotheses(conn: sqlite3.Connection, clock: date) -> list[dict]:
     return out
 
 
-def _experiment(conn: sqlite3.Connection, clock: date) -> dict | None:
+def _experiment(conn: Connection, clock: date) -> dict | None:
     exp = conn.execute(
-        "SELECT * FROM experiments WHERE locked = 1 AND start_date <= ? ORDER BY start_date DESC LIMIT 1", (iso(clock),)
+        "SELECT * FROM experiments WHERE locked = 1 AND start_date <= %s ORDER BY start_date DESC LIMIT 1", (iso(clock),)
     ).fetchone()
     if exp is None:
         return None
@@ -162,12 +167,22 @@ def _experiment(conn: sqlite3.Connection, clock: date) -> dict | None:
     }
 
 
-def _coverage(conn: sqlite3.Connection, range_start: date, clock: date) -> dict:
+def _coverage(conn: Connection, range_start: date, clock: date) -> dict:
+    total = int(conn.execute("SELECT COUNT(*) AS c FROM observations WHERE date <= %s", (iso(clock),)).fetchone()["c"])
+    if total == 0:
+        return {
+            "total_observations": 0,
+            "excluded": 0,
+            "days": 0,
+            "metrics": [],
+            "sources": [],
+            "weekly": [],
+        }
     n_days = (clock - range_start).days + 1
     metrics = []
     for metric in COVERAGE_METRICS:
         row = conn.execute(
-            "SELECT COUNT(*) AS c, COUNT(DISTINCT date) AS d FROM observations WHERE metric = ? AND date <= ?",
+            "SELECT COUNT(*) AS c, COUNT(DISTINCT date) AS d FROM observations WHERE metric = %s AND date <= %s",
             (metric, iso(clock)),
         ).fetchone()
         if row["c"]:
@@ -180,32 +195,39 @@ def _coverage(conn: sqlite3.Connection, range_start: date, clock: date) -> dict:
     sources = [
         {"source_file": r["source_file"], "device": r["device"], "count": int(r["c"])}
         for r in conn.execute(
-            "SELECT source_file, device, COUNT(*) AS c FROM observations WHERE date <= ?"
+            "SELECT source_file, device, COUNT(*) AS c FROM observations WHERE date <= %s"
             " GROUP BY source_file, device ORDER BY c DESC",
             (iso(clock),),
         )
     ]
+    buckets: dict[int, list[int]] = defaultdict(lambda: [0, 0])
+    for r in conn.execute(
+        "SELECT date, source_file, COUNT(*) AS c FROM observations WHERE date BETWEEN %s AND %s GROUP BY date, source_file",
+        (iso(range_start), iso(clock)),
+    ):
+        idx = (to_date(r["date"]) - range_start).days // 7
+        count = int(r["c"])
+        if r["source_file"] in APPLE_SOURCE_FILES:
+            buckets[idx][0] += count
+        else:
+            buckets[idx][1] += count
     weekly = []
+    week_idx = 0
     week_start = range_start
     while week_start <= clock:
-        week_end = min(clock, week_start + days(6))
-        rows = conn.execute(
-            "SELECT source_file, COUNT(*) AS c FROM observations WHERE date BETWEEN ? AND ? GROUP BY source_file",
-            (iso(week_start), iso(week_end)),
-        ).fetchall()
-        by_file = {r["source_file"]: int(r["c"]) for r in rows}
+        apple_count, other_count = buckets.get(week_idx, (0, 0))
         weekly.append({
             "week_start": iso(week_start),
-            "apple_health": by_file.get("apple_health_export.xml", 0),
-            "other": sum(c for f, c in by_file.items() if f != "apple_health_export.xml"),
+            "apple_health": apple_count,
+            "other": other_count,
         })
         week_start += days(7)
-    total = conn.execute("SELECT COUNT(*) AS c FROM observations WHERE date <= ?", (iso(clock),)).fetchone()["c"]
+        week_idx += 1
     excluded = conn.execute(
-        "SELECT COUNT(*) AS c FROM observations WHERE is_excluded = 1 AND date <= ?", (iso(clock),)
+        "SELECT COUNT(*) AS c FROM observations WHERE is_excluded = 1 AND date <= %s", (iso(clock),)
     ).fetchone()["c"]
     return {
-        "total_observations": int(total),
+        "total_observations": total,
         "excluded": int(excluded),
         "days": n_days,
         "metrics": metrics,
@@ -214,11 +236,11 @@ def _coverage(conn: sqlite3.Connection, range_start: date, clock: date) -> dict:
     }
 
 
-def build_insights(conn: sqlite3.Connection, clock, range_start) -> dict:
+def build_insights(conn: Connection, clock, range_start) -> dict:
     clock, range_start = to_date(clock), to_date(range_start)
     ce = _change_event(conn, clock)
     knowledge = conn.execute(
-        "SELECT COUNT(*) AS c FROM knowledge WHERE date <= ? AND invalidated_at IS NULL", (iso(clock),)
+        "SELECT COUNT(*) AS c FROM knowledge WHERE date <= %s AND invalidated_at IS NULL", (iso(clock),)
     ).fetchone()["c"]
     return {
         "as_of": iso(clock),

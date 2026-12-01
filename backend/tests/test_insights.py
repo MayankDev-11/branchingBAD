@@ -1,7 +1,8 @@
 """GET /api/insights and POST /api/import/apple-health."""
 
 import io
-import sqlite3
+from contextlib import closing
+from backend.data.db import connect, user_health_store
 import zipfile
 
 from fastapi.testclient import TestClient
@@ -69,9 +70,7 @@ def test_insights_follow_the_demo_clock(fresh_store):
     assert d["experiment"]["nights_logged"] == 10
 
 
-def test_upload_imports_into_its_own_database(fresh_store, tmp_path, monkeypatch):
-    db = tmp_path / "upload.db"
-    monkeypatch.setenv("ROOTTRACE_IMPORT_DB", str(db))
+def test_upload_imports_into_its_own_database(fresh_store):
     before = client.get("/api/insights").json()["coverage"]["total_observations"]
 
     buf = io.BytesIO()
@@ -83,10 +82,89 @@ def test_upload_imports_into_its_own_database(fresh_store, tmp_path, monkeypatch
     assert summary["source_file"] == "export.zip"
     assert summary["observations"]["sleep_min"] == 2 and summary["profile_skipped"]
 
-    with sqlite3.connect(db) as conn:
+    user_id = client.get("/api/auth/me").json()["user"]["id"]
+    with closing(connect(user_health_store(user_id))) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM observations").fetchone()[0] == sum(summary["observations"].values())
+    other = TestClient(app)
+    other.post("/api/auth/register", json={
+        "email": "apple-isolation@example.test", "password": "Apple-Test-2026!",
+        "full_name": "Fixture Account", "data_source": "demo",
+    }).raise_for_status()
+    independent = other.post("/api/import/apple-health?filename=export.xml", content=EXPORT).raise_for_status().json()
+    assert independent["observations"] == summary["observations"]
+    assert independent["already_present"] == 0
+    fresh_store.reset()
+    with closing(connect(user_health_store(user_id))) as conn:
         assert conn.execute("SELECT COUNT(*) FROM observations").fetchone()[0] == sum(summary["observations"].values())
     # The demo database is untouched.
     assert client.get("/api/insights").json()["coverage"]["total_observations"] == before
+
+
+def test_new_account_starts_empty_and_apple_import_is_per_user(fresh_store):
+    alice = TestClient(app)
+    alice.post("/api/auth/register", json={
+        "email": "alice-phase2@example.test", "password": "Phase2-Test-2026!",
+        "full_name": "Alice Real", "data_source": "apple_health",
+    }).raise_for_status()
+
+    bob = TestClient(app)
+    bob.post("/api/auth/register", json={
+        "email": "bob-phase2@example.test", "password": "Phase2-Test-2026!",
+        "full_name": "Bob Real", "data_source": "apple_health",
+    }).raise_for_status()
+
+    # Brand-new real accounts start with zero readings and zero demo data.
+    alice_graph = alice.get("/api/graph").raise_for_status().json()
+    assert alice_graph["trunk"] == []
+    assert alice_graph["branches"] == []
+    assert alice_graph["change_events"] == []
+    assert alice_graph["knowledge"] == []
+    assert alice.get("/api/branches/br_0").status_code == 404
+    assert alice.get("/api/branches/br_1").status_code == 404
+    assert alice.get("/api/records/sl_0071").status_code == 404
+    assert alice.post("/api/demo/advance", json={"days": 1}).status_code == 403
+    assert alice.post("/api/demo/reset").status_code == 403
+
+    alice_ins_before = alice.get("/api/insights").raise_for_status().json()
+    assert alice_ins_before["coverage"]["total_observations"] == 0
+    assert alice_ins_before["coverage"]["metrics"] == []
+    assert alice_ins_before["coverage"]["sources"] == []
+    assert alice_ins_before["coverage"]["weekly"] == []
+    assert alice_ins_before["days"] == []
+
+    # Alice uploads Apple Health export -> her Data & Help and Graph update immediately.
+    uploaded = alice.post("/api/import/apple-health?filename=export.xml", content=EXPORT).raise_for_status().json()
+    expected_total = sum(uploaded["observations"].values())
+    assert expected_total > 0
+
+    alice_ins_after = alice.get("/api/insights").raise_for_status().json()
+    cov = alice_ins_after["coverage"]
+    assert cov["total_observations"] == expected_total
+    assert sum(w["apple_health"] for w in cov["weekly"]) == expected_total
+    assert sum(w["other"] for w in cov["weekly"]) == 0
+    assert cov["sources"] and all(s["source_file"] == "export.xml" for s in cov["sources"])
+
+    # Alice's graph includes partial-metric days with null for unrecorded metrics (not dropped, not fake zeros).
+    alice_graph_after = alice.get("/api/graph").raise_for_status().json()
+    assert len(alice_graph_after["trunk"]) >= 2
+    assert any(day["sleep_min"] is not None for day in alice_graph_after["trunk"])
+    assert any(day["headache"] is None for day in alice_graph_after["trunk"])
+
+    # Alice can inspect her own raw imported record.
+    first_sleep_id = next(d["sleep_id"] for d in alice_ins_after["days"] if d["sleep_id"])
+    rec = alice.get(f"/api/records/{first_sleep_id}").raise_for_status().json()
+    assert rec["source_file"] == "export.xml"
+
+    # Bob is completely unaffected (still 0 observations, cannot see Alice's data).
+    bob_ins = bob.get("/api/insights").raise_for_status().json()
+    assert bob_ins["coverage"]["total_observations"] == 0
+    assert bob.get("/api/graph").raise_for_status().json()["trunk"] == []
+    assert bob.get(f"/api/records/{first_sleep_id}").status_code == 404
+
+    # Judge Demo reset cannot alter Alice's imported observations.
+    fresh_store.reset()
+    assert alice.get("/api/insights").raise_for_status().json()["coverage"]["total_observations"] == expected_total
+    assert client.get("/api/insights").raise_for_status().json()["as_of"] == "2026-11-20"
 
 
 def test_upload_rejects_other_files():

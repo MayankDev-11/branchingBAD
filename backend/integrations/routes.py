@@ -5,7 +5,6 @@ from typing import Annotated
 
 from dotenv import load_dotenv
 from fastapi import APIRouter, Depends, HTTPException, Response
-from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from backend.ai.ask import Answer, Hypothesis, ModelUnavailable, ask
@@ -14,11 +13,11 @@ from backend.ai.evidence import UnknownBranch
 from backend.ai.gemini import GeminiUnavailable
 from backend.ai.knowledge_catalog import DEMO_OUTCOMES, TOPICS, URINARY, off_topic_question, question_outcome
 from backend.auth.dependencies import CurrentUser, get_current_user
-from backend.data.store import store
+from backend.data.store import health_connection, store
 from backend.integrations.branch_evidence import workspace_hypotheses
 from backend.integrations.branches import _detail, workspace_branch
 from backend.integrations.obsidian import build_vault
-from backend.integrations.weekly import AudioUnavailable, audio_path, weekly_report
+from backend.integrations.weekly import AudioUnavailable, cached_audio, weekly_report
 from backend.privacy.questions import PrivacyUnavailable, is_red_flag
 
 load_dotenv()
@@ -70,7 +69,7 @@ def ask_route(body: AskRequest, user: User, response: Response) -> Answer:
         if workspace or (body.branch_id in (None, *DEMO_OUTCOMES.values()) and outcome not in DEMO_OUTCOMES):
             if (workspace and not MEDICAL.search(body.question.casefold())
                     and (intent and intent.kind == "next" or outcome == "untracked" and BRANCH_FOLLOW_UP.search(body.question))):
-                return _workspace_follow_up(body.branch_id, workspace)
+                return _workspace_follow_up(body.branch_id, workspace, user)
             if intent and intent.kind in {"reading", "change"} and workspace:
                 return ask(body.question, None, user.full_name, user.email)
             if outcome in TOPICS and (not intent or intent.kind == "patterns"):
@@ -79,7 +78,7 @@ def ask_route(body: AskRequest, user: User, response: Response) -> Answer:
                     r"\b(?:why|reason\w*|relat\w*|affect\w*|influenc\w*|trigger\w*|lead to|caus\w*|"
                     r"contribut\w*|test\w*|track\w*|pattern\w*)\b", text,
                 ):
-                    return _catalog_answer(body.question, outcome, workspace)
+                    return _catalog_answer(body.question, outcome, workspace, user)
             if workspace:
                 return Answer(red_flag=False, hypotheses=[], dropped_claims=0, sent_to_ai="")
         return ask(body.question, body.branch_id, user.full_name, user.email)
@@ -98,9 +97,8 @@ def ask_route(body: AskRequest, user: User, response: Response) -> Answer:
         raise
 
 
-def _catalog_answer(question: str, outcome: str, workspace: dict | None) -> Answer:
-    with store.connection() as conn:
-        clock = store.clock
+def _catalog_answer(question: str, outcome: str, workspace: dict | None, user: CurrentUser | None = None) -> Answer:
+    with health_connection(user) as (conn, clock, _):
         factors = workspace_hypotheses(conn, {
             "title": question, "outcome": outcome, "branch_type": "investigation",
             "start_date": workspace["start_date"] if workspace else clock.isoformat(),
@@ -109,8 +107,8 @@ def _catalog_answer(question: str, outcome: str, workspace: dict | None) -> Answ
     return _local_answer(factors)
 
 
-def _workspace_follow_up(branch_id: str, workspace: dict) -> Answer:
-    detail = _detail(branch_id, workspace)
+def _workspace_follow_up(branch_id: str, workspace: dict, user: CurrentUser | None = None) -> Answer:
+    detail = _detail(branch_id, workspace, user)
     if detail.get("guidance"):
         guidance = detail["guidance"]
         return _local_answer([{"rank": 1, "label": guidance["title"], "claims": [], "test": guidance["message"]}])
@@ -126,25 +124,25 @@ def _local_answer(factors: list[dict]) -> Answer:
 
 
 @router.get("/report/weekly")
-def report_route(response: Response) -> dict:
+def report_route(user: User, response: Response) -> dict:
     response.headers["Cache-Control"] = "no-store"
     try:
-        return weekly_report()
+        return weekly_report(user)
     except AudioUnavailable as exc:
         raise HTTPException(exc.status_code, str(exc)) from None
 
 
 @router.get("/report/weekly/audio/{audio_id}")
-def report_audio_route(audio_id: str) -> FileResponse:
-    path = audio_path(audio_id)
-    if path is None:
+def report_audio_route(audio_id: str) -> Response:
+    audio = cached_audio(audio_id)
+    if audio is None:
         raise HTTPException(404, "Audio not found.")
-    return FileResponse(path, media_type="audio/mpeg", headers={"Cache-Control": "private, no-store"})
+    return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/export/obsidian")
-def obsidian_route() -> Response:
-    return Response(build_vault(), media_type="application/zip", headers={
+def obsidian_route(user: User) -> Response:
+    return Response(build_vault(user), media_type="application/zip", headers={
         "Content-Disposition": 'attachment; filename="roottrace-obsidian.zip"',
         "Cache-Control": "no-store",
     })

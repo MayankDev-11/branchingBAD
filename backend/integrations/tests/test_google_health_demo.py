@@ -21,8 +21,6 @@ def no_keys(monkeypatch, tmp_path):
     monkeypatch.setenv("GOOGLE_HEALTH_CLIENT_ID", "")
     monkeypatch.setenv("GOOGLE_HEALTH_CLIENT_SECRET", "")
     monkeypatch.setattr(gh, "load_dotenv", lambda *a, **k: None)
-    monkeypatch.setenv("ROOTTRACE_CONNECTIONS_DB", str(tmp_path / "links.db"))
-    monkeypatch.setenv("ROOTTRACE_GOOGLE_HEALTH_DIR", str(tmp_path / "gh"))
 
     def no_network(*a, **k):
         raise AssertionError("the simulated flow must never call the real Google")

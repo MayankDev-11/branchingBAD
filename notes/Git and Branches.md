@@ -23,6 +23,7 @@ Remote: https://github.com/MayankDev-11/branchingBAD (**public**).
 | #11-#13 | Fitbit / Google Health; simulated Google for Judge Demo (#13 replaces #12's test settings) |
 | #14, #15 | multilingual voice UI and backend |
 | #16 | graph and investigation workflows, daily check-in tests, caffeine presentation mode |
+| #17 | removed `.env.example`, ignored env files, shared `notes/` |
 
 ## Never commit
 Any `.env` file, keys or tokens, `*.db`, `data/secrets/`, real health exports (`export.zip`, `export.xml`, `export_cda.xml`, `apple_health_export/`), `node_modules/`, `dist/`.

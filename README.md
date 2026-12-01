@@ -61,6 +61,33 @@ You need **Python 3.12** and **Node.js 18 or newer**.
 > [!NOTE]
 > Use Python 3.12, not 3.14: the change-detection library `ruptures` has no 3.14 build yet.
 
+### PostgreSQL setup
+
+Use PostgreSQL 17 and a login that owns two databases, one for the application and one for tests.
+On a machine with PostgreSQL client tools, the database administrator can create them with
+`createuser --pwprompt roottrace_app`, `createdb --owner=roottrace_app roottrace`, and
+`createdb --owner=roottrace_app roottrace_test`. Use an administrative connection for these commands.
+In the git-ignored root `.env`, configure `ROOTTRACE_DATABASE_URL` and `ROOTTRACE_TEST_DATABASE_URL`
+with the respective PostgreSQL connection URLs. Use the actual host and port. Application startup
+creates its tables and triggers. Tests generate isolated schemas inside the test database.
+
+For an existing installation, stop the old backend before copying its files. From the repo root
+with the project virtual environment active, run the commands for the stores present on your machine.
+
+```powershell
+python -m backend.data.migrate_legacy auth backend/data/roottrace_auth.db
+python -m backend.data.migrate_legacy workspace data/roottrace_workspace.db
+python -m backend.data.migrate_legacy connections data/roottrace_connections.db
+python -m backend.data.migrate_legacy apple_legacy backend/data/apple_health.db
+python -m backend.data.migrate_legacy audio data/uploads/weekly-audio
+```
+
+The transfer reads each source, checks the copied rows, and refuses a conflicting destination.
+Use `presentation` for the optional presentation workspace. For each legacy Google import, use
+`google <file> --user-id <owning-roottrace-account-id>`. Preserve the existing Google token encryption key.
+Old shared Apple data stays unassigned. New Apple uploads and Google syncs use separate account
+schemas. The demo regenerates from seed 42. Graph, Insights and Ask still use the demo dataset in this phase.
+
 Open two terminals, both in the repo root.
 
 **Terminal 1: backend (data and analysis), http://localhost:8000**
@@ -121,7 +148,7 @@ You can also create your own account with **New User**. Passwords are hashed wit
 | Audio brief | ✅ Works with the browser's built-in voice; ElevenLabs voice if `ELEVENLABS_API_KEY` is set |
 | **Ask box (AI answers, "What the AI saw", red-flag check)** | ✅ Works (Bedrock or Gemini free-tier mode via `ROOTTRACE_AI_PROVIDER`) |
 | **Weekly report** (`/api/report/weekly`) & **Obsidian ZIP** (`/api/export/obsidian`) | ✅ Works on live API routes |
-| **"New Branch" button** (manual & ElevenLabs voice + Gemini drafts + resolve/dissolve) | ✅ Works, persisted in `data/roottrace_workspace.db` |
+| **"New Branch" button** (manual & ElevenLabs voice + Gemini drafts + resolve/dissolve) | ✅ Works, persisted in the PostgreSQL workspace schema |
 | **Connect a Fitbit / Pixel Watch** (Google Health API) | ✅ Built: Google sign-in, imports 90 days of sleep and steps. Needs your own Google Cloud OAuth client in `.env` (see below) |
 
 ## How it works
@@ -131,7 +158,7 @@ flowchart LR
     U[Browser<br/>localhost:5173] -->|/api via Vite proxy<br/>session cookie| API[FastAPI<br/>localhost:8000]
     API --> AUTH[Sign-in<br/>Argon2id, sessions]
     API --> Q[Queries]
-    Q --> DB[(SQLite<br/>9 tables + triggers)]
+    Q --> DB[(PostgreSQL<br/>9 tables + triggers)]
     Q --> AN[Analysis in pandas<br/>baselines · PELT change points<br/>pattern finder · experiments]
     AN --> DB
     API -. planned .-> AI[AI layer<br/>Claude Haiku 4.5 on Bedrock, Mumbai<br/>scrubbed summaries + citation check]
@@ -140,8 +167,8 @@ flowchart LR
 | Layer | Tech |
 |---|---|
 | Frontend | React 18, Vite, TypeScript, `@xyflow/react` (graph), Tailwind, Framer Motion, `lucide-react` |
-| Backend | FastAPI, plain `sqlite3`, pandas, `ruptures` (PELT), `defusedxml` (Apple Health parsing), `argon2-cffi` |
-| Database | SQLite: 9 tables (`source_records`, `observations`, `notes`, `change_events`, `branches`, `hypotheses`, `experiments`, `evidence`, `knowledge`). Triggers block edits to raw records and to locked experiment rules. |
+| Backend | FastAPI, PostgreSQL via psycopg2, pandas, `ruptures` (PELT), `defusedxml` (Apple Health parsing), `argon2-cffi` |
+| Database | PostgreSQL: 9 health tables (`source_records`, `observations`, `notes`, `change_events`, `branches`, `hypotheses`, `experiments`, `evidence`, `knowledge`). Triggers block edits to raw records and to locked experiment rules. |
 | AI (planned) | Claude Haiku 4.5 on Amazon Bedrock (`ap-south-1`) with 6 read-only tools, Presidio scrubbing, Bedrock Guardrails |
 | Voice (planned) | ElevenLabs text-to-speech |
 
@@ -172,7 +199,7 @@ All `/api/*` data routes need the sign-in cookie. Exact response shapes are in [
 
 ## Connecting a Fitbit or Pixel Watch (optional)
 
-The old Fitbit Web API was switched off on 2 Nov 2026. Fitbit and Pixel Watch data now comes from the **Google Health API**, with a Google sign-in. RootTrace reads the last 90 days of **sleep** and **daily steps** (read-only), saves them as records in the signed-in account's own database (`backend/data/google_health_<account>.db`, never the demo data), and runs change detection on them. Sign-in tokens are stored encrypted and **Disconnect** revokes them.
+The old Fitbit Web API was switched off on 2 Nov 2026. Fitbit and Pixel Watch data now comes from the **Google Health API**, with a Google sign-in. RootTrace reads the last 90 days of **sleep** and **daily steps** (read-only), saves them as records in the signed-in account's own PostgreSQL schema, and runs change detection on them. Sign-in tokens are stored encrypted and **Disconnect** revokes them.
 
 **Judge Demo needs no setup.** The demo account has no real watch, so its **Connect** goes to a **simulated** sign-in page (labelled SIMULATED, served by our own backend) and imports 90 days of made-up Fitbit sleep and steps that follow the demo story. The real download, import and change-detection code runs on that data. Every other account always uses the real Google sign-in below.
 
@@ -201,7 +228,7 @@ Notes: in Testing mode Google's sign-in lasts 7 days, then press **Reconnect**. 
 This is separate from the demo. On iPhone, open Health → profile picture → **Export All Health Data**, then run:
 
 ```bash
-python -m backend.data.import_apple_health export.zip --db backend/data/apple_health.db --detect
+python -m backend.data.import_apple_health export.zip --detect
 ```
 
 You can also use the upload box on the **Data & help** page.
@@ -249,17 +276,14 @@ contracts/             API contract and sample JSON, the source of truth for sha
 CONTEXT.md             full project context and team rules
 ```
 
-Optional environment variables (the defaults work out of the box):
+Database and integration settings:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `ROOTTRACE_DB` | `backend/data/roottrace.db` | Demo database |
-| `ROOTTRACE_AUTH_DB_PATH` | `backend/data/roottrace_auth.db` | Accounts and sessions |
-| `ROOTTRACE_IMPORT_DB` | `backend/data/apple_health.db` | Where uploads are imported |
-| `ROOTTRACE_WORKSPACE_DB` | `data/roottrace_workspace.db` | User-created branches and resolutions |
+| `ROOTTRACE_DATABASE_URL` | required | PostgreSQL application connection |
+| `ROOTTRACE_TEST_DATABASE_URL` | required for tests | Separate test database |
 | `GOOGLE_HEALTH_CLIENT_ID` / `GOOGLE_HEALTH_CLIENT_SECRET` | (none) | Google Cloud OAuth client for Fitbit / Pixel Watch |
 | `GOOGLE_HEALTH_REDIRECT_URI` | `http://localhost:5173/api/connect/google/callback` | Must match the OAuth client's redirect URI |
-| `ROOTTRACE_CONNECTIONS_DB` | `data/roottrace_connections.db` | Encrypted Google sign-in tokens |
 | `ROOTTRACE_TOKEN_KEY` | key file in `data/secrets/` | Encryption key for those tokens |
 | `FRONTEND_ORIGINS` | `http://localhost:5173` | Extra allowed origins, comma-separated |
 
@@ -277,7 +301,7 @@ The tests use temporary databases and never call paid services.
 | Who | Area |
 |---|---|
 | **Satwik** | Frontend: landing page, sign-in, graph, every screen |
-| **Parikshit** | Data, analysis and API routes: SQLite schema and triggers, demo data, change detection, experiments, Apple Health importer |
+| **Parikshit** | Data, analysis and API routes: PostgreSQL schema and triggers, demo data, change detection, experiments, Apple Health importer |
 | **Mayank** | AI, privacy and integrations: Bedrock, Presidio, citation checking, ElevenLabs, Obsidian export |
 | **Presenter** | Pitch deck, video, demo script, Q&A |
 

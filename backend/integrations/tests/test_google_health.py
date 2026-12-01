@@ -1,7 +1,8 @@
 """Fitbit / Pixel Watch through the Google Health API, against a fake Google (no network)."""
 
 import json
-import sqlite3
+from contextlib import closing
+from backend.data import db as storage
 from datetime import date
 from urllib.parse import parse_qs, urlparse
 
@@ -89,8 +90,6 @@ def google(monkeypatch, tmp_path):
     monkeypatch.setattr(gh, "_sleep", lambda s: None)
     monkeypatch.setenv("GOOGLE_HEALTH_CLIENT_ID", "client-123.apps.googleusercontent.com")
     monkeypatch.setenv("GOOGLE_HEALTH_CLIENT_SECRET", "shh")
-    monkeypatch.setenv("ROOTTRACE_CONNECTIONS_DB", str(tmp_path / "links.db"))
-    monkeypatch.setenv("ROOTTRACE_GOOGLE_HEALTH_DIR", str(tmp_path / "gh"))
     real_sync = gh.sync
     monkeypatch.setattr(gh, "sync", lambda user_id, today=None: real_sync(user_id, today or TODAY))
     return fake
@@ -157,16 +156,16 @@ def test_full_connect_imports_sleep_and_steps_into_own_database(google):
     assert s["step_days"] == 1               # 8430 kept; 250000 excluded; unworn day skipped
     assert s["excluded"] == 1 and s["avg_steps"] == 8430
 
-    db = sqlite3.connect(gh.import_db_path(user_id))
-    rows = {(m, d): v for m, d, v in db.execute("SELECT metric, date, value FROM observations WHERE is_excluded = 0")}
-    assert rows[("sleep_min", "2026-11-24")] == 418          # nap on the 24th not counted
-    assert rows[("sleep_min", "2026-11-25")] == 330          # mainSleep beats the longer-looking short session
-    assert rows[("sleep_min", "2026-11-23")] == 720          # no summary: end - start
-    assert rows[("lights_out", "2026-11-24")] == 670         # 23:10 IST = 11 h 10 min after noon
-    assert ("steps", "2026-11-23") not in rows
-    reason = db.execute("SELECT exclusion_reason FROM observations WHERE metric='steps' AND value=250000").fetchone()[0]
-    assert "plausible" in reason
-    assert db.execute("SELECT COUNT(*) FROM source_records WHERE source_file = 'google_health_api'").fetchone()[0] == 8  # 3 nights x 2 + 2 step days
+    with closing(storage.connect(gh.import_store(user_id))) as db:
+        rows = {(m, d): v for m, d, v in db.execute("SELECT metric, date, value FROM observations WHERE is_excluded = 0")}
+        assert rows[("sleep_min", "2026-11-24")] == 418          # nap on the 24th not counted
+        assert rows[("sleep_min", "2026-11-25")] == 330          # mainSleep beats the longer-looking short session
+        assert rows[("sleep_min", "2026-11-23")] == 720          # no summary: end - start
+        assert rows[("lights_out", "2026-11-24")] == 670         # 23:10 IST = 11 h 10 min after noon
+        assert ("steps", "2026-11-23") not in rows
+        reason = db.execute("SELECT exclusion_reason FROM observations WHERE metric='steps' AND value=250000").fetchone()[0]
+        assert "plausible" in reason
+        assert db.execute("SELECT COUNT(*) FROM source_records WHERE source_file = 'google_health_api'").fetchone()[0] == 8  # 3 nights x 2 + 2 step days
 
     # Each night's record IDs show in the 7-day table.
     last = s["recent"][-1]
@@ -176,8 +175,9 @@ def test_full_connect_imports_sleep_and_steps_into_own_database(google):
 def test_tokens_are_encrypted_at_rest(google, tmp_path):
     client, _ = signed_in_client("enc@example.test")
     connect(client, google)
-    raw = (tmp_path / "links.db").read_bytes()
-    assert b"refresh-SECRET" not in raw and b"access-" not in raw
+    with closing(gh._links_db()) as db:
+        tokens = db.execute("SELECT refresh_token, access_token FROM google_health_links").fetchone()
+        assert all(value and "refresh-SECRET" not in value and "access-" not in value for value in tokens)
 
 
 def test_sync_again_adds_nothing_and_never_edits(google):
@@ -239,8 +239,8 @@ def test_only_sleep_allowed_still_works(google):
 
 def _expire_access_token(user_id):
     # Mark Google's access token as expired (moving the real clock would also expire the test login cookie).
-    with sqlite3.connect(gh.os.environ["ROOTTRACE_CONNECTIONS_DB"]) as db:
-        db.execute("UPDATE google_health_links SET access_expires_at = 0 WHERE user_id = ?", (user_id,))
+    with closing(storage.connect("connections")) as db, db:
+        db.execute("UPDATE google_health_links SET access_expires_at = 0 WHERE user_id = %s", (user_id,))
 
 
 def test_expired_access_token_is_refreshed_and_revoked_refresh_asks_to_reconnect(google):
@@ -258,14 +258,31 @@ def test_expired_access_token_is_refreshed_and_revoked_refresh_asks_to_reconnect
 
 
 def test_disconnect_revokes_and_can_delete_the_data(google):
+    from backend.tests.test_apple_health import EXPORT
+
     client, user_id = signed_in_client("bye@example.test")
+    client.post("/api/import/apple-health?filename=export.xml", content=EXPORT).raise_for_status()
     connect(client, google)
-    path = gh.import_db_path(user_id)
-    assert path.exists()
+
+    def counts():
+        with closing(storage.connect(gh.import_store(user_id))) as db:
+            google_rows = db.execute(
+                "SELECT COUNT(*) FROM observations WHERE source_file = %s", (gh.SOURCE_FILE,)
+            ).fetchone()[0]
+            apple_rows = db.execute(
+                "SELECT COUNT(*) FROM observations WHERE source_file = 'export.xml'"
+            ).fetchone()[0]
+            return google_rows, apple_rows
+
+    google_before, apple_before = counts()
+    assert google_before > 0 and apple_before > 0
+
     r = client.post("/api/connect/google/disconnect", json={"delete_data": True})
     assert r.json() == {"connected": False, "data_deleted": True}
     assert any(c[1] == gh.REVOKE_URL for c in google.calls)
-    assert not path.exists()
+    google_after, apple_after = counts()
+    assert google_after == 0
+    assert apple_after == apple_before  # Apple Health data in the same user schema stays intact
     assert client.get("/api/connect/google/status").json()["connected"] is False
 
 

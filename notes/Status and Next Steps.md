@@ -1,0 +1,35 @@
+---
+tags: [roottrace, status]
+updated: 2026-12-01
+---
+# Status and next steps (1 Dec 2026)
+
+Back to [[00 Home]]. Details of the newest work: [[Latest Changes]]. Current goal and priorities: [[Hackathon Plan]].
+
+## Works (on `codex/postgresql-storage`, local)
+- Dashboard graph, investigation panel, record provenance, Insights, History, Profile, Data & help, with numbers computed in Python.
+- **PostgreSQL storage** with triggers for rules 5 and 6 (`rt_auth`, `rt_demo`, `rt_workspace`, `rt_connections`, `rt_audio`, plus unified per-user `rt_user_<hash>` for raw health records); change detection; pattern finder; locked experiments; demo clock (Judge Demo only).
+- **Per-user isolation (Phase 2):** Real accounts start with 0 readings and no demo data; Apple Health and Google Health write into the account's own `rt_user_<hash>` schema (missing metrics stay `null`), trigger change detection, and refresh Data & Help / Insights / Graph live. Judge Demo stays on `rt_demo`.
+- Ask (Gemini path), red-flag gate, citation validator, "What the AI saw", retry on a busy Gemini.
+- New Branch (manual and voice), drafts, resolve / dissolve, daily check-in tests on those branches.
+- ElevenLabs voice (4 voices, multilingual), weekly report audio (cached in PostgreSQL), Obsidian ZIP.
+- Apple Health import (upload and command line): now imports 18 metrics (sleep, lights out, steps, water, caffeine, headache, active/resting energy, distance, exercise/stand time, flights climbed, heart rate, resting HR, HRV, environmental audio, VO2 Max, body weight) using fast `execute_values` bulk inserts.
+- Fitbit / Pixel Watch through the Google Health API. **Judge Demo uses a built-in simulated Google** (no Google keys needed), labelled SIMULATED. Real accounts use real Google; disconnecting with `delete_data=true` deletes only Google rows and preserves Apple Health records in the same user schema.
+- **Dynamic graph layout engine (Satwik, merged in PR #18):** single-tier dynamic graph layout (`frontend/src/components/graph/layoutEngine.ts`) with exact AABB spacing, trunk collar stagger (`>= 56px`), `zIndex: -1` `Evidence Links` behind `zIndex: 2` cards, `BranchHubNode` title truncation (`max-w-[320px]`), `0.16` min wheel zoom, and ElevenLabs paid-voice fallback to premade defaults.
+- Checks on 1 Dec: 196 backend PostgreSQL tests, `frontend/tests/layoutEngine.test.ts` (2/2), `tsc -b`, and `vite build` pass. Planned later: switch local PostgreSQL to Neon (direct URL + connection pool) for online deployment, and add natural-language manual logging.
+
+## Demo questions
+Re-checked 1 Dec with the AI stubbed. See [[Mayank AI Integration]].
+
+## Open problems
+| Problem | Area / owner |
+|---|---|
+| **Rule 4 gap:** `/api/voice/transcribe` sends a non-English transcript to the AI for translation **without a red-flag check first**. Suggested fix: call `is_red_flag` on the transcript before `translate_text`, and add a test. | voice (Satwik / Mayank) |
+| Presidio is optional. Without it, voice text is scrubbed only by pattern rules plus the user's own name and email, so **other people's names can reach the AI** during translation. | privacy (Mayank) |
+| With `translate` on, narration is only checked for `[REDACTED]` markers, so **a number could change in translation** (rule 9). | voice |
+| Change detection can **miss a real drop on noisy sleep**: the 30-day history fills with post-change nights, so the spread grows. Seen with a 70-min drop and 18-min nightly noise. Matters for real watch data. | analysis (Parikshit) |
+| `README.md` still says "+10 days" and doesn't mention presentation mode. | docs |
+| Real Google Health sign-in has **never been tested against real Google** (needs OAuth keys). | Parikshit |
+| Bedrock, Guardrails, AWS hosting and S3 are **not live**. Don't claim they are. | team |
+| `SQLAlchemy` is in `requirements.txt` but no backend code imports it. | cleanup |
+| `HistoryReplayView.tsx` still uses its own separate static layout coordinates (untouched by `layoutEngine.ts`), and `layoutengine` is not yet merged to `main` or visually verified in a browser. | frontend (Satwik) |

@@ -144,6 +144,7 @@ interface GraphCanvasProps {
   insights: InsightsResponse | null;
   branchDetailsMap: Record<string, BranchDetailResponse>;
   selectedBranchId: string | null;
+  isDemo?: boolean;
   replaying: boolean;
   branchClosure: BranchClosure | null;
   onSelectBranch: (id: string) => void;
@@ -158,6 +159,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   insights,
   branchDetailsMap,
   selectedBranchId,
+  isDemo = false,
   replaying,
   branchClosure,
   onSelectBranch,
@@ -240,16 +242,23 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         day: 'numeric',
         timeZone: 'UTC',
       });
+      const hasDemoBr1 = graph.branches.some((b) => b.id === 'br_1');
       n.push({
         id: `ce-${ce.id}`,
         type: 'changeEvent',
         position: cePos,
         zIndex: 2,
         data: {
-          label: `sleep ${ce.delta} min`,
+          label: ce.metric === 'sleep_min' ? `sleep ${ce.delta} min` : ce.label,
           dateLabel: shortDate,
           spotlight: isLit(`ce-${ce.id}`),
-          onClick: () => onSelectBranch('br_1'),
+          onClick: () => {
+            if (hasDemoBr1) {
+              onSelectBranch('br_1');
+            } else if (ce.record_ids[0]) {
+              onOpenRecord(ce.record_ids[0]);
+            }
+          },
         },
       });
     });
@@ -842,37 +851,39 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           onOpenRecord={onOpenRecord}
         />
 
-        <div
-          className="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11px]"
-          style={{ backgroundColor: 'var(--s1)', border: '1px solid var(--border-strong)' }}
-        >
-          <Clock className="w-3.5 h-3.5 text-branchOpen" />
-          <span className="font-mono text-t2">
-            Experiment replay · {shortDate(graph.range.end)}
-          </span>
-          {remainingDays > 0 ? (
-            <button
-              type="button"
-              onClick={() => onAdvanceDemo(remainingDays)}
-              disabled={replaying || !!branchClosure}
-              title="Fast-forward the synthetic timeline to evaluate the locked experiment"
-              className="px-2.5 py-1 rounded-lg font-semibold text-[11px] transition-opacity hover:opacity-90"
-              style={{ backgroundColor: 'var(--trunk)', color: 'var(--btn-ink)' }}
-            >
-              {replaying ? 'Replaying…' : 'Run to experiment result'}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onAdvanceDemo(0)}
-              disabled={replaying || !!branchClosure}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium text-[11px] text-t2 hover:text-t1"
-              style={{ backgroundColor: 'var(--s2)', border: '1px solid var(--border)' }}
-            >
-              <RotateCcw className="w-3 h-3" /> {replaying ? 'Resetting…' : 'Reset replay'}
-            </button>
-          )}
-        </div>
+        {isDemo && (
+          <div
+            className="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11px]"
+            style={{ backgroundColor: 'var(--s1)', border: '1px solid var(--border-strong)' }}
+          >
+            <Clock className="w-3.5 h-3.5 text-branchOpen" />
+            <span className="font-mono text-t2">
+              Experiment replay · {shortDate(graph.range.end)}
+            </span>
+            {remainingDays > 0 ? (
+              <button
+                type="button"
+                onClick={() => onAdvanceDemo(remainingDays)}
+                disabled={replaying || !!branchClosure}
+                title="Fast-forward the synthetic timeline to evaluate the locked experiment"
+                className="px-2.5 py-1 rounded-lg font-semibold text-[11px] transition-opacity hover:opacity-90"
+                style={{ backgroundColor: 'var(--trunk)', color: 'var(--btn-ink)' }}
+              >
+                {replaying ? 'Replaying…' : 'Run to experiment result'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onAdvanceDemo(0)}
+                disabled={replaying || !!branchClosure}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium text-[11px] text-t2 hover:text-t1"
+                style={{ backgroundColor: 'var(--s2)', border: '1px solid var(--border)' }}
+              >
+                <RotateCcw className="w-3 h-3" /> {replaying ? 'Resetting…' : 'Reset replay'}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

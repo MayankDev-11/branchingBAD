@@ -247,7 +247,6 @@ def test_transcribe_auto_detects_and_translates_non_english(monkeypatch):
 def test_weekly_report_uses_eleven_v4_turbo_by_default(monkeypatch, tmp_path):
     monkeypatch.setenv("ELEVENLABS_API_KEY", "mock-elevenlabs-key")
     monkeypatch.setenv("ELEVENLABS_TTS_MODEL", "")
-    monkeypatch.setattr(weekly, "CACHE", tmp_path)
     monkeypatch.setattr(weekly, "report_lines", lambda: [{"text": "Sleep summary line", "record_ids": ["sl_0071"]}])
     seen_payloads = []
 
@@ -358,8 +357,7 @@ def test_paid_env_voice_falls_back_to_premade_default_for_weekly_and_unspecified
     monkeypatch.setenv("ELEVENLABS_VOICE_ID", "WQP7cQUF5aAS6Axh5yaa")
     monkeypatch.setenv("ELEVENLABS_TTS_MODEL", "eleven_v4_turbo")
     monkeypatch.setattr(voice, "scrub_question", lambda text, full_name, email: text)
-    monkeypatch.setattr(weekly, "CACHE", tmp_path)
-    monkeypatch.setattr(weekly, "report_lines", lambda: [{"text": "Sleep summary line", "record_ids": ["sl_0071"]}])
+    monkeypatch.setattr(weekly, "report_lines", lambda *args: [{"text": "Sleep summary line", "record_ids": ["sl_0071"]}])
 
     called_voices = []
 

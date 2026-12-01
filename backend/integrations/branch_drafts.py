@@ -49,7 +49,7 @@ def generate_workspace_drafts(payload, clock):
     elif outcome not in METRICS:
         topic += " The outcome is missing from the demo records. Suggest prospective tracking."
     named = set(mentioned_metrics(payload["title"]))
-    with closing(connect(":memory:")) as conn:
+    with closing(connect()) as conn:
         generate_demo.build(conn)
         metrics = [metric for metric in workspace_metrics(payload, outcome) if metric != outcome]
         metrics.sort(key=lambda metric: metric not in named)

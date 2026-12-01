@@ -574,7 +574,13 @@ const HistoryReplayInner: React.FC<HistoryReplayViewProps> = ({
           dateLabel: shortDate(shift.date),
           spotlight: fresh,
           animateIn: fresh,
-          onClick: () => onJumpToBranch('br_1'),
+          onClick: () => {
+            if (br1) {
+              onJumpToBranch('br_1');
+            } else if (shift.record_ids[0]) {
+              onOpenRecord(shift.record_ids[0]);
+            }
+          },
         },
       });
     }
