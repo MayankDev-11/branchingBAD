@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { BranchDetailResponse, GraphBranch, GraphResponse } from '../src/types.ts';
-import { computeBranchLayout, type BranchLayoutResult, type LayoutBox } from '../src/components/graph/layoutEngine.ts';
+import { dateToX, viewportForBranch } from '../src/components/graph/graphMath.ts';
+import { computeBranchLayout, customBranchBounds, type BranchLayoutResult, type LayoutBox } from '../src/components/graph/layoutEngine.ts';
 
 function makeBaseGraph(extraBranches: GraphBranch[], extraKnowledge: GraphResponse['knowledge'] = []): GraphResponse {
   return {
@@ -137,6 +138,41 @@ function findOverlaps(boxes: LayoutBox[]): Array<[LayoutBox, LayoutBox]> {
   }
   return overlaps;
 }
+
+test('the newest branch and its factors stay in view on a 416-day timeline as the drawer opens', () => {
+  const branch: GraphBranch = {
+    id: 'br_custom_new',
+    title: 'I have headaches at 4',
+    status: 'open',
+    branch_type: 'investigation',
+    start_date: '2026-12-01',
+    end_date: null,
+    lane: 2,
+  };
+  const graph: GraphResponse = {
+    range: { start: '2025-10-12', end: branch.start_date },
+    trunk: [], change_events: [], branches: [branch], knowledge: [],
+  };
+  const branchDetailsMap = makeBaseDetails([branch.id]);
+  const layout = computeBranchLayout({ graph, branchDetailsMap, extraBranches: [branch], showEvidenceNodes: true });
+  const bounds = customBranchBounds(layout, branch.id);
+  assert.ok(bounds);
+  assert.equal(layout.customBranches[branch.id].start.x, dateToX(graph.range.start, branch.start_date));
+  assert.ok(bounds.maxX > 5_000);
+  assert.equal(customBranchBounds(layout, 'br_custom_unknown'), undefined);
+
+  for (const width of [1_640, 1_192, 345]) {
+    const height = 880;
+    const viewport = viewportForBranch(bounds, width, height);
+    const left = bounds.minX * viewport.zoom + viewport.x;
+    const right = bounds.maxX * viewport.zoom + viewport.x;
+    assert.ok(left > 0 && right < width);
+    assert.ok(bounds.minY * viewport.zoom + viewport.y >= 96);
+    assert.ok(bounds.maxY * viewport.zoom + viewport.y <= height - 72);
+    assert.ok(Math.abs((left + right) / 2 - width / 2) < 1);
+  }
+  assert.equal(viewportForBranch(bounds, 1_192, 880).zoom, 1);
+});
 
 function assertSingleTierAndStems(layout: BranchLayoutResult) {
   assert.ok(layout.br0);
