@@ -182,7 +182,7 @@ def _available_metrics() -> list[dict]:
 class HabitConfigInput(BaseModel):
     habit_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     target_value: float = Field(gt=0)
-    target_unit: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    target_unit: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)]
     target_metric: str | None = None
     target_op: Literal[">=", "<=", "=="] | None = None
     frequency_per_week: int = Field(default=5, ge=1, le=7)
@@ -197,6 +197,17 @@ class HabitConfigInput(BaseModel):
     source_branch_id: str | None = Field(default=None, max_length=80)
     source_knowledge_id: str | None = Field(default=None, max_length=80)
     monitored_metrics: list[str] = Field(default_factory=lambda: list(DEFAULT_MONITORED_METRICS), max_length=12)
+
+    @field_validator("target_unit")
+    @classmethod
+    def sanitize_unit(cls, value: str) -> str:
+        clean = "".join(ch for ch in value if ch >= " " and ch != "\x7f").strip()
+        clean = " ".join(clean.split())
+        if not clean:
+            raise ValueError("target_unit must be a non-empty unit.")
+        if len(clean) > 32:
+            raise ValueError("target_unit must be 32 characters or fewer.")
+        return clean
 
     @field_validator("schedule_days")
     @classmethod

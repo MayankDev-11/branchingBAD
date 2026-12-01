@@ -345,16 +345,6 @@ export const api = {
     return res.json();
   },
 
-  async generateBranchDrafts(id: string): Promise<{ detail: BranchDetailResponse; context: BranchDraftContext }> {
-    const res = await fetch(`${API_BASE}/api/branches/${encodeURIComponent(id)}/drafts`, {
-      method: 'POST', credentials: 'include',
-    });
-    if (!res.ok) {
-      throw new Error(await errorDetail(res, 'Could not generate AI drafts.'));
-    }
-    return res.json();
-  },
-
   async getBranchHistory(): Promise<WorkspaceHistoryEntry[]> {
     if (USE_MOCK) return [];
     const res = await fetch(`${API_BASE}/api/branches/history`, { credentials: 'include' });

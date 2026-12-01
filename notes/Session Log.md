@@ -116,3 +116,8 @@ Removed the Obsidian export UI, API, and generators. Download my data now provid
 ## Investigation test copy and evidence dialogs
 
 Proposed tests use the structured factor and outcome questions for Bedrock and short local prompts for fallback branches. Review shows the check-in questions and scoring rule once. Evidence and score details open in keyboard-accessible dialogs with links to raw records.
+
+
+## Pre-pull UI restoration
+
+Restored the saved investigation, graph and replay UI to the pre-pull branch.

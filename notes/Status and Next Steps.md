@@ -70,3 +70,8 @@ New accounts receive the guided tour before settling on the dashboard. The tour 
 ## Personal timeline and account export
 
 Data & help shows prior Apple Health uploads after reload and offers a downloadable account archive. Build, browser flow, and PostgreSQL export regression passed.
+
+
+## Pre-pull UI restoration
+
+The pre-pull branch contains the restored UI for local review before merging.

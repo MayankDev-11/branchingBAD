@@ -11,11 +11,14 @@ from botocore.exceptions import BotoCoreError, ClientError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from backend.ai.bedrock import new_bedrock_client
-from backend.ai.knowledge_catalog import CHECK_INS, TOPICS, medical_request
+from backend.ai.knowledge_catalog import CHECK_INS, TOPICS, around_lunch, medical_request
 from backend.analysis.series import load_frame
 from backend.data.metrics import METRICS
 from backend.data.store import health_connection
-from backend.integrations.branch_evidence import BEDROCK_WINDOW_DAYS, FACTOR_LABELS, _prior_day, bedrock_test_plan
+from backend.integrations.branch_evidence import (
+    BEDROCK_WINDOW_DAYS, FACTOR_LABELS, _prior_day, bedrock_test_plan, factor_frequency_options,
+    observed_chance, pattern_condition, score_paired_readings,
+)
 from backend.privacy.questions import PrivacyUnavailable, is_red_flag, scrub_question
 
 CLOCK_TIME = re.compile(r"\b(0?[1-9]|1[0-2])(?::[0-5]\d)?\s*(am|pm)\b", re.IGNORECASE)
@@ -63,10 +66,35 @@ class Investigation(BaseModel):
     factors: list[Factor] = Field(max_length=6)
 
 
+class FactorPercentage(BaseModel):
+    matching_days: int | None = Field(default=None, ge=0)
+    logged_days: int | None = Field(default=None, ge=1)
+    threshold: Literal["quartile", "median"]
+    percentage: int = Field(ge=0, le=100)
+
+
+class PatternCalculation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    k: int = Field(ge=0)
+    n: int = Field(gt=0)
+    j: int = Field(ge=0)
+    m: int = Field(gt=0)
+    percentage: int = Field(ge=0, le=100)
+
+
+class ReviewPriority(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tier: int = Field(ge=1, le=4)
+
+
 class DraftSelection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ranked_metrics: list[str] = Field(max_length=3)
     summary_metric: str | None
+    ranking_reasons: dict[str, Literal["strongest_contrast", "best_coverage", "direct_check", "indirect_signal", "needs_tracking"]] = Field(default_factory=dict)
+    review_priorities: dict[str, ReviewPriority] = Field(default_factory=dict)
+    pattern_calculations: dict[str, PatternCalculation] = Field(default_factory=dict)
+    factor_percentages: dict[str, FactorPercentage] = Field(default_factory=dict)
 
 
 def _submit(client, config, schema, name, data, audit):
@@ -97,31 +125,12 @@ def _submit(client, config, schema, name, data, audit):
     return schema.model_validate(results[0])
 
 
-def _events(values, direction):
-    if direction == "present":
-        return values == 1, None
-    threshold = float(values.median())
-    if direction == "low":
-        return values < threshold, threshold
-    return values > threshold, threshold
-
-
 def _time_of_day(question):
     match = CLOCK_TIME.search(question)
     if not match:
         return None
     hour = int(match[1]) % 12 + (12 if match[2].lower() == "pm" else 0)
     return ("overnight", "morning", "afternoon", "evening")[hour // 6]
-
-
-def _condition(metric, direction, threshold):
-    source = METRICS[metric]
-    if direction == "present":
-        return source.display(1).lower()
-    side = "below" if direction == "low" else "above"
-    if threshold is None:
-        return f"{source.title.lower()} {side} your usual level"
-    return f"{source.title.lower()} {side} the paired-day median of {threshold:g} {source.unit}"
 
 
 def _label(metric, direction):
@@ -142,15 +151,14 @@ def _candidate(factor, outcome, direction, frames):
     lag = int(_prior_day(metric, outcome))
     factor_frame = frames[metric]
     label = _label(metric, factor.direction)
-    timing = "the prior day" if lag else "the same day"
-    condition = _condition(metric, factor.direction, None)
+    condition = pattern_condition(metric, factor.direction, None)
     outcome_check = CHECK_INS.get(outcome)
     outcome_question = outcome_check.outcome if outcome_check else None
     if outcome in METRICS and not METRICS[outcome].binary:
-        outcome_question = f"Was {_condition(outcome, direction, None)}?"
+        outcome_question = f"Was {pattern_condition(outcome, direction, None)}?"
     item = {
         "metric": metric, "metric_label": METRICS[metric].title, "label": label,
-        "claims": [], "paired_days": 0, "factor_direction": factor.direction, "lag_days": lag,
+        "claims": [], "paired_days": 0, "factor_direction": factor.direction, "lag_days": lag, "outcome_direction": direction,
         "factor_question": f"Did you record {condition} {'the day before this check-in' if lag else 'today'}?",
         "outcome_question": outcome_question,
     }
@@ -160,33 +168,42 @@ def _candidate(factor, outcome, direction, frames):
     aligned.index += timedelta(days=lag)
     pairs = aligned.add_suffix("_factor").join(target.add_suffix("_outcome"), how="inner")
     item["paired_days"] = len(pairs)
-    if len(pairs) < 10:
-        return item
-    exposed, factor_threshold = _events(pairs["value_factor"], factor.direction)
-    occurred, outcome_threshold = _events(pairs["value_outcome"], direction)
-    n, m = int(occurred.sum()), int((~occurred).sum())
-    if min(n, m, int(exposed.sum()), int((~exposed).sum())) < 3:
-        return item
-    condition = _condition(metric, factor.direction, factor_threshold)
-    outcome_condition = _condition(outcome, direction, outcome_threshold)
-    outcome_label = "headache days" if outcome == "headache" else "outcome days"
-    control_label = "headache-free days" if outcome == "headache" else "comparison days without the outcome"
-    k, j = int((occurred & exposed).sum()), int((~occurred & exposed).sum())
-    item["comparison"] = {
-        "k": k, "n": n, "j": j, "m": m,
-        "outcome_label": outcome_label, "control_label": control_label,
-        "factor_condition": condition, "outcome_condition": outcome_condition, "lag_days": lag,
-    }
-    item["confidence"] = max(0, round(100 * (Fraction(k, n) - Fraction(j, m))))
-    item["factor_question"] = f"Did you record {condition} {'the day before this check-in' if lag else 'today'}?"
-    item["outcome_question"] = f"Did you have a headache today?" if outcome == "headache" else f"Was {outcome_condition} today?"
-    for group, count, total, group_label in ((occurred, k, n, outcome_label), (~occurred, j, m, control_label)):
-        ids = pairs.loc[group, ["id_factor", "id_outcome"]].to_numpy().ravel()
-        item["claims"].append({
-            "text": f"{count} of {total} {group_label} had {condition} on {timing}.",
-            "record_ids": list(dict.fromkeys(ids)),
-        })
+    if score := score_paired_readings(pairs, metric, factor.direction, outcome, direction, lag):
+        item.update(score)
+        factor_condition = score["comparison"]["factor_condition"]
+        outcome_condition = score["comparison"]["outcome_condition"]
+        item["factor_question"] = f"Did you record {factor_condition} {'the day before this check-in' if lag else 'today'}?"
+        item["outcome_question"] = "Did you have a headache today?" if outcome == "headache" else f"Was {outcome_condition} today?"
     return item
+
+
+def refresh_bedrock_comparison(conn, hypothesis, outcome, end, outcome_frame):
+    """Use the original proposed directions and the branch's historical window."""
+    metric = hypothesis.get("metric")
+    factor_direction = hypothesis.get("factor_direction")
+    question = hypothesis.get("outcome_question")
+    if metric == outcome or metric not in METRICS or factor_direction not in {"low", "high", "present"}:
+        return hypothesis
+    direction = hypothesis.get("outcome_direction")
+    if METRICS[outcome].binary:
+        direction = "present"
+    elif direction not in {"low", "high"}:
+        # Qualitative outcomes became measurable later for some already-saved drafts.
+        check_in = CHECK_INS.get(outcome)
+        if check_in and question == check_in.outcome:
+            direction = "low" if check_in.low else "high"
+        else:
+            direction = next((side for side in ("low", "high")
+                              if question == f"Was {pattern_condition(outcome, side, None)}?"), None)
+    if direction is None:
+        return hypothesis
+    lag = timedelta(days=int(_prior_day(metric, outcome)))
+    factor_frame = load_frame(conn, metric, end - timedelta(days=BEDROCK_WINDOW_DAYS - 1) - lag, end - lag)
+    candidate = _candidate(Factor(metric=metric, direction=factor_direction), outcome, direction, {
+        metric: factor_frame, outcome: outcome_frame,
+    })
+    historical = {key: candidate[key] for key in ("paired_days", "claims", "confidence", "comparison") if key in candidate}
+    return {**hypothesis, **historical}
 
 
 def _metric_options(frames):
@@ -229,6 +246,27 @@ def _hypotheses(selection, candidates):
             **item, "rank": rank,
             "test": bedrock_test_plan(item),
         }
+        calculation = selection.pattern_calculations.get(metric)
+        comparison = item.get("comparison")
+        if calculation and comparison and all(
+            getattr(calculation, count) == comparison[count] for count in ("k", "n", "j", "m")
+        ) and calculation.percentage == item["confidence"]:
+            hypothesis["confidence"] = calculation.percentage
+            hypothesis["pattern_score_source"] = "claude_verified"
+        priority = selection.review_priorities.get(metric)
+        if priority and not comparison and item.get("factor_days", 0) >= 3:
+            hypothesis["ai_priority"] = {"percentage": priority.tier * 25, "days": item["factor_days"]}
+        reason = selection.ranking_reasons.get(metric)
+        if reason == "strongest_contrast" and comparison and item.get("confidence", 0) > 0 and item["confidence"] == max(candidates[key].get("confidence", 0) for key in selected):
+            hypothesis["ranking_reason"] = "This factor had the largest measured difference between the two groups."
+        elif reason == "best_coverage" and item.get("factor_days", 0) > 0 and item["factor_days"] == max(candidates[key].get("factor_days", 0) for key in selected):
+            hypothesis["ranking_reason"] = f"This is among the best-covered factors, with readings on {item['factor_days']} days."
+        elif reason == "direct_check":
+            hypothesis["ranking_reason"] = "Claude picked this as a direct factor to track alongside the outcome."
+        elif reason == "indirect_signal":
+            hypothesis["ranking_reason"] = "Claude picked this as an indirect signal to compare with your check-ins."
+        elif reason == "needs_tracking" and not comparison:
+            hypothesis["ranking_reason"] = "Claude suggested tracking this factor to gather paired observations."
         hypotheses.append(hypothesis)
     focus = next((item for item in hypotheses if item["metric"] == selection.summary_metric), hypotheses[0])
     if focus["claims"]:
@@ -316,7 +354,11 @@ def generate_bedrock_drafts(payload, user, load_memory):
                 direction = "present"
             elif direction == "present":
                 direction = "high" if outcome in CHECK_INS and not CHECK_INS[outcome].low else "low"
+        if outcome == "afternoon_energy" and around_lunch(payload["title"]):
+            # A daily rating has no recorded relationship to lunch.
+            window_frames[outcome] = window_frames[outcome].iloc[:0]
         candidates = {}
+        frequency_options = {}
         for factor in interpretation.factors:
             if factor.metric not in eligible or factor.metric == outcome or factor.metric in candidates:
                 continue
@@ -327,6 +369,11 @@ def generate_bedrock_drafts(payload, user, load_memory):
             if _prior_day(factor.metric, outcome):
                 aligned = {**window_frames, factor.metric: frames[factor.metric]}
             candidates[factor.metric] = _candidate(factor, outcome, direction, aligned)
+            candidates[factor.metric]["factor_days"] = len(window_frames[factor.metric])
+            if "confidence" not in candidates[factor.metric]:
+                frequency_options[factor.metric] = factor_frequency_options(
+                    window_frames[factor.metric]["value"], factor.metric, factor.direction,
+                )
         if not candidates:
             return {**payload, **extra, "draft_outcome": outcome, "draft_guidance": NO_DRAFTS,
                     "draft_sent_to_ai": "\n".join(audit)}
@@ -336,16 +383,33 @@ def generate_bedrock_drafts(payload, user, load_memory):
                     "if no factor answers the question or is worth tracking. A zero score does not support "
                     "the proposed direction. Include it only if the comparison addresses the question. "
                     "Rank an unscored factor only if it directly answers what the user asked to track. "
-                    "Choose a ranked metric to summarize, or null when nothing is ranked.",
+                    "Consider the observed outcome rate with and without each factor and both sample sizes. Never infer a cause probability. Choose a ranked metric to summarize, or null when nothing is ranked. "
+                    "For every ranked metric select its main ranking_reason in ranking_reasons. Compare the candidates: "
+                    "consider measured contrast, coverage, or whether it is a direct check or indirect signal for the question. "
+                    "For ranked factors without a paired comparison, choose a factor_frequency_options "
+                    "threshold. Choose quartile to describe unusually high or low days, median for days on either side of typical. "
+                    "Report matching_days, logged_days and the rounded percentage (100 times matching_days / logged_days) from the same option. This measures how often "
+                    "the factor occurred, never its relationship to the outcome. For paired factors return pattern_calculations with k,n,j,m and max(0, round(100*(k/n-j/m))). For other ranked factors with at least three logged days, supply review_priorities with tier 1 (weak fit), 2 (possible fit), 3 (good fit), or 4 (directly relevant and well recorded).",
             "question": question, "outcome": outcomes[outcome],
             "question_time_of_day": time_of_day,
             "evidence": [
                 {key: item[key] for key in ("metric", "label", "metric_label", "paired_days", "lag_days",
-                                             "comparison", "confidence") if key in item}
+                                             "comparison", "confidence", "factor_days") if key in item}
                 for item in candidates.values()
             ],
             "previous_resolutions": memory,
+            "observed_outcome_rates": {
+                metric: rates for metric, item in candidates.items()
+                if (rates := observed_chance(item.get("comparison")))
+            },
+            "factor_frequency_options": frequency_options,
         }, audit)
+        for metric, choice in selection.factor_percentages.items():
+            option = frequency_options.get(metric, {}).get(choice.threshold)
+            if (option and option["percentage"] == choice.percentage
+                    and choice.matching_days in (None, option["days"])
+                    and choice.logged_days in (None, option["total"])):
+                candidates[metric]["frequency_threshold"] = choice.threshold
         hypotheses, summary = _hypotheses(selection, candidates)
         if not hypotheses:
             return {**payload, **extra, "draft_outcome": outcome, "draft_guidance": NO_DRAFTS,

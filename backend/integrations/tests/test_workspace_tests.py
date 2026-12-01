@@ -142,3 +142,44 @@ def test_workspace_result_uses_the_exact_locked_threshold(exposed_outcomes, unex
         exposed_outcomes=exposed_outcomes, unexposed_outcomes=unexposed_outcomes,
     )
     assert workspace_tests._compare(counts, 10).direction == direction
+
+
+def test_personal_branch_scores_actual_check_ins_without_imported_outcomes(monkeypatch, fresh_store):
+    monday = date(2026, 11, 23)
+    monkeypatch.setattr(workspace_tests, "_today", lambda: monday)
+    with TestClient(app) as client:
+        client.post("/api/auth/register", json={
+            "full_name": "Check In Owner",
+            "email": "check-in-score@example.test",
+            "password": "LocalTest123",
+        }).raise_for_status()
+        detail = client.post("/api/branches", json={
+            **PAYLOAD,
+            "metrics": ["sleep_min"],
+            "hypotheses": ["Short sleep"],
+        }).raise_for_status().json()["detail"]
+        branch_url = f'/api/branches/{detail["id"]}'
+        assert "confidence" not in detail["hypotheses"][0]
+        test = client.post(f"{branch_url}/tests", json={
+            "rank": 1, "expected_factor": "Short sleep",
+        }).raise_for_status().json()
+        test_url = f'{branch_url}/tests/{test["id"]}'
+        observations = [(True, True)] * 3 + [(True, False), (False, True)] + [(False, False)] * 2
+        for offset, (exposed, outcome) in enumerate(observations):
+            day = monday + timedelta(days=offset)
+            monkeypatch.setattr(workspace_tests, "_today", lambda day=day: day)
+            client.post(f"{test_url}/check-ins", json={
+                "date": day.isoformat(), "exposed": exposed, "outcome": outcome,
+            }).raise_for_status()
+            hypothesis = client.get(branch_url).raise_for_status().json()["hypotheses"][0]
+            if offset < len(observations) - 1:
+                assert "confidence" not in hypothesis
+        assert hypothesis["confidence"] == 42
+        assert hypothesis["paired_days"] == 7
+        assert hypothesis["claims"] == []
+        assert hypothesis["comparison"]["source"] == "check_ins"
+        assert {key: hypothesis["comparison"][key] for key in ("k", "n", "j", "m")} == {
+            "k": 3, "n": 4, "j": 1, "m": 3,
+        }
+        client.post(f"{test_url}/finish").raise_for_status()
+        assert client.get(branch_url).raise_for_status().json()["hypotheses"][0] == hypothesis

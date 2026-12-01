@@ -56,8 +56,13 @@ export interface BranchHypothesis {
   claims: ClaimItem[];
   test: string;
   test_days?: number;
+  metric?: string;
   metric_label?: string;
   paired_days?: number;
+  ranking_reason?: string;
+  ai_priority?: { percentage: number; days: number };
+  observed_chance?: Record<'with_factor' | 'without_factor', { events: number; days: number; percent: number }>;
+  factor_frequency?: { percentage: number; days: number; total: number; condition: string; rule_description?: string; threshold_source?: string };
   comparison?: {
     k: number;
     n: number;
@@ -67,7 +72,8 @@ export interface BranchHypothesis {
     control_label: string;
     factor_condition: string;
     outcome_condition: string;
-    lag_days: number;
+    lag_days?: number;
+    source?: 'check_ins';
   };
 }
 
@@ -101,9 +107,11 @@ export interface BranchDetailResponse {
   status: 'open' | 'concluded' | 'inconclusive';
   branch_type?: 'investigation' | 'habit';
   start_date: string;
+  outcome_metric?: string;
   change_event?: { id: string; label: string; record_ids: string[] };
   hypotheses: BranchHypothesis[];
   experiment?: ExperimentInfo;
+  experiments?: ExperimentInfo[];
   evidence: EvidenceRow[];
   guidance?: { title: string; message: string };
   draft_summary?: string;
@@ -547,4 +555,7 @@ export interface BranchPrefill {
   monitoredMetrics?: string[];
   targetValue?: number;
   targetUnit?: string;
+  targetMetric?: string | null;
+  targetOp?: HabitTargetOp | null;
+  provenanceSummary?: string;
 }

@@ -116,6 +116,7 @@ class Writer:
 def generate_observations(conn: Connection, seed: int = SEED) -> None:
     rng = np.random.default_rng(seed)
     w = Writer(conn, rng)
+    energy_rng = random.Random(15000 + seed)
     caffeine_prev = False
     daily_summary: list[tuple[date, int, int]] = []
     day = DEMO_START
@@ -170,6 +171,12 @@ def generate_observations(conn: Connection, seed: int = SEED) -> None:
         w.add("screen_late_min", day, screen, "23:59:00", (0.85, 0.95))
         w.add("caffeine_pm", day, int(caffeine), "16:30:00" if caffeine else "21:30:00", (0.7, 0.9))
         w.add("mood", day, mood, "21:35:00", (0.7, 0.9))
+
+        # Synthetic 3 PM self-ratings pair with this day's readings. A separate stream
+        # keeps prior demo data and its existing pattern scores stable.
+        rating = 3.4 + (sleep - 410) / 40 + (water - 1850) / 1800 + energy_rng.gauss(0, 0.65)
+        energy = max(1, min(5, round(rating)))
+        w.add("afternoon_energy", day, energy, "15:00:00", quality_rng=energy_rng)
 
         daily_summary.append((day, steps, sleep))
         caffeine_prev = caffeine

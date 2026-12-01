@@ -22,6 +22,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '../../api';
+import {
+  formatTargetWithUnit,
+  formatTime12h,
+  normalizeStrictHHMM,
+} from '../../utils/habitIntentParser';
 import type {
   HabitChannel,
   HabitCheckInDay,
@@ -50,7 +55,7 @@ const WEEKDAY_PILLS: Array<{ id: HabitScheduleDay; label: string }> = [
   { id: 'sun', label: 'Sun' },
 ];
 
-const UNIT_OPTIONS = ['minutes', 'steps', 'ml', 'hours', 'times', 'kcal', 'km', 'cutoff'];
+const UNIT_OPTIONS = ['minutes', 'sessions', 'steps', 'pages', 'ml', 'hours', 'reps', 'cups', 'km', 'cutoff'];
 
 const STATUS_BADGE: Record<
   HabitStatus,
@@ -172,11 +177,11 @@ const HabitConfigForm: React.FC<ConfigFormProps> = ({
   const [scheduleDays, setScheduleDays] = useState<HabitScheduleDay[]>(
     initial?.schedule_days?.length ? initial.schedule_days : ['mon', 'tue', 'wed', 'thu', 'fri'],
   );
-  const [reminderTime, setReminderTime] = useState(initial?.reminder_time ?? '18:00');
+  const [reminderTime, setReminderTime] = useState(normalizeStrictHHMM(initial?.reminder_time, '18:00'));
   const [channel, setChannel] = useState<HabitChannel>(initial?.channel ?? 'telegram');
   const [telegramChatId, setTelegramChatId] = useState('');
   const [monitoredMetrics, setMonitoredMetrics] = useState<string[]>(
-    initial?.monitored_metrics?.length
+    initial !== null
       ? initial.monitored_metrics
       : ['steps', 'exercise_min', 'resting_hr_bpm', 'sleep_min'],
   );
@@ -273,25 +278,28 @@ const HabitConfigForm: React.FC<ConfigFormProps> = ({
         </label>
         <label className="block space-y-1">
           <span className="block font-mono text-[9.5px] uppercase text-t3">Unit</span>
-          <select
+          <input
+            type="text"
+            maxLength={32}
+            list="habit-panel-unit-options"
             value={targetUnit}
             onChange={(e) => setTargetUnit(e.target.value)}
+            placeholder="e.g. pages, minutes"
             className="w-full rounded-lg px-2 py-1.5 text-[11.5px] text-t1 focus:outline-none"
             style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--border-strong)' }}
-          >
+          />
+          <datalist id="habit-panel-unit-options">
             {unitList.map((u) => (
-              <option key={u} value={u}>
-                {u}
-              </option>
+              <option key={u} value={u} />
             ))}
-          </select>
+          </datalist>
         </label>
         <label className="block space-y-1">
           <span className="block font-mono text-[9.5px] uppercase text-t3">Reminder</span>
           <input
             type="time"
-            value={reminderTime}
-            onChange={(e) => setReminderTime(e.target.value)}
+            value={normalizeStrictHHMM(reminderTime)}
+            onChange={(e) => setReminderTime(normalizeStrictHHMM(e.target.value, reminderTime))}
             className="w-full rounded-lg px-2 py-1.5 font-mono text-[11.5px] text-t1 focus:outline-none"
             style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--border-strong)' }}
           />
@@ -627,10 +635,12 @@ export const HabitPanel: React.FC<HabitPanelProps> = ({
             <div className="text-[12px] text-t2 mt-1">
               Target:{' '}
               <span className="font-mono font-semibold text-t1">
-                {config.target_value} {config.target_unit}
+                {formatTargetWithUnit(config.target_value, config.target_unit)}
               </span>{' '}
               · {config.schedule_days.map((d) => d.toUpperCase()).join(', ')} at{' '}
-              <span className="font-mono text-t1">{config.reminder_time}</span>
+              <span className="font-mono text-t1" title={normalizeStrictHHMM(config.reminder_time)}>
+                {formatTime12h(config.reminder_time)}
+              </span>
             </div>
           </div>
 

@@ -154,9 +154,10 @@ interface WorkspaceTestsProps {
   branch: BranchDetailResponse;
   requestedRank: number | null;
   onClearProposal: () => void;
+  onTestChanged: (branchId: string) => void;
 }
 
-export function WorkspaceTests({ branch, requestedRank, onClearProposal }: WorkspaceTestsProps) {
+export function WorkspaceTests({ branch, requestedRank, onClearProposal, onTestChanged }: WorkspaceTestsProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const headingId = useId();
   const [tests, setTests] = useState<WorkspaceTest[] | null>(null);
@@ -202,6 +203,7 @@ export function WorkspaceTests({ branch, requestedRank, onClearProposal }: Works
       setFeedback(success);
       setConfirmCancel(false);
       onClearProposal();
+      onTestChanged(branch.id);
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'Could not update the test.');
     } finally {
@@ -254,7 +256,8 @@ export function WorkspaceTests({ branch, requestedRank, onClearProposal }: Works
           </div>
           <p className="text-xs leading-relaxed text-t2">
             Log at least {protocol.minimum_days} days, including {protocol.minimum_days_per_group} days with the factor and {protocol.minimum_days_per_group} days without it.
-            A gap under {protocol.threshold_points} percentage points is inconclusive.
+            The pattern score also needs at least {protocol.minimum_days_per_group} yes and no answers for the outcome.
+            A test result gap under {protocol.threshold_points} percentage points is inconclusive.
           </p>
           <div className="flex flex-wrap gap-2">
             <button

@@ -84,3 +84,8 @@ The onboarding guide spotlights live import and theme controls. The example ques
 ## Personal timeline and account export
 
 Keep dated change events outside the zoomable branch graph so the timeline stays legible. Serve the account export as a private ZIP with an offline HTML index, stable links to observation IDs, and spreadsheet-safe CSV files.
+
+
+## Pre-pull UI restoration
+
+The investigation card prioritizes measured pattern scores and distinguishes Claude tracking priority from observed factor frequency.

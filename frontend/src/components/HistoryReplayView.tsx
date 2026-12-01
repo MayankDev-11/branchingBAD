@@ -24,7 +24,7 @@ import {
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
-import { alternatingY, dateToX, TRUNK_Y } from './graph/graphMath';
+import { alternatingY, buildTimelineScale, TRUNK_Y } from './graph/graphMath';
 import type {
   BranchDetailResponse,
   BranchHypothesis,
@@ -211,13 +211,13 @@ const buildMilestones = (d: HistoryData): HistoryMilestone[] => {
       id: 'step_br1_open',
       date: br1.start_date,
       dateLabel: longLabel(br1.start_date),
-      tag: 'NEW BRANCH · SHARED LINK',
+      tag: 'NEW BRANCH',
       tone: 'var(--branch-open)',
       title: br1.title,
       branchId: 'br_1',
       whyCreated: `You asked "${br1.title}"${shift ? ` after the ${shortDate(shift.date)} sleep drop` : ''}. Python counted how often each possible trigger came before headache days and before headache-free days.`,
       hypotheses: d1.hypotheses.map((h) => ({ name: h.label ?? h.text ?? 'Hypothesis', status: 'active', note: hypNote(h) })),
-      experimentNote: 'Shared sleep records link this branch back to the earlier sleep investigation.',
+      experimentNote: 'This investigation compares sleep and headache readings.',
       solution: top ? `${top.label} ranks first at ${top.confidence ?? 0}% confidence.` : 'Collecting evidence.',
       recordIds: firstIds(top, 3),
     });
@@ -339,6 +339,12 @@ const HistoryReplayInner: React.FC<HistoryReplayViewProps> = ({
     };
   }, [graph, workspaceHistory, branchDetailsMap, insights]);
   const ALL_MILESTONES = useMemo(() => buildMilestones(data), [data]);
+  const timelineScale = useMemo(() => buildTimelineScale({
+    range: graph.range,
+    branches: workspaceHistory,
+    change_events: ALL_MILESTONES,
+    knowledge: graph.knowledge,
+  }), [graph.range, graph.knowledge, workspaceHistory, ALL_MILESTONES]);
   const historyStart = ALL_MILESTONES[0]?.date ?? graph.range.start;
   const historyEnd = [graph.range.end, ALL_MILESTONES.slice(-1)[0]?.date ?? graph.range.end].sort()[1];
   const [dateFrom, setDateFrom] = useState(historyStart);
@@ -352,6 +358,7 @@ const HistoryReplayInner: React.FC<HistoryReplayViewProps> = ({
   const [autoPlay, setAutoPlay] = useState(false);
   const [showGrid, setShowGrid] = useState(true);
   const flowContainerRef = useRef<HTMLDivElement | null>(null);
+  const activeStepButton = useRef<HTMLButtonElement>(null);
 
   // Build filtered chronological steps starting cleanly with the selected Date From trunk
   const visibleSteps = useMemo(() => {
@@ -433,14 +440,13 @@ const HistoryReplayInner: React.FC<HistoryReplayViewProps> = ({
   const { nodes, edges } = useMemo(() => {
     const n: Node[] = [];
     const e: Edge[] = [];
-    const rangeStart = graph.range.start;
     const isFresh = (stepId: string) => currentStep.id === stepId;
     const { br0, br1, d0, d1, kn0, kn1 } = data;
     const shift = insights?.sleep_shift;
 
     // Trunk grows smoothly from dateFrom -> currentDate (minimum 260px so initial trunk looks clean & alive)
-    const startX = Math.max(40, dateToX(rangeStart, dateFrom) - 30);
-    const currentX = Math.max(startX + 260, dateToX(rangeStart, currentDate) + 180);
+    const startX = Math.max(40, timelineScale.toX(dateFrom) - 30);
+    const currentX = Math.max(startX + 260, timelineScale.toX(currentDate) + 180);
 
     n.push(
       { id: 'h-trunk-start', type: 'anchor', position: { x: startX, y: TRUNK_Y }, data: {} },
@@ -451,7 +457,7 @@ const HistoryReplayInner: React.FC<HistoryReplayViewProps> = ({
     const allTicks = [...new Set([graph.range.start, ...ALL_MILESTONES.map((m) => m.date), graph.range.end])]
       .sort()
       .filter((d) => d >= dateFrom && d <= currentDate)
-      .map((d) => ({ x: dateToX(rangeStart, d), label: shortDate(d) }));
+      .map((d) => ({ x: timelineScale.toX(d), label: shortDate(d) }));
 
     e.push({
       id: 'h-edge-trunk',
@@ -568,7 +574,7 @@ const HistoryReplayInner: React.FC<HistoryReplayViewProps> = ({
       n.push({
         id: 'h-ce-1',
         type: 'changeEvent',
-        position: { x: dateToX(rangeStart, shift.date), y: TRUNK_Y },
+        position: { x: timelineScale.toX(shift.date), y: TRUNK_Y },
         data: {
           label: `sleep ${shift.delta_min} min`,
           dateLabel: shortDate(shift.date),
@@ -592,7 +598,7 @@ const HistoryReplayInner: React.FC<HistoryReplayViewProps> = ({
       const solved = revealedIds.has('step_br1_solved');
       const h1 = d1.hypotheses;
       const exp1 = d1.experiment;
-      const b1StartX = dateToX(rangeStart, br1.start_date);
+      const b1StartX = timelineScale.toX(br1.start_date);
       const b1HubX = b1StartX + 185;
       const b1HubY = alternatingY(1, 1);
 
@@ -754,22 +760,24 @@ const HistoryReplayInner: React.FC<HistoryReplayViewProps> = ({
       if (entry.start_date >= dateFrom && !revealedIds.has(`created-${entry.id}`)) return;
       if (entry.start_date > currentDate) return;
       const closed = entry.closed_date && (entry.closed_date < dateFrom || revealedIds.has(`closed-${entry.id}`));
-      const x = Math.min(currentX - 25, Math.max(startX + 40, dateToX(rangeStart, entry.start_date)));
-      if (closed && entry.lifecycle === 'resolved') {
-        const closedX = Math.min(currentX - 25, Math.max(startX + 40, dateToX(rangeStart, entry.closed_date!)));
+      const x = Math.min(currentX - 25, Math.max(startX + 40, timelineScale.toX(entry.start_date)));
+      if (closed && entry.closed_date) {
+        const dissolved = entry.lifecycle === 'dissolved';
+        if (dissolved && currentStep.id !== `closed-${entry.id}`) return;
+        const closedX = Math.min(currentX - 25, Math.max(startX + 40, timelineScale.toX(entry.closed_date)));
         n.push({
-          id: `resolved-${entry.id}`, type: 'timelineResolution',
+          id: `${entry.lifecycle}-${entry.id}`, type: 'timelineResolution',
           position: { x: closedX - 14, y: TRUNK_Y - 14 },
-          data: { title: entry.title, dateLabel: shortDate(entry.closed_date!),
+          data: { title: entry.title, dateLabel: shortDate(entry.closed_date), dissolved,
                   onClick: () => onJumpToBranch(entry.id) },
         });
-      } else if (!closed) {
+      } else {
         n.push(
           { id: `start-${entry.id}`, type: 'anchor', position: { x, y: TRUNK_Y }, data: {} },
           { id: `history-${entry.id}`, type: 'branchHub',
             position: { x: x + 145 + Math.floor(index / 2) * 200, y: alternatingY(index % 2 === 0 ? -1 : 1, 1) },
             data: { id: entry.id, title: entry.title, status: 'open', branchType: entry.branch_type,
-                    subtitle: 'Workspace branch', isSelected: currentStep.branchId === entry.id,
+                    subtitle: `Created ${shortDate(entry.start_date)}`, isSelected: currentStep.branchId === entry.id,
                     onSelect: () => {
                       const step = visibleSteps.findIndex(({ id }) => id === `created-${entry.id}`);
                       if (step >= 0) setStepIdx(step);
@@ -781,16 +789,27 @@ const HistoryReplayInner: React.FC<HistoryReplayViewProps> = ({
     });
 
     return { nodes: n, edges: e };
-  }, [graph, data, insights, ALL_MILESTONES, dateFrom, currentDate, currentStep, revealedIds, onJumpToBranch, onOpenRecord, workspaceHistory, visibleSteps]);
+  }, [graph, data, insights, ALL_MILESTONES, dateFrom, currentDate, currentStep, revealedIds, onJumpToBranch, onOpenRecord, workspaceHistory, visibleSteps, timelineScale]);
 
-  // Smoothly pan/fit the camera as new branches grow on each Right Arrow press!
   useEffect(() => {
+    activeStepButton.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const branchId = currentStep.branchId;
+    const nodeId = currentStep.id.startsWith('created-')
+      ? `history-${branchId}`
+      : currentStep.tag === 'BRANCH DISSOLVED'
+      ? `dissolved-${branchId}`
+      : currentStep.tag === 'BRANCH RESOLVED' ? `resolved-${branchId}` : null;
+
     const timer = setTimeout(() => {
-      // Never zoom out so far that labels can't be read (same rule as the dashboard graph).
-      fitView({ padding: 0.08, minZoom: 0.55, duration: 480 });
+      void fitView({
+        padding: 0.14,
+        maxZoom: 0.95,
+        duration: 480,
+        ...(nodeId ? { nodes: [{ id: nodeId }] } : {}),
+      });
     }, 60);
     return () => clearTimeout(timer);
-  }, [safeStepIdx, dateFrom, dateTo, fitView]);
+  }, [currentStep, dateFrom, dateTo, fitView]);
 
   const statusPill = (st: 'supported' | 'refuted' | 'testing' | 'active') => {
     const map = {
@@ -1003,7 +1022,11 @@ const HistoryReplayInner: React.FC<HistoryReplayViewProps> = ({
                 return (
                   <button
                     key={st.id}
+                    ref={active ? activeStepButton : undefined}
                     type="button"
+                    aria-current={active ? 'step' : undefined}
+                    aria-label={`${st.dateLabel} · ${st.title}`}
+                    title={st.title}
                     onClick={() => {
                       setAutoPlay(false);
                       setStepIdx(idx);
@@ -1016,6 +1039,9 @@ const HistoryReplayInner: React.FC<HistoryReplayViewProps> = ({
                     }}
                   >
                     <span>{st.date.slice(5)}</span>
+                    {(st.id.startsWith('created-') || st.id.startsWith('closed-')) && (
+                      <span className="max-w-40 truncate">{st.title}</span>
+                    )}
                   </button>
                 );
               })}

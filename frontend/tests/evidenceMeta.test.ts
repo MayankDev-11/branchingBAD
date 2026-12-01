@@ -177,3 +177,14 @@ test('workspace score reads the structured comparison even without legacy claim 
     assert.equal(breakdown.timing, 'on the same day as');
   }
 });
+
+test('personal citations use exact stored dates instead of a record ID offset', () => {
+  const [known, unknown] = groupClaimRecords(['sl_0071', 'hd_0071'], '2026-08-25', [], [{
+    id: 'sl_0071', metric: 'sleep_min', date: '2026-10-08', label: '6h 04m',
+    value: 364, device: 'Watch', source_id: 'local',
+  }]);
+  assert.equal(known.dateLabel, 'Oct 8');
+  assert.equal(known.valueLabel, '6h 04m');
+  assert.equal(unknown.dateLabel, 'hd_0071');
+  assert.equal(unknown.isoDate, null);
+});

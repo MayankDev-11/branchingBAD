@@ -71,3 +71,8 @@ The walkthrough stays on the right and uses a rounded spotlight. The finish scre
 Personal workspaces show health changes in a fixed chronological strip. Branches start at the left of a compact graph and display their original opening dates. Data & help shows Apple Health readings already stored on the account, including imports made during onboarding.
 
 Investigation cards show concise proposed check-ins. Linked readings, the branch evidence summary, and the score breakdown open in dialogs. Branch cards show evidence availability, and missing scores read “No score yet.”
+
+
+## Pre-pull UI restoration
+
+Graph factor selection opens the corresponding investigation card. Score breakdowns and evidence readings are available on demand.

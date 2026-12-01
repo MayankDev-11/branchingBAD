@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  ClipboardCheck,
   HelpCircle,
   Info,
   Lock,
@@ -17,7 +18,7 @@ import { api, synthesizeWithElevenLabs, USE_MOCK } from '../../api';
 import { readAskAudit } from '../../askAudit';
 import { VoiceControl, useVoicePreferences } from '../VoiceControl';
 import { HabitPanel } from './HabitPanel';
-import { WorkspaceTests } from './WorkspaceTests';
+import { HypothesisExperimentTracker } from './HypothesisExperimentTracker';
 import {
   annotateHypothesisClaims,
   DEFAULT_RANGE_START,
@@ -32,7 +33,11 @@ import type {
   BranchDraftContext,
   BranchHypothesis,
   BranchPrefill,
+  HabitConfig,
+  EvidenceRow,
   InsightsDay,
+  WorkspaceTest,
+  WorkspaceTestProtocol,
 } from '../../types';
 
 interface InvestigationPanelProps {
@@ -49,74 +54,13 @@ interface InvestigationPanelProps {
   onLockExperiment: (expId: string) => void;
   onBranchTransition: (id: string, action: BranchAction, resolution?: string) => Promise<void>;
   resolution: string | null;
-  onGenerateDrafts: (id: string) => Promise<BranchDraftContext>;
   draftNotice?: string | null;
-  focusedHypothesisRank?: number | null;
+  hypothesisFocus?: { rank: number; revision: number } | null;
   onPromoteToHabit?: (prefill: BranchPrefill) => void;
   onHabitChanged?: () => void;
-}
-
-function buildHabitPrefillFromBranch(branch: BranchDetailResponse): BranchPrefill {
-  const top = branch.hypotheses[0];
-  const combined = `${branch.title} ${top?.label ?? ''} ${top?.test ?? ''}`.toLowerCase();
-
-  if (combined.includes('caffeine') || combined.includes('4 pm')) {
-    return {
-      branchType: 'habit',
-      title: 'Avoid caffeine after 4 PM',
-      sourceBranchId: branch.id,
-      targetValue: 1,
-      targetUnit: 'cutoff',
-      monitoredMetrics: ['caffeine_pm', 'sleep_min', 'hrv_ms'],
-    };
-  }
-  if (combined.includes('water') || combined.includes('hydrat')) {
-    return {
-      branchType: 'habit',
-      title: 'Drink 2500 ml water before 6 PM',
-      sourceBranchId: branch.id,
-      targetValue: 2500,
-      targetUnit: 'ml',
-      monitoredMetrics: ['water_ml', 'sleep_min'],
-    };
-  }
-  if (combined.includes('screen') || combined.includes('bed')) {
-    return {
-      branchType: 'habit',
-      title: 'Screens off 45 min before sleep',
-      sourceBranchId: branch.id,
-      targetValue: 45,
-      targetUnit: 'minutes',
-      monitoredMetrics: ['screen_late_min', 'sleep_min', 'resting_hr_bpm'],
-    };
-  }
-  if (combined.includes('walk') || combined.includes('step') || combined.includes('exercise')) {
-    return {
-      branchType: 'habit',
-      title: 'Walk 30 min daily',
-      sourceBranchId: branch.id,
-      targetValue: 30,
-      targetUnit: 'minutes',
-      monitoredMetrics: ['steps', 'exercise_min', 'resting_hr_bpm', 'sleep_min'],
-    };
-  }
-
-  const cleanedTest = (top?.test ?? '')
-    .replace(/\bfor\s+\d+\s+(days?|nights?|weeks?)\b/gi, '')
-    .trim();
-  const title =
-    cleanedTest.length >= 6 && cleanedTest.length <= 68
-      ? cleanedTest
-      : `Habit from: ${branch.title.slice(0, 56)}`;
-
-  return {
-    branchType: 'habit',
-    title,
-    sourceBranchId: branch.id,
-    targetValue: 1,
-    targetUnit: 'times',
-    monitoredMetrics: ['steps', 'exercise_min', 'resting_hr_bpm', 'sleep_min'],
-  };
+  habitConfigs?: HabitConfig[];
+  onSelectBranch?: (branchId: string) => void;
+  onTestChanged: (branchId: string) => void;
 }
 
 const ConfidenceRing: React.FC<{ value: number; rank: number }> = ({ value, rank }) => {
@@ -196,7 +140,9 @@ function EvidenceDialog({ title, children, onClose }: {
 const MathExplainerPanel: React.FC<{
   breakdown: ScoreBreakdown;
   pairedDays?: number;
-}> = ({ breakdown, pairedDays }) => {
+  onClose: () => void;
+}> = ({ breakdown, pairedDays, onClose }) => {
+  const fromCheckIns = breakdown.kind === 'full' && breakdown.source === 'check_ins';
   const headerText =
     breakdown.kind === 'unscored'
       ? 'WHY THERE IS NO SCORE YET'
@@ -214,7 +160,17 @@ const MathExplainerPanel: React.FC<{
         <span className="font-mono text-[9.5px] font-bold tracking-wider text-trunk">
           {headerText}
         </span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close score breakdown"
+          className="shrink-0 rounded-full p-1 text-t3 hover:bg-s2 hover:text-t1"
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
       </div>
+
+      {fromCheckIns && <p className="text-[11.5px] text-t2">Source: {pairedDays} saved check-ins for the locked test below.</p>}
 
       {breakdown.kind === 'unscored' ? (
         <div className="space-y-2 text-[11.5px] leading-relaxed text-t2">
@@ -222,7 +178,9 @@ const MathExplainerPanel: React.FC<{
             <p>When this draft was generated, <strong className="text-t1">{pairedDays}</strong>{' '}
               {pairedDays === 1 ? 'day had' : 'days had'} both the factor and outcome recorded.</p>
           )}
-          <p>A score needs enough days with both readings and enough variation to compare the groups.</p>
+          <p>{pairedDays === 0
+            ? 'Linked readings can describe the factor on its own. Use Review test to log the factor and the outcome together.'
+            : 'A score needs enough days with both readings and enough variation to compare the groups.'}</p>
         </div>
       ) : (
         <>
@@ -237,7 +195,7 @@ const MathExplainerPanel: React.FC<{
                   </>
                 ) : (
                   <>
-                    <strong>{breakdown.factorLabel}</strong> was recorded {breakdown.timing ?? 'before'}{' '}
+                    <strong>{breakdown.factorLabel}</strong> {fromCheckIns ? 'was reported on' : `was recorded ${breakdown.timing ?? 'before'}`}{' '}
                     <strong>{breakdown.exposedPct}%</strong> of your {breakdown.outcomeLabel}, compared to only{' '}
                     <strong>{breakdown.controlPct}%</strong> of your {breakdown.controlLabel} — a{' '}
                     <strong>+{breakdown.score} point</strong> separation.
@@ -487,36 +445,43 @@ const ClaimCitations: React.FC<{
 const HypothesisCard: React.FC<{
   hyp: BranchHypothesis;
   defaultExpanded: boolean;
+  displayRank?: number;
   testLabel?: string;
   rangeStart?: string;
   insightDays?: InsightsDay[];
+  personalReadings?: EvidenceRow[];
   showRawIds: boolean;
   onOpenRecord: (id: string) => void;
   focused?: boolean;
-  onReviewTest?: () => void;
+  trackerSlot?: React.ReactNode;
 }> = ({
   hyp,
   defaultExpanded,
+  displayRank = hyp.rank,
   testLabel = 'Test',
   rangeStart = DEFAULT_RANGE_START,
   insightDays,
+  personalReadings,
   showRawIds,
   onOpenRecord,
   focused = false,
-  onReviewTest,
+  trackerSlot,
 }) => {
   const [expanded, setExpanded] = useState(defaultExpanded);
+  const scoreDetailsId = useId();
   const [evidenceDialog, setEvidenceDialog] = useState<'readings' | 'score' | null>(null);
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (focused) {
-      setExpanded(true);
-      card.current?.scrollIntoView({ block: 'nearest' });
-    }
+    if (!focused) return;
+    const frame = requestAnimationFrame(() => card.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+    return () => cancelAnimationFrame(frame);
   }, [focused]);
-  const pct = hyp.confidence;
+  const chance = hyp.observed_chance;
+  const pct = hyp.confidence ?? undefined;
   const breakdown = extractScoreBreakdown(hyp);
   const hasReadings = hyp.claims.some((claim) => claim.record_ids.length > 0);
+  const priorityLabel = hyp.ai_priority && ({25: 'low', 50: 'moderate', 75: 'high', 100: 'highest'} as Record<number, string>)[hyp.ai_priority.percentage];
+  const rankReason = hyp.ranking_reason || (priorityLabel ? `Claude gave this ${priorityLabel} tracking priority for your question.` : undefined);
   const factorLabel = hyp.label ?? hyp.text ?? 'Hypothesis';
 
   const mathTooltip =
@@ -563,7 +528,7 @@ const HypothesisCard: React.FC<{
               border: '1px solid rgba(167, 139, 250, 0.45)',
             }}
           >
-            {hyp.rank}
+            {displayRank}
           </span>
           <span className="min-w-0">
             <span className="flex flex-wrap items-center gap-2">
@@ -579,6 +544,17 @@ const HypothesisCard: React.FC<{
               </span>}
             </span>
             {hyp.metric_label && <span className="mt-1 block text-[11px] text-t2">Metric · {hyp.metric_label}</span>}
+            {rankReason && <span className="mt-1 block text-xs text-t2">{rankReason}</span>}
+            {pct === undefined && hyp.factor_frequency && (
+              <span className="mt-1 block text-xs text-t2">
+                {hyp.factor_frequency.condition} on {hyp.factor_frequency.days} of {hyp.factor_frequency.total} logged days.
+              </span>
+            )}
+            {pct !== undefined && hyp.comparison && (
+              <span className="mt-1 block text-xs text-t2">
+                Factor recorded on {hyp.comparison.k}/{hyp.comparison.n} {hyp.comparison.outcome_label} and {hyp.comparison.j}/{hyp.comparison.m} {hyp.comparison.control_label}.
+              </span>
+            )}
           </span>
           {expanded ? (
             <ChevronUp className="mt-0.5 h-4 w-4 shrink-0 text-t3" aria-hidden="true" />
@@ -587,37 +563,64 @@ const HypothesisCard: React.FC<{
           )}
         </button>
 
-        <button
-          type="button"
-          title={mathTooltip}
-          aria-haspopup="dialog"
-          onClick={() => setEvidenceDialog('score')}
-          className="group flex shrink-0 flex-col items-center rounded-xl border border-transparent px-1.5 py-1 transition-colors hover:border-trunk hover:bg-s1"
-        >
-          {pct !== undefined && <ConfidenceRing value={pct} rank={hyp.rank} />}
-          <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono text-[9px] text-t3 group-hover:text-t1">
-            <span>{pct === undefined ? 'No score yet' : 'Pattern score'}</span>
-            <Info className="h-2.5 w-2.5" aria-hidden="true" />
-          </span>
-        </button>
+        <div className="flex shrink-0 items-start gap-1">
+          <button
+            type="button"
+            title={chance ? "Show pattern score and observed rates" : pct === undefined && hyp.factor_frequency ? "Show factor frequency calculation" : mathTooltip}
+            aria-label={pct !== undefined ? `${factorLabel} pattern score: ${pct}%` : hyp.factor_frequency
+              ? `${factorLabel} factor frequency: ${hyp.factor_frequency.percentage}%` : `Why ${factorLabel} has no score`}
+            aria-expanded={evidenceDialog === 'score'}
+            aria-controls={scoreDetailsId}
+            onClick={() => setEvidenceDialog((current) => current === 'score' ? null : 'score')}
+            className="group flex min-h-8 items-center justify-center rounded-xl border border-transparent px-1.5 py-1 transition-colors hover:border-trunk hover:bg-s1"
+          >
+            {pct === undefined && !hyp.factor_frequency ? (
+              <Info className="h-4 w-4 text-t3 group-hover:text-t1" aria-hidden="true" />
+            ) : (
+              <span className="flex flex-col items-center">
+                <ConfidenceRing value={pct ?? hyp.factor_frequency?.percentage ?? 0} rank={displayRank} />
+                <span className="whitespace-nowrap font-mono text-[9px] text-t3 group-hover:text-t1">{pct !== undefined ? 'Pattern score' : 'Of logged days'}</span>
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      <div id={scoreDetailsId} hidden={evidenceDialog !== 'score'} className="mt-3">
+        {evidenceDialog === 'score' && pct === undefined && hyp.factor_frequency && (
+          <div className="rounded-xl border border-border bg-s1 p-4 text-xs text-t2">
+            <div className="flex items-center justify-between gap-3">
+              <h4 className="font-semibold text-t1">How this percentage is calculated</h4>
+              <button type="button" onClick={() => setEvidenceDialog(null)} aria-label="Close percentage breakdown"><X className="h-4 w-4" /></button>
+            </div>
+            <p className="my-2 font-semibold">{hyp.factor_frequency.condition}</p>
+            <p className="mb-2">{hyp.factor_frequency.rule_description}</p>
+            <p className="mb-2 text-t3">{hyp.factor_frequency.threshold_source}</p>
+            <progress className="w-full accent-trunk" value={hyp.factor_frequency.days} max={hyp.factor_frequency.total} aria-label="Days matching the factor" />
+            <p className="mt-2 font-mono">{hyp.factor_frequency.days} ÷ {hyp.factor_frequency.total} × 100 ≈ {hyp.factor_frequency.percentage}%</p>
+            <p className="mt-2">This measures how often the factor appeared. The pattern score needs paired outcome readings.</p>
+          </div>
+        )}
+        {evidenceDialog === 'score' && chance && (
+          <div className="rounded-xl border border-border bg-s1 p-4 text-sm">
+            <p className="font-semibold">Observed outcome · {hyp.comparison?.outcome_condition}</p>
+            <p className="my-2">Factor · {hyp.comparison?.factor_condition}</p>
+            <p>With factor: {chance.with_factor.events} of {chance.with_factor.days} days ({chance.with_factor.percent}%)</p>
+            <p>Without factor: {chance.without_factor.events} of {chance.without_factor.days} days ({chance.without_factor.percent}%)</p>
+          </div>
+        )}
+        {evidenceDialog === 'score' && (pct !== undefined || !hyp.factor_frequency) && (
+          <MathExplainerPanel breakdown={breakdown} pairedDays={hyp.paired_days} onClose={() => setEvidenceDialog(null)} />
+        )}
       </div>
 
       {expanded && hyp.test && (
         <div className="mt-3 space-y-2 border-t border-border pt-2.5 text-[11.5px] text-t2">
           <p className="font-semibold text-t1">{testLabel}</p>
           <p className="whitespace-pre-line leading-relaxed">{hyp.test}</p>
-          {onReviewTest && (
-            <button
-              type="button"
-              onClick={onReviewTest}
-              aria-label={`Review proposed test for ${factorLabel}`}
-              className="rounded-md border border-border-strong bg-s1 px-2.5 py-1.5 text-xs font-semibold text-branchOpen"
-            >
-              Review test
-            </button>
-          )}
         </div>
       )}
+      {trackerSlot}
       {hasReadings && (
         <button
           type="button"
@@ -629,16 +632,11 @@ const HypothesisCard: React.FC<{
           View readings
         </button>
       )}
-      {evidenceDialog && (
-        <EvidenceDialog
-          title={`${factorLabel} · ${evidenceDialog === 'score' ? 'Pattern score' : 'Linked readings'}`}
-          onClose={() => setEvidenceDialog(null)}
-        >
-          {(close) => evidenceDialog === 'score' ? (
-            <MathExplainerPanel breakdown={breakdown} pairedDays={hyp.paired_days} />
-          ) : (
+      {evidenceDialog === 'readings' && (
+        <EvidenceDialog title={`${factorLabel} · Linked readings`} onClose={() => setEvidenceDialog(null)}>
+          {(close) => (
             <div className="space-y-4">
-              {annotateHypothesisClaims(hyp.claims, rangeStart, insightDays).map((item) => (
+              {annotateHypothesisClaims(hyp.claims, rangeStart, insightDays, personalReadings).map((item) => (
                 <ClaimCitations
                   key={item.index}
                   annotated={item}
@@ -672,11 +670,13 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
   onLockExperiment,
   onBranchTransition,
   resolution,
-  onGenerateDrafts,
   draftNotice,
-  focusedHypothesisRank,
+  hypothesisFocus,
   onPromoteToHabit,
   onHabitChanged,
+  habitConfigs = [],
+  onSelectBranch,
+  onTestChanged,
 }) => {
   const [speakingSummary, setSpeakingSummary] = useState(false);
   const [loadingAudio, setLoadingAudio] = useState(false);
@@ -699,34 +699,76 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
   const [closing, setClosing] = useState(false);
 
   const [draftContext, setDraftContext] = useState<BranchDraftContext | null>(null);
-  const [draftRequestId, setDraftRequestId] = useState<string | null>(null);
   const [draftError, setDraftError] = useState<{ id: string; message: string } | null>(null);
-  const [requestedTest, setRequestedTest] = useState<{ branchId: string; rank: number } | null>(null);
   const [showRawIds, setShowRawIds] = useState(false);
-  const [evidenceBranchId, setEvidenceBranchId] = useState<string | null>(null);
-  const testSection = useRef<HTMLDivElement>(null);
+  const [localFocusedRank, setLocalFocusedRank] = useState<number | null>(hypothesisFocus?.rank ?? null);
+
+  // Per-hypothesis workspace test state loaded once per workspace investigation branch
+  const [workspaceTests, setWorkspaceTests] = useState<WorkspaceTest[] | null>(null);
+  const [testProtocol, setTestProtocol] = useState<WorkspaceTestProtocol | null>(null);
+  const [loadingTests, setLoadingTests] = useState(false);
+  const [testsError, setTestsError] = useState('');
+  const [testsRetryCount, setTestsRetryCount] = useState(0);
+
+
+  useEffect(() => {
+    setLocalFocusedRank(hypothesisFocus?.rank ?? null);
+  }, [hypothesisFocus, branch?.id]);
+  const [branchDialog, setBranchDialog] = useState<{ id: string; view: 'evidence' | 'audit' } | null>(null);
 
   const workspaceBranchId = branch?.id.startsWith('br_custom_') ? branch.id : null;
-  const currentDraftBranch = useRef(workspaceBranchId);
-  currentDraftBranch.current = workspaceBranchId;
   useEffect(() => {
     let current = true;
     setDraftContext(null);
+    setDraftError(null);
     if (workspaceBranchId) {
       void api.getBranchDraftContext(workspaceBranchId).then((context) => {
         if (current) setDraftContext(context);
       }).catch(() => {
-        if (current) setDraftError({ id: workspaceBranchId, message: 'Could not load branch drafts.' });
+        if (current) setDraftError({ id: workspaceBranchId, message: 'Could not load the AI request for this branch.' });
       });
     }
     return () => { current = false; };
   }, [workspaceBranchId, branch?.status]);
+
   useEffect(() => {
-    setRequestedTest(null);
+    if (!workspaceBranchId || USE_MOCK || branch?.branch_type === 'habit') {
+      setWorkspaceTests(null);
+      setTestProtocol(null);
+      setTestsError('');
+      setLoadingTests(false);
+      return;
+    }
+    let current = true;
+    setLoadingTests(true);
+    setTestsError('');
+    const branchOpen = branch?.status === 'open';
+    void Promise.all([
+      api.getWorkspaceTests(workspaceBranchId),
+      branchOpen ? api.getWorkspaceTestProtocol(workspaceBranchId) : Promise.resolve(null),
+    ])
+      .then(([tests, protocol]) => {
+        if (!current) return;
+        setWorkspaceTests(tests);
+        setTestProtocol(protocol);
+      })
+      .catch((err) => {
+        if (!current) return;
+        setTestsError(err instanceof Error ? err.message : 'Could not load experiments.');
+      })
+      .finally(() => {
+        if (current) setLoadingTests(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [workspaceBranchId, branch?.branch_type, branch?.status, branch?.hypotheses, testsRetryCount]);
+
+  useEffect(() => {
     setAction(null);
     setResolutionNote('');
     setActionError('');
-    setEvidenceBranchId(null);
+    setBranchDialog(null);
   }, [branch?.id, askResult]);
 
 
@@ -911,6 +953,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
               testLabel="Next step"
               rangeStart={rangeStart}
               insightDays={insightDays}
+              personalReadings={isDemo ? undefined : []}
               showRawIds={showRawIds}
               onOpenRecord={(rid) => onOpenRecord(rid, 'raw')}
             />
@@ -932,7 +975,20 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
   const guidance = branch.guidance;
   const exp = branch.experiment;
   const adherencePct = Math.min(100, Math.max(0, exp?.adherence_pct ?? 0));
-  const firstCitedId = branch.hypotheses[0]?.claims[0]?.record_ids[0] ?? branch.change_event?.record_ids[0];
+  const hasPairedEvidence = branch.hypotheses.some((hyp) =>
+    Number.isFinite(hyp.confidence) && hyp.comparison?.source !== 'check_ins');
+  const evidenceTitle = hasPairedEvidence ? 'Investigation evidence' : 'Recorded readings';
+  const draftAudit = draftContext?.sent_to_ai;
+  const auditButton = draftAudit && (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      onClick={() => setBranchDialog({ id: branch.id, view: 'audit' })}
+      className="font-mono text-[10px] font-semibold text-branchOpen hover:underline whitespace-nowrap"
+    >
+      What the AI saw
+    </button>
+  );
   const startedOn = new Date(`${branch.start_date}T00:00:00Z`).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
@@ -1000,20 +1056,6 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
   };
 
   // 3. STANDARD INVESTIGATION DETAIL PANEL (Matches Screenshot 02)
-  const generateDrafts = async () => {
-    const id = branch.id;
-    setDraftError(null);
-    setDraftRequestId(id);
-    try {
-      const context = await onGenerateDrafts(id);
-      if (currentDraftBranch.current === id) setDraftContext(context);
-    } catch (error) {
-      setDraftError({ id, message: error instanceof Error ? error.message : 'Could not generate AI drafts.' });
-    } finally {
-      setDraftRequestId((current) => current === id ? null : current);
-    }
-  };
-
   const confirmTransition = async () => {
     if (!action || closing) return;
     setClosing(true);
@@ -1154,31 +1196,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
           />
         )}
 
-        {workspace && draftContext && ((!guidance && draftContext.can_generate) || draftContext.sent_to_ai) && (
-          <section className="space-y-2 rounded-xl border border-border p-3.5">
-            <h3 className="text-[12px] font-semibold text-t1">{draftContext.provider === 'bedrock' ? 'Claude drafts' : 'Gemini drafts'}</h3>
-            <p className="text-[11.5px] leading-relaxed text-t2">
-              {draftContext.provider === 'bedrock'
-                ? 'Claude ranks suggested factors. RootTrace computes scores from the linked readings.'
-                : 'Suggested factors and possible test results use synthetic demo evidence.'}
-            </p>
-            {!guidance && draftContext.can_generate && branch.status === 'open' && (
-              <button type="button" onClick={generateDrafts} disabled={draftRequestId === branch.id}
-                className="rounded-lg bg-s2 px-3 py-1.5 text-[11px] font-semibold text-branchOpen disabled:opacity-40">
-                {draftRequestId === branch.id ? 'Generating drafts…' :
-                  draftContext.sent_to_ai ? 'Regenerate drafts' : 'Generate drafts'}
-              </button>
-            )}
-            {draftContext.sent_to_ai && (
-              <details className="rounded-lg border border-border px-3 py-2 text-[11px] text-t2">
-                <summary className="cursor-pointer font-semibold">What the AI saw</summary>
-                <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
-                  {draftContext.sent_to_ai}
-                </pre>
-              </details>
-            )}
-          </section>
-        )}
+
         {workspace && draftNotice && (
           <p role="status" className="rounded-lg border border-border bg-s2 p-3 text-xs leading-relaxed text-t2">{draftNotice}</p>
         )}
@@ -1194,7 +1212,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
             ))}
           </section>
         )}
-        {workspace && !guidance && branch.branch_type !== 'habit' && !branch.hypotheses.length && !draftContext?.can_generate && (
+        {workspace && !guidance && branch.branch_type !== 'habit' && !branch.hypotheses.length && (
           <p className="text-[12px] text-t2">There is no supported comparison for this question. Try naming an outcome and a factor, for example, “Does late caffeine affect my sleep?”</p>
         )}
 
@@ -1221,12 +1239,14 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
           <button
             type="button"
             aria-haspopup="dialog"
-            onClick={() => setEvidenceBranchId(branch.id)}
+            onClick={() => setBranchDialog({ id: branch.id, view: 'evidence' })}
             className="w-fit rounded-lg border border-border-strong bg-s2 px-3 py-2 text-xs font-semibold text-branchOpen"
           >
-            Investigation evidence{branch.evidence.length > 0 ? ` · ${branch.evidence.length} ${branch.evidence.length === 1 ? 'reading' : 'readings'}` : ''}
+            {branch.evidence.length ? evidenceTitle : 'Investigation summary'}{branch.evidence.length > 0 ? ` · ${branch.evidence.length} ${branch.evidence.length === 1 ? 'reading' : 'readings'}` : ''}
           </button>
         )}
+
+        {(guidance || branch.hypotheses.length === 0) && auditButton}
 
         {!guidance && branch.hypotheses.length > 0 && <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1262,14 +1282,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
               >
                 {showRawIds ? 'Raw IDs' : 'Show IDs'}
               </button>
-              <button
-                type="button"
-                disabled={!firstCitedId}
-                onClick={() => firstCitedId && onOpenRecord(firstCitedId, 'ai')}
-                className="font-mono text-[10px] font-semibold text-branchOpen hover:underline disabled:opacity-40 whitespace-nowrap"
-              >
-                What AI saw →
-              </button>
+              {auditButton}
             </div>
           </div>
 
@@ -1293,133 +1306,131 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
             </p>
           )}
 
-          {branch.hypotheses.map((hyp) => (
-            <HypothesisCard
-              key={`${branch.id}-${hyp.rank}`}
-              hyp={hyp}
-              defaultExpanded={hyp.rank === 1}
-              testLabel={workspace ? 'Proposed test' : 'Test'}
-              rangeStart={rangeStart}
-              insightDays={insightDays}
-              showRawIds={showRawIds}
-              onOpenRecord={(rid) => onOpenRecord(rid, 'raw')}
-              focused={focusedHypothesisRank === hyp.rank}
-              onReviewTest={workspace && !USE_MOCK && branch.branch_type !== 'habit' && branch.status === 'open'
-                ? () => {
-                    setRequestedTest({ branchId: branch.id, rank: hyp.rank });
-                    testSection.current?.scrollIntoView({ block: 'nearest' });
-                  }
-                : undefined}
-            />
-          ))}
+          {workspace && branch.branch_type === 'investigation'
+            && branch.hypotheses.every((hyp) => hyp.paired_days === 0) && (
+              <p className="text-xs text-t2">A pattern score needs days with both the factor and the outcome recorded. Open a proposed test to log the outcome alongside the factor.</p>
+            )}
+
+          {(() => {
+            const seededList = branch.experiments?.length ? branch.experiments : exp ? [exp] : [];
+            const activeTestOnBranch =
+              workspace && workspaceTests ? workspaceTests.find((t) => t.status === 'active') ?? null : null;
+            const hasSupportedHypothesis = workspace
+              ? Boolean(
+                  workspaceTests?.some((t) => t.status === 'completed' && t.result?.direction === 'supported'),
+                )
+              : seededList.some((e) => e.status === 'supported');
+
+            const findSproutedForRank = (rank: number): { branchId: string; title: string } | null => {
+              if (!habitConfigs.length) return null;
+              let key = '';
+              if (workspace && workspaceTests) {
+                const win = workspaceTests.find(
+                  (t) => t.rank === rank && t.status === 'completed' && t.result?.direction === 'supported',
+                );
+                if (win) key = `test:${win.id}`;
+              } else {
+                const winExp = seededList.find((e) => e.hypothesis_rank === rank && e.status === 'supported');
+                if (winExp) key = `exp:${winExp.id}`;
+              }
+              if (!key) return null;
+              const matched = habitConfigs.find(
+                (cfg) => cfg.source_knowledge_id === key && cfg.status !== 'discontinued',
+              );
+              return matched ? { branchId: matched.branch_id, title: matched.habit_name } : null;
+            };
+
+            return (
+              <>
+                {branch.branch_type !== 'habit' && (
+                  <div
+                    className="rounded-xl px-3 py-2 flex items-center gap-2 text-[11px]"
+                    style={
+                      hasSupportedHypothesis
+                        ? {
+                            backgroundColor: 'rgba(16, 185, 129, 0.10)',
+                            border: '1px solid rgba(16, 185, 129, 0.38)',
+                            color: 'var(--ok)',
+                          }
+                        : {
+                            backgroundColor: 'var(--s2)',
+                            border: '1px solid var(--border)',
+                            color: 'var(--t2)',
+                          }
+                    }
+                  >
+                    {hasSupportedHypothesis ? (
+                      <Sparkles className="w-3.5 h-3.5 shrink-0 text-ok" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5 shrink-0 text-t3" />
+                    )}
+                    <span>
+                      {hasSupportedHypothesis
+                        ? 'Confirmed finding ready — sprout a Habit Branch from the winning hypothesis below.'
+                        : 'Run & confirm a hypothesis experiment below to unlock Habit Branch sprouting.'}
+                    </span>
+                  </div>
+                )}
+
+                {branch.hypotheses.map((hyp) => (
+                  <HypothesisCard
+                    key={`${branch.id}-${hyp.rank}-${hypothesisFocus?.revision ?? 0}`}
+                    hyp={hyp}
+                    defaultExpanded={hyp.rank === (localFocusedRank ?? branch.hypotheses[0]?.rank)}
+                    personalReadings={isDemo ? undefined : branch.evidence}
+                    testLabel={workspace ? 'Proposed test' : 'Test'}
+                    rangeStart={rangeStart}
+                    insightDays={insightDays}
+                    showRawIds={showRawIds}
+                    onOpenRecord={(rid) => onOpenRecord(rid, 'raw')}
+                    focused={localFocusedRank === hyp.rank}
+                    trackerSlot={
+                      branch.branch_type !== 'habit' ? (
+                        <HypothesisExperimentTracker
+                          branch={branch}
+                          hyp={hyp}
+                          workspace={workspace}
+                          workspaceTests={workspaceTests}
+                          protocol={testProtocol}
+                          loadingTests={loadingTests}
+                          testsError={testsError}
+                          activeTestOnBranch={activeTestOnBranch}
+                          sproutedHabitBranch={findSproutedForRank(hyp.rank)}
+                          onTestsUpdated={(updated) => {
+                            setWorkspaceTests((prev) => [
+                              updated,
+                              ...(prev ?? []).filter((item) => item.id !== updated.id),
+                            ]);
+                            onTestChanged(branch.id);
+                          }}
+                          onRetryLoadTests={() => setTestsRetryCount((c) => c + 1)}
+                          onLockExperiment={onLockExperiment}
+                          onJumpToRank={(targetRank) => setLocalFocusedRank(targetRank)}
+                          onPromoteToHabit={onPromoteToHabit}
+                          onSelectBranch={onSelectBranch}
+                        />
+                      ) : undefined
+                    }
+                  />
+                ))}
+              </>
+            );
+          })()}
+          {branch.draft_summary && (
+            <section className="rounded-xl border border-border bg-s2 p-3.5">
+              <h3 className="text-[12px] font-semibold text-t1">Investigation summary</h3>
+              <p className="mt-1 text-[11.5px] leading-relaxed text-t2">{branch.draft_summary}</p>
+            </section>
+          )}
         </div>}
 
-        {!guidance && branch.branch_type !== 'habit' && onPromoteToHabit && (
-          <div
-            className="rounded-xl p-3 flex items-center justify-between gap-3"
-            style={{
-              backgroundColor: 'rgba(20, 184, 166, 0.08)',
-              border: '1px solid rgba(20, 184, 166, 0.35)',
-            }}
-          >
-            <div className="min-w-0">
-              <div className="text-[12px] font-semibold text-t1">
-                Ready to act on this finding?
-              </div>
-              <div className="text-[11px] text-t2">
-                Track adherence &amp; Telegram nudges while monitoring your baseline.
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => onPromoteToHabit(buildHabitPrefillFromBranch(branch))}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold shrink-0"
-              style={{ backgroundColor: 'var(--trunk)', color: 'var(--btn-ink)' }}
-            >
-              <span>Turn into Habit Branch</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
+        {branchDialog?.id === branch.id && branchDialog.view === 'audit' && draftAudit && (
+          <EvidenceDialog title="What the AI saw" onClose={() => setBranchDialog(null)}>
+            {() => <pre className="whitespace-pre-wrap text-xs text-t2 [overflow-wrap:anywhere]">{draftAudit}</pre>}
+          </EvidenceDialog>
         )}
-
-        {workspace && !USE_MOCK && !guidance && branch.branch_type !== 'habit' && (
-          <div ref={testSection}>
-            <WorkspaceTests
-              key={branch.id}
-              branch={branch}
-              requestedRank={requestedTest?.branchId === branch.id ? requestedTest.rank : null}
-              onClearProposal={() => setRequestedTest(null)}
-            />
-          </div>
-        )}
-
-        {/* Experiment Card */}
-        {exp && (
-          <div
-            className="rounded-xl p-4 space-y-2.5"
-            style={{
-              backgroundColor: 'rgba(20, 184, 166, 0.08)',
-              border: '1px solid var(--border-strong)',
-            }}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold text-branchOpen">
-                <Lock className="w-3.5 h-3.5" />
-                <span>
-                  {exp.locked ? 'Experiment running — criterion locked' : 'Draft experiment'}
-                </span>
-              </div>
-              {!exp.locked && (
-                <button
-                  type="button"
-                  onClick={() => onLockExperiment(exp.id)}
-                  className="px-2.5 py-1 rounded-md font-mono text-[10px] font-bold"
-                  style={{ backgroundColor: 'var(--trunk)', color: 'var(--btn-ink)' }}
-                >
-                  Lock criterion
-                </button>
-              )}
-            </div>
-
-            <div className="font-serif italic text-[16px] text-t1">{exp.description}</div>
-
-            {/* Adherence Bar clamped safely to 0-100% */}
-            <div>
-              <div
-                className="w-full h-2 rounded-full overflow-hidden"
-                style={{ backgroundColor: 'rgba(20, 184, 166, 0.18)' }}
-              >
-                <div
-                  className="h-full rounded-full transition-all duration-300"
-                  style={{ width: `${adherencePct}%`, backgroundColor: 'var(--branch-open)' }}
-                />
-              </div>
-              <div className="mt-1.5 flex items-center justify-between text-[11px] font-medium text-t2">
-                <span>
-                  {Math.min(exp.days_elapsed, exp.duration_days)} of {exp.duration_days} nights ·{' '}
-                  {adherencePct}% adherence
-                </span>
-                <span className="font-mono text-[10px] text-branchOpen uppercase">
-                  {exp.status}
-                </span>
-              </div>
-            </div>
-
-            <div className="font-mono text-[9.5px] text-t3 leading-relaxed">
-              {exp.success_criterion}
-              {exp.locked && exp.locked_at
-                ? ` · locked ${new Date(exp.locked_at).toLocaleDateString('en-US', {
-                    month: 'short',
-                    day: 'numeric',
-                    timeZone: 'UTC',
-                  })} (enforced by PostgreSQL trigger)`
-                : ''}
-            </div>
-          </div>
-        )}
-
-        {evidenceBranchId === branch.id && (
-          <EvidenceDialog title="Investigation evidence" onClose={() => setEvidenceBranchId(null)}>
+        {branchDialog?.id === branch.id && branchDialog.view === 'evidence' && (
+          <EvidenceDialog title={branch.evidence.length ? evidenceTitle : 'Investigation summary'} onClose={() => setBranchDialog(null)}>
             {(close) => (
               <div className="space-y-3">
                 {branch.draft_summary && <p className="text-sm leading-relaxed text-t2">{branch.draft_summary}</p>}

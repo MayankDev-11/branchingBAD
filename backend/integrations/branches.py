@@ -4,31 +4,44 @@ import json
 import os
 from backend.data.db import Connection, connect, initialize
 from contextlib import closing
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 
+from backend.analysis.series import load_frame
 from backend.ai.gemini import GeminiUnavailable
-from backend.ai.knowledge_catalog import off_topic_question
+from backend.ai.knowledge_catalog import around_lunch, off_topic_question
 from backend.auth.dependencies import CurrentUser, get_current_user
 from backend.data.metrics import METRICS
 from backend.data.queries import build_record
 from backend.data.store import health_connection, store
-from backend.integrations.bedrock_drafts import BedrockDraftUnavailable, generate_bedrock_drafts
+from backend.integrations.bedrock_drafts import (
+    BedrockDraftUnavailable,
+    generate_bedrock_drafts,
+    refresh_bedrock_comparison,
+)
 from backend.integrations.branch_drafts import DraftsUnavailable, can_generate, draft_provider, generate_workspace_drafts
 from backend.integrations.branch_evidence import (
+    BEDROCK_WINDOW_DAYS,
     add_factor_readings,
+    observed_chance,
     workspace_drafts_match,
     workspace_hypotheses,
     workspace_metrics,
     workspace_outcome,
     workspace_question_guidance,
+    workspace_test_questions,
 )
 from backend.integrations.knowledge_store import initialize_knowledge, knowledge_entries, remember_resolution, resolution_context
-from backend.integrations.workspace_tests import cancel_active_workspace_test, has_active_workspace_test, latest_completed_test
+from backend.integrations.workspace_tests import (
+    cancel_active_workspace_test,
+    check_in_pattern_scores,
+    has_active_workspace_test,
+    latest_completed_test,
+)
 from backend.routes.branches import get_branch as demo_branch
 from backend.routes.experiments import AdvanceBody, advance as advance_demo, reset as reset_demo
 from backend.routes.graph import get_graph as demo_graph
@@ -120,10 +133,14 @@ def _detail(branch_id: str, payload: dict, user: CurrentUser | None = None) -> d
     }
     if guidance := workspace_question_guidance(payload):
         return {**detail, "guidance": guidance}
+    if payload["branch_type"] == "investigation" and outcome in METRICS:
+        detail["outcome_metric"] = outcome
     readings = []
     with health_connection(user) as (conn, clock, _):
         end = min(date.fromisoformat(payload["start_date"]), clock)
-        hypotheses = workspace_hypotheses(conn, payload, clock)
+        lunch_context = outcome == "afternoon_energy" and around_lunch(payload["title"])
+        score_observations = bool(user and (not user.is_demo or outcome == "afternoon_energy"))
+        hypotheses = workspace_hypotheses(conn, payload, clock, score_observations=score_observations)
         if payload.get("draft_provider") == "bedrock" and hypotheses:
             ids = {record_id for item in hypotheses for claim in item["claims"] for record_id in claim["record_ids"]}
             if ids:
@@ -136,24 +153,60 @@ def _detail(branch_id: str, payload: dict, user: CurrentUser | None = None) -> d
                                   else {key: value for key, value in {**item, "claims": []}.items()
                                         if key not in {"confidence", "comparison"}}
                                   for item in hypotheses]
-                    detail["draft_summary"] = "Some linked readings changed. Regenerate the drafts to update the comparison."
+                    detail["draft_summary"] = "Some linked readings changed. The earlier comparison is out of date."
+            if (payload.get("lifecycle", "open") == "open" and outcome in METRICS and not lunch_context
+                    and any("confidence" not in item for item in hypotheses)):
+                start = end - timedelta(days=BEDROCK_WINDOW_DAYS - 1)
+                outcome_frame = load_frame(conn, outcome, start, end)
+                if not outcome_frame.empty:
+                    refreshed = []
+                    for item in hypotheses:
+                        if "confidence" not in item:
+                            item = refresh_bedrock_comparison(conn, item, outcome, end, outcome_frame)
+                            if "comparison" in item:
+                                detail["draft_summary"] = "Pattern scores updated from the current linked readings."
+                        refreshed.append(item)
+                    hypotheses = refreshed
             if payload.get("draft_summary") and "draft_summary" not in detail:
                 detail["draft_summary"] = payload["draft_summary"]
             hypotheses = [add_factor_readings(conn, item, end) for item in hypotheses]
-        metrics = workspace_metrics(payload, outcome)
-        if metrics and payload["branch_type"] == "investigation" and outcome in METRICS and outcome not in metrics:
-            metrics = [*metrics, outcome]
-        for metric in metrics:
-            rows = conn.execute(
-                "SELECT id FROM observations WHERE metric = %s AND date <= %s AND is_excluded = 0 "
-                "ORDER BY date DESC, id DESC LIMIT 2",
-                (metric, end.isoformat()),
-            )
-            for row in rows:
-                record = build_record(conn, row["id"], clock)
-                reading = {key: record[key] for key in ("id", "date", "metric", "value", "device", "source_id")}
-                reading["label"] = METRICS[metric].label(record["value"])
-                readings.append(reading)
+        # Investigation evidence is restricted to cited readings. A habit legitimately shows its latest baseline.
+        if payload["branch_type"] == "investigation":
+            cited_ids = list({rid for item in hypotheses for claim in item["claims"] for rid in claim["record_ids"]})
+            if cited_ids:
+                readings = [
+                    {**dict(row), "label": METRICS[row["metric"]].label(row["value"])}
+                    for row in conn.execute("""
+                        SELECT id, date, metric, value, device, source_id FROM (
+                            SELECT id, date, metric, value, device, source_id,
+                                   ROW_NUMBER() OVER (PARTITION BY metric ORDER BY date DESC, id DESC) AS rank
+                            FROM observations WHERE id = ANY(%s) AND is_excluded = 0 AND date <= %s
+                        ) AS cited WHERE rank <= 2 ORDER BY metric, date DESC, id DESC
+                    """, (cited_ids, end.isoformat()))
+                ]
+        else:
+            for metric in workspace_metrics(payload, outcome):
+                rows = conn.execute(
+                    "SELECT id FROM observations WHERE metric = %s AND date <= %s AND is_excluded = 0 "
+                    "ORDER BY date DESC, id DESC LIMIT 2",
+                    (metric, end.isoformat()),
+                )
+                for row in rows:
+                    record = build_record(conn, row["id"], clock)
+                    reading = {key: record[key] for key in ("id", "date", "metric", "value", "device", "source_id")}
+                    reading["label"] = METRICS[metric].label(record["value"])
+                    readings.append(reading)
+    if user and payload["branch_type"] == "investigation" and any("confidence" not in item for item in hypotheses):
+        with closing(_connect()) as workspace:
+            scores = check_in_pattern_scores(workspace, user.id, branch_id)
+        for item in hypotheses:
+            if "confidence" in item or not scores:
+                continue
+            if questions := workspace_test_questions(payload, item):
+                item.update(scores.get((item["label"], *questions), {}))
+    for item in hypotheses:
+        if chance := observed_chance(item.get("comparison")):
+            item["observed_chance"] = chance
     return {**detail, "hypotheses": hypotheses, "evidence": readings}
 
 
