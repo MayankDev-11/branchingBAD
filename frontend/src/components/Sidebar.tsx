@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Activity,
   ChevronLeft,
   ChevronRight,
   FlaskConical,
@@ -16,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import { RootTraceMark, RootTraceWordmark } from './public/RootTraceMark';
 import type { NavView } from '../types';
 
 interface SidebarProps {
@@ -90,20 +90,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('dashboard')}
+          aria-label="RootTrace dashboard"
           className="w-full flex items-center gap-2.5 px-4 h-[52px] text-left"
         >
-          <div
-            className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
-            style={{
-              backgroundColor: 'var(--s2)',
-              border: '1.5px solid var(--trunk)',
-            }}
-          >
-            <Activity className="w-4 h-4 text-branchOpen" />
-          </div>
+          <RootTraceMark themed />
           {!collapsed && (
             <div className="leading-tight">
-              <div className="font-serif text-[18px] tracking-tight text-t1">RootTrace</div>
+              <div className="text-[19px] text-t1"><RootTraceWordmark /></div>
               <div className="font-mono text-[8px] tracking-[0.14em] uppercase text-t3">
                 Personal Health Graph
               </div>

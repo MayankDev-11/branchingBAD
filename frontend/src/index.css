@@ -147,6 +147,37 @@
   box-sizing: border-box;
 }
 
+.rt-mark {
+  --rt-mark-tile: #282928;
+  --rt-mark-border: #393a36;
+  --rt-mark-ink: #fdfcf8;
+  flex: none;
+}
+
+.rt-mark--themed {
+  --rt-mark-tile: var(--s2);
+  --rt-mark-border: var(--border-strong);
+  --rt-mark-ink: var(--branch-open);
+}
+
+/* Deep ocean and slate have the same branch color. Give the mark its own ocean tint. */
+:root[data-theme="teal"] .rt-mark--themed {
+  --rt-mark-ink: #75e9d7;
+}
+
+:root[data-theme="ppt-light"] .rt-mark--themed {
+  --rt-mark-tile: var(--trunk);
+  --rt-mark-border: var(--trunk);
+}
+
+.rt-wordmark {
+  font-family: Inter, system-ui, sans-serif;
+  font-variant-caps: small-caps;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+}
+
 body {
   background-color: var(--bg);
   color: var(--t1);
