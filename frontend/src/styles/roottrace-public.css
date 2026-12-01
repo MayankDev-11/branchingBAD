@@ -514,15 +514,26 @@
 
 .rt-auth-password button:hover { background: var(--rl-bg-subtle); }
 
-.rt-auth-hint,
-.rt-auth-source {
+.rt-auth-hint {
   color: var(--rl-ink-secondary);
   font-size: .78rem;
   line-height: 1.45;
 }
 
-.rt-auth-source summary { width: fit-content; cursor: pointer; }
-.rt-auth-source .rt-auth-field { margin-top: .4rem; }
+.rt-source-options legend { font-weight: 600; font-size: .9rem; }
+.rt-source-options > div { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+.rt-source-options button {
+  border: 1px solid var(--rl-border-hairline);
+  border-radius: 999px;
+  background: white;
+  padding: .45rem .8rem;
+  font-size: .85rem;
+}
+.rt-source-options button[aria-pressed="true"] {
+  background: var(--rt-green);
+  border-color: var(--rt-green);
+  color: white;
+}
 
 .rt-auth-consent {
   display: flex;
