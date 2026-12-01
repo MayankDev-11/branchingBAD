@@ -1,0 +1,40 @@
+---
+tags: [roottrace, decisions]
+---
+# Decisions and fixes log
+
+Back to [[00 Home]]
+
+## Decisions
+- **Layout:** keep `backend/` rather than `backend/app/` (team agreed). Satwik's `backend/app/auth` moved to `backend/auth`.
+- **Shape-first:** every route was made to match the samples exactly before adding logic, so the frontend never breaks.
+- **Demo DB** is rebuilt from seed 42 on the first request and on `/api/demo/reset`, so the demo always starts the same.
+- **Confidence is never stored.** It's computed from counts each time (rule 9).
+- **Samples not regenerated:** the doc asked to regenerate `contracts/sample_*.json` from real data. That wasn't done, because it would change the frontend mock copies. Shapes match; only values differ (e.g. 60% vs 72%).
+- **Data routes need sign-in** since `combined-ui`, matching Satwik's design. Tests sign in via `/api/auth/demo`.
+- **Apple Health import is CLI only** with its own DB. It's an extra for the judges, not part of the demo flow.
+
+## Bugs hit and fixes
+- **uvloop won't build on Windows:** added a platform marker.
+- **ruptures has no Python 3.14 wheel:** rebuilt the venv on 3.12.
+- **Contract checker failed on a nullable `end_date`:** path-based NULLABLE check runs before the type check.
+- **Dates came out as `2026-11-03T00:00:00`** (pd.Timestamp is a datetime): `to_date` checks datetime first.
+- **A water change event showed on the trunk** (the frontend labels every event "sleep …"): made November water normal except the low days.
+- **Sleep delta was −46:** changed 11-06 from 402 to 399, giving **−47**.
+- **exp_0 came out not_supported** with a count criterion (10/14): switched to `mean_above` 420.
+- **Caffeine effect was 33**, which would read "about 35": set CAFFEINE_COST to 29, giving "about 30".
+- **A pattern with k=0 showed only its control claim:** the main claim is always included.
+- **Raw-MAD threshold false-alarmed on noise:** added MAD_SCALE 1.4826.
+- **Planted-drop test expected −50 but the sample gave −35:** the test compares with the actual median difference.
+- **Importer:** an SQLite LIKE pattern with `\_` matched nothing (no ESCAPE clause), so it now uses plain `prefix_%`.
+- **PowerShell `git commit -m` broke on quotes:** use `-F file`.
+- **Reset button sent advance(0) → 422:** `api.ts` calls `/api/demo/reset` for 0.
+- **TestClient without `with` skips lifespan,** so the login tables were missing: the schema is now created lazily in `get_connection`.
+
+## Later
+- **Gemini "high demand" 503:** try 3 times (1 s, 2 s waits), then a "Retry question" button.
+- **Smooth scroll jumped** with Windows animation effects off (Chrome reports reduced motion): the landing page now always glides.
+- **Legacy Fitbit Web API is off:** built on the Google Health API v4 instead.
+- **Fitbit in the demo without a watch:** a simulated Google, only for the Judge Demo account, feeding the real import code.
+- **Env files:** all git-ignored; no `.env.example` in the repo. Setting names are in [[Environment Setup]].
+
