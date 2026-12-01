@@ -4,7 +4,13 @@ import type {
   GraphResponse,
   KnowledgeItem,
 } from '../../types.ts';
-import { alternatingY, dateToX, TRUNK_Y, type LocalRect } from './graphMath.ts';
+import {
+  alternatingY,
+  buildTimelineScale,
+  TRUNK_Y,
+  type CompressedSpan,
+  type LocalRect,
+} from './graphMath.ts';
 
 export const GAP_X = 64;
 export const BRANCH_GAP_X = 96;
@@ -68,6 +74,7 @@ export interface BranchLayoutResult {
   br1?: Br1Layout;
   resolutions: ResolutionLayout[];
   customBranches: Record<string, CustomBranchLayout>;
+  compressedSpans: CompressedSpan[];
   trunkEndX: number;
   boxes: LayoutBox[];
 }
@@ -214,16 +221,16 @@ function staggerTrunkX(candidateX: number, usedTrunkXs: number[], minClearance =
  * change events or adjacent resolution notes.
  */
 export function computeResolutionPositions(graph: GraphResponse): ResolutionLayout[] {
-  const rangeStart = graph.range.start;
+  const scale = buildTimelineScale(graph);
   const occupied: Array<{ minX: number; maxX: number }> = graph.change_events.map((ce) => {
-    const cx = dateToX(rangeStart, ce.date);
+    const cx = scale.toX(ce.date);
     return { minX: cx + CHANGE_EVENT_ENVELOPE.minX, maxX: cx + CHANGE_EVENT_ENVELOPE.maxX };
   });
 
   return graph.knowledge
     .filter(({ id }) => id.startsWith('kn_br_custom_'))
     .map((item) => {
-      const preferredX = dateToX(rangeStart, item.date);
+      const preferredX = scale.toX(item.date);
       const x = findClearedX(
         preferredX,
         TIMELINE_RESOLUTION_ENVELOPE.minX,
@@ -264,13 +271,13 @@ export function computeBranchLayout({
   extraBranches,
   showEvidenceNodes,
 }: BranchLayoutInput): BranchLayoutResult {
-  const rangeStart = graph.range.start;
+  const scale = buildTimelineScale(graph);
   const boxes: LayoutBox[] = [];
   const changeEvents: Record<string, Point> = {};
   const usedTrunkXs: number[] = [];
 
   for (const ce of graph.change_events) {
-    const cx = dateToX(rangeStart, ce.date);
+    const cx = scale.toX(ce.date);
     changeEvents[ce.id] = { x: cx, y: TRUNK_Y };
     usedTrunkXs.push(cx);
     boxes.push({
@@ -420,7 +427,7 @@ export function computeBranchLayout({
     }
 
     const localAabb = unionRects(localNodes);
-    const b1StartX = dateToX(rangeStart, br1.start_date);
+    const b1StartX = scale.toX(br1.start_date);
     const b1HubX = b1StartX + 185;
     const b1HubY = alternatingY(1, 1);
 
@@ -478,7 +485,7 @@ export function computeBranchLayout({
       })),
     ];
     const localAabb = unionRects(localNodes);
-    const anchorX = dateToX(rangeStart, cb.start_date);
+    const anchorX = scale.toX(cb.start_date);
     const sideRightmost = rightmost[side];
     const minStartForStem = sideRightmost + BRANCH_GAP_X;
     const minStartForCard = sideRightmost + BRANCH_GAP_X - (STEM_DX + localAabb.minX);
@@ -506,7 +513,8 @@ export function computeBranchLayout({
   }
 
   const maxPlacedRightX = boxes.reduce((max, b) => Math.max(max, b.maxX), 0);
-  const trunkEndX = Math.max(1960, maxPlacedRightX + 200);
+  const minTrunkWidth = br0Layout || br1Layout ? 1960 : 1200;
+  const trunkEndX = Math.max(minTrunkWidth, maxPlacedRightX + 220);
 
   return {
     changeEvents,
@@ -514,6 +522,7 @@ export function computeBranchLayout({
     br1: br1Layout,
     resolutions,
     customBranches,
+    compressedSpans: scale.compressedSpans,
     trunkEndX,
     boxes,
   };

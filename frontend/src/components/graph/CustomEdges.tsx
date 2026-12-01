@@ -1,6 +1,6 @@
 import React from 'react';
 import { BaseEdge, type EdgeProps } from '@xyflow/react';
-import { TRUNK_Y } from './graphMath';
+import { TRUNK_Y, type CompressedSpan } from './graphMath';
 
 export interface RootEdgeData extends Record<string, unknown> {
   kind:
@@ -20,6 +20,7 @@ export interface RootEdgeData extends Record<string, unknown> {
   description?: string;
   isNewStep?: boolean;
   dateTicks?: Array<{ x: number; label: string }>;
+  compressedSpans?: CompressedSpan[];
 }
 
 function buildSmoothRootSpine(x1: number, y1: number, x2: number, y2: number, amp = 5.5, phase = 0): string {
@@ -43,6 +44,7 @@ function buildSmoothRootSpine(x1: number, y1: number, x2: number, y2: number, am
 export const TrunkEdge: React.FC<EdgeProps> = ({ id, sourceX, sourceY, targetX, targetY, data }) => {
   const edgeData = data as RootEdgeData | undefined;
   const ticks = edgeData?.dateTicks ?? [];
+  const compressedSpans = edgeData?.compressedSpans ?? [];
   const animateFlow = edgeData?.animateFlow ?? true;
 
   const mainPath = buildSmoothRootSpine(sourceX, sourceY, targetX, targetY, 5.5, 0);
@@ -136,6 +138,49 @@ export const TrunkEdge: React.FC<EdgeProps> = ({ id, sourceX, sourceY, targetX, 
           className="sap-flow-trunk"
         />
       )}
+
+      {compressedSpans.map((span) => {
+        const midX = (span.startX + span.endX) / 2;
+        const label = span.days >= 60
+          ? `··· ${Math.round(span.days / 30)} mo quiet ···`
+          : `··· ${span.days}d quiet ···`;
+        const pillW = Math.max(96, label.length * 6.4 + 18);
+        return (
+          <g key={`warp-${span.startDate}-${span.endDate}`}>
+            <line
+              x1={span.startX + 18}
+              y1={sourceY}
+              x2={span.endX - 18}
+              y2={sourceY}
+              stroke="var(--bg)"
+              strokeWidth={11}
+              strokeDasharray="6 8"
+              strokeOpacity={0.72}
+            />
+            <rect
+              x={midX - pillW / 2}
+              y={sourceY - 10}
+              width={pillW}
+              height={20}
+              rx={10}
+              fill="var(--bg-card)"
+              stroke="var(--trunk)"
+              strokeOpacity={0.45}
+              strokeWidth={1}
+            />
+            <text
+              x={midX}
+              y={sourceY + 3.2}
+              textAnchor="middle"
+              fill="var(--t2)"
+              fontSize={9.5}
+              fontFamily="JetBrains Mono, monospace"
+            >
+              {label}
+            </text>
+          </g>
+        );
+      })}
 
       {ticks.map((tick) => (
         <g key={`${tick.label}-${tick.x}`}>
