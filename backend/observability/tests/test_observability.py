@@ -6,11 +6,14 @@ import asyncio
 import hashlib
 import json
 from uuid import uuid4
+from urllib.parse import parse_qs, urlparse
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
+from backend.auth import google_oauth
 from backend.main import app
 from backend.observability import TelemetryStore
 from backend.observability.router import stream_observability
@@ -319,12 +322,33 @@ def test_signed_in_non_admin_is_forbidden(client: TestClient, monkeypatch):
     assert client.post("/api/observability/reset").status_code == 403
 
 
-def test_allowlisted_account_can_use_hosted_observability(client: TestClient, monkeypatch):
+def test_allowlisted_account_can_use_both_signin_methods(client: TestClient, monkeypatch):
     email = f"ops-{uuid4().hex}@example.com"
-    assert client.post("/api/auth/register", json={
-        "full_name": "Observability Operator", "email": email, "password": "Example-only-1234",
-    }).status_code == 201
+    credentials = {"email": email, "password": "Example-only-1234"}
+    registration = {"full_name": "Observability Operator", **credentials}
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("ROOTTRACE_ADMIN_EMAILS", email.upper())
+    monkeypatch.setenv("ROOTTRACE_COOKIE_SECURE", "false")
+    assert client.post("/api/auth/register", json=registration).status_code == 201
+    assert client.get("/api/observability/summary", headers=PROXIED).status_code == 403
+    assert client.post("/api/auth/password", json={"password": "New-Example-5678"}).status_code == 403
+
+    monkeypatch.setenv("GOOGLE_AUTH_CLIENT_ID", "test-client")
+    monkeypatch.setenv("GOOGLE_AUTH_CLIENT_SECRET", "test-secret")
+    monkeypatch.setattr(google_oauth.httpx, "post", lambda *a, **kw: httpx.Response(
+        200, json={"access_token": "test-token"},
+    ))
+    monkeypatch.setattr(google_oauth.httpx, "get", lambda *a, **kw: httpx.Response(
+        200, json={"email": email, "email_verified": True},
+    ))
+    auth_url = client.get("/api/auth/google/start?mode=link").json()["auth_url"]
+    state = parse_qs(urlparse(auth_url).query)["state"][0]
+    callback = client.get("/api/auth/google/callback", params={"code": "test", "state": state}, follow_redirects=False)
+    assert callback.status_code == 302
     assert client.get("/api/observability/summary", headers=PROXIED).status_code == 200
     assert client.post("/api/observability/reset", headers=PROXIED).status_code == 200
+    assert client.post("/api/auth/password", json={"password": "New-Example-5678"}).status_code == 204
+    assert client.post("/api/auth/logout").status_code == 204
+    assert client.post("/api/auth/login", json=credentials).status_code == 401
+    assert client.post("/api/auth/login", json={**credentials, "password": "New-Example-5678"}).status_code == 200
+    assert client.get("/api/observability/summary", headers=PROXIED).status_code == 200

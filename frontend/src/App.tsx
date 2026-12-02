@@ -71,12 +71,19 @@ export const App: React.FC = () => {
     const params = new URLSearchParams(window.location.search);
     return params.get('connect') === 'google' ? params.get('result') ?? 'google_error' : null;
   });
+  const [accountGoogleResult] = useState(() => new URLSearchParams(window.location.search).get('account_google'));
   const [activeView, setActiveView] = useState<NavView>(
-    tourStep ? ONBOARDING_VIEWS[tourStep] : googleResult ? 'connect' : 'dashboard',
+    accountGoogleResult ? 'profile' : tourStep ? ONBOARDING_VIEWS[tourStep] : googleResult ? 'connect' : 'dashboard',
   );
   useEffect(() => {
     if (googleResult) window.history.replaceState(window.history.state, '', window.location.pathname);
   }, [googleResult]);
+  useEffect(() => {
+    if (!accountGoogleResult) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('account_google');
+    window.history.replaceState(window.history.state, '', url);
+  }, [accountGoogleResult]);
   useEffect(() => {
     if (user && tourStep) sessionStorage.setItem(`roottrace-onboarding:${user.id}`, tourStep);
   }, [user, tourStep]);
@@ -736,6 +743,7 @@ export const App: React.FC = () => {
               ) : activeView === 'profile' ? (
                 <div className="flex-1 min-w-0 h-full">
                   <ProfileView
+                    accountGoogleResult={accountGoogleResult}
                     theme={theme}
                     totalRecords={totalRecords}
                     insights={insights}

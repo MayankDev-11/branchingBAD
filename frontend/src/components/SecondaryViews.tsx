@@ -22,6 +22,7 @@ import {
 import { api } from '../api';
 import { useAuth } from '../auth/AuthContext';
 import { GoogleHealthCard, useGoogleHealthStatus } from './GoogleHealthCard';
+import { AccountSignInCard } from './AccountSignInCard';
 import type { ImportSummary, InsightsResponse, ThemeMode } from '../types';
 
 export const THEME_OPTIONS: Array<{
@@ -88,13 +89,14 @@ const DownloadAccountData = () => (
 );
 
 export const ProfileView: React.FC<{
+  accountGoogleResult: string | null;
   theme: ThemeMode;
   totalRecords: number;
   insights: InsightsResponse | null;
   isDataConnected: boolean;
   onThemeChange: (t: ThemeMode) => void;
   onGoConnect: () => void;
-}> = ({ theme, totalRecords, insights, isDataConnected, onThemeChange, onGoConnect }) => {
+}> = ({ accountGoogleResult, theme, totalRecords, insights, isDataConnected, onThemeChange, onGoConnect }) => {
   const { user } = useAuth();
   const name = user?.full_name || 'RootTrace User';
   const initials = name
@@ -147,6 +149,8 @@ export const ProfileView: React.FC<{
         <ShieldCheck className="w-3.5 h-3.5" /> Raw Data Never Sent to AI
       </span>
     </div>
+
+    {user && !user.is_demo && <AccountSignInCard email={user.email} googleResult={accountGoogleResult} />}
 
     {/* Connected Account Details */}
     <div

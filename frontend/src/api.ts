@@ -202,7 +202,28 @@ let mockClockDaysAdvanced = 0;
 const customBranches: GraphBranch[] = [];
 const customBranchDetails: Record<string, BranchDetailResponse> = {};
 
+export interface AccountSignInMethods {
+  google_linked: boolean;
+  can_set_password: boolean;
+  has_password: boolean;
+}
+
 export const api = {
+  async getAccountSignInMethods(signal?: AbortSignal): Promise<AccountSignInMethods> {
+    const response = await apiFetch('/api/auth/methods', { signal });
+    if (!response.ok) throw new Error(await errorDetail(response, 'Could not load sign-in methods.'));
+    return response.json();
+  },
+
+  async setAccountPassword(password: string): Promise<void> {
+    const response = await apiFetch('/api/auth/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    if (!response.ok) throw new Error(await errorDetail(response, 'Could not save your password.'));
+  },
+
   accountExportUrl: `${API_BASE}/api/export/account`,
 
   async getGraph(): Promise<GraphResponse> {

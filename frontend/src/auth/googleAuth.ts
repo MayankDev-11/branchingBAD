@@ -2,7 +2,7 @@ export interface GoogleAuthStatus {
   configured: boolean;
 }
 
-export type GoogleAuthMode = 'signin' | 'signup';
+export type GoogleAuthMode = 'signin' | 'signup' | 'link';
 
 async function parseErrorDetail(res: Response, fallback: string): Promise<string> {
   try {
@@ -76,6 +76,10 @@ export function getGoogleAuthErrorMessage(code: string | null): string | null {
       return 'Google sign-in session expired. Please try again.';
     case 'unverified':
       return 'Your Google account must have a verified email address to sign in.';
+    case 'link_required':
+      return 'Sign in with email and password, then link Google from your Profile.';
+    case 'email_mismatch':
+      return 'Choose the Google account that uses the same email address as your RootTrace account.';
     case 'not_configured':
       return 'Google Sign-In is not configured yet. Add GOOGLE_AUTH_CLIENT_ID and GOOGLE_AUTH_CLIENT_SECRET to .env.';
     case 'exchange_failed':
