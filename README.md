@@ -3,21 +3,21 @@
 RootTrace turns wearable and phone health logs into honest, testable experiments on yourself. Python finds real changes in your data and decides every result. An AI only explains and ranks, and every claim it makes must cite real record IDs that Python has checked.
 
 > [!IMPORTANT]
-> **Built for the wHACKiest 2026 hackathon. It is not a medical product.**
-> - **The Judge Demo uses made-up data.** It is generated from a fixed seed (`seed=42`) for one demo user over 90 days (25 Aug – 22 Nov 2026). No real person's data is in this repo.
-> - **Real accounts start empty** and only ever see their own imports. Each account has its own private database schema.
+> **RootTrace is a personal health-pattern tool. It is not a medical product.**
+> - **Your data stays yours.** Create an account, import your own Apple Watch / Apple Health export (or Health Connect or Fitbit data), and RootTrace starts empty and builds only from what you bring. Every account has its own private database schema, and accounts never see each other's data.
 > - **Not medical advice.** RootTrace never diagnoses and never suggests medicines or doses. It shows personal patterns to test. Symptoms such as chest pain skip the AI and point to a doctor.
-> - **A public test deployment runs at https://roottrace.xyz** (one EC2 server, Caddy, PostgreSQL on Neon). Treat it as a test workspace, not a place for sensitive data.
-> - Some parts need your own keys (AI, voice, Google). The README says which.
+> - **Live at https://roottrace.xyz** (one EC2 server, Caddy, PostgreSQL on Neon).
+> - **No health data is stored in this repo.** Real exports, databases and `.env` files are git-ignored on purpose.
+> - Some features need your own keys (AI, voice, Google). The README says which.
 
 ---
 
 ## Contents
 
 - [What it does](#what-it-does)
-- [The demo story](#the-demo-story)
+- [How an investigation goes](#how-an-investigation-goes)
 - [Quick start](#quick-start)
-- [Try the demo](#try-the-demo)
+- [Your first session](#your-first-session)
 - [Features and their status](#features-and-their-status)
 - [How it works](#how-it-works)
 - [AI and privacy](#ai-and-privacy)
@@ -30,7 +30,6 @@ RootTrace turns wearable and phone health logs into honest, testable experiments
 - [Project layout](#project-layout)
 - [Tests](#tests)
 - [Team](#team)
-- [Hackathon timeline](#hackathon-timeline)
 
 ---
 
@@ -58,18 +57,18 @@ Around that core:
 
 Every number links back to the raw record behind it: value, time, device, source file and how it was normalised.
 
-## The demo story
+## How an investigation goes
 
-The generated data is built to tell this story, and every screen shows it:
+Nothing here is pre-loaded. It all comes from your own readings.
 
-| When | What happens |
+| Step | What happens |
 |---|---|
-| **Aug – Oct** | Normal life. An earlier investigation is already solved: **"Caffeine after 4 PM cuts my sleep by about 30 min"** (14-day experiment, supported). |
-| **3 Nov** | Sleep drops **47 minutes** (from a normal of 7h 06m to 6h 19m) and stays low, while late-night screen time rises. |
-| **7 Nov** | Branch: **"Why do I keep getting headaches?"** with 3 ranked explanations: short sleep (60%), low water (40%), screen light before bed (20%). One headache after a good night is kept as an honest counterexample. |
-| **12–13 Nov** | Experiment locked: **lights out by 11:30 PM** for 10 nights. Rule: sleep over 7 hours on at least 7 of 10 nights. |
-| **20 Nov** | The demo starts here: night 8 of 10, 88% adherence. |
-| **Replay** | Press **Run to experiment result**. Python decides the result: **supported**. Sleep stayed over 7 hours on 8 of 10 nights, and headache days fell from 5 to 0. |
+| **1. Import** | You upload an Apple Health export from your iPhone and Apple Watch (or connect Health Connect or Fitbit). Sleep, steps, heart rate, HRV and more land in your private schema. |
+| **2. Your normal** | Python works out your personal 30-day baseline for each metric. |
+| **3. A change is found** | If a metric really shifts, for example your sleep drops and stays lower, a change event appears on your timeline. |
+| **4. You ask why** | Click **Investigate this shift** or use **New Branch**. RootTrace scores competing explanations from your own records and keeps any counterexample. |
+| **5. You test it** | You pick an explanation. The plan and its success rule are locked before day 1, then you check in each day. |
+| **6. Python decides** | After enough real days, Python judges the result against the locked rule. The lesson joins your timeline as knowledge. |
 
 ## Quick start
 
@@ -125,7 +124,7 @@ uvicorn backend.main:app --reload --port 8000
 ```
 
 > [!NOTE]
-> Always run Uvicorn with a **single worker** (the default). The demo clock, the login rate limiter and the observability counters live in process memory.
+> Always run Uvicorn with a **single worker** (the default). The login rate limiter and the observability counters live in process memory.
 
 ### 3. Website, http://localhost:5173
 
@@ -137,7 +136,7 @@ npm run dev
 
 Open **http://localhost:5173**, not port 8000. The website forwards `/api` and `/metrics` to the backend, which keeps the sign-in cookie on one origin. Fonts are bundled, so it looks the same offline.
 
-The demo data is rebuilt from the seed the first time it is used, so every run starts from the same 20 Nov state.
+The app creates its schemas, tables and triggers on first start. A new account starts empty until you import data.
 
 ### Optional: AI, voice and Presidio
 
@@ -150,41 +149,41 @@ python -m spacy download en_core_web_sm            # needed for Bedrock scrubbin
 
 Then set `ROOTTRACE_AI_PROVIDER` (`bedrock`, the default, or `gemini`) and the matching keys in `.env`. Bedrock refuses to answer unless Presidio and its language model are installed.
 
-## Try the demo
+## Your first session
 
-1. On the landing page, click **Explore Judge Demo →**. It signs you in as the demo user, no password needed.
-2. **Dashboard:** the timeline with the 3 Nov sleep drop and the headache investigation. Click an evidence chip such as `sl_0071` to see its source record. Use **New Branch** to start your own investigation.
-3. **Investigations:** the explanations, the counts behind them, and the locked experiment.
-4. **Insights:** sleep against your normal range, sleep vs water, weekly screen time, evidence strength, and the experiment night by night.
-5. **History:** replay the whole timeline step by step with the → arrow key.
-6. **Ask:** try "Why do I keep getting headaches?", then open **What the AI saw**. Try "I have chest pain" to see the red-flag stop.
-7. **Experiment replay:** press **Run to experiment result** to finish the experiment and watch the branch turn into knowledge. Press **Reset replay** to go back to 20 Nov.
+1. **Sign up** at https://roottrace.xyz (or your local copy) with email and password, or **Continue with Google**. A short guided tour shows the main screens.
+2. **Import your data.** On an iPhone open Health → profile picture → **Export All Health Data**, then upload the file in **Data & help** (or at the end of the tour). Watch metrics such as heart rate, resting heart rate, HRV, active energy and exercise minutes come in with your sleep and steps.
+3. **Dashboard:** your timeline and any detected change events. Click an evidence chip to see the raw record behind a number: value, time, device and source file.
+4. **Insights:** charts that adapt to the metrics you actually have, with your normal range and the shifts that were found.
+5. **Ask or start a branch.** Ask a question in plain words or by voice. A question with a clear answer in your data is answered straight away. An open "why" question opens a branch. Open **What the AI saw** to see exactly what was sent.
+6. **Test an explanation.** Lock a plan, then answer the daily check-in. Experiments run on **real calendar days**: a comparison needs at least 7 days with at least 3 in each group, and a thin result says "not enough data yet".
+7. **Optional:** turn a supported finding into a habit branch, get the weekly report, or **Download my data**. **Delete all my health data** removes everything from your account.
 
-You can also create your own account with **New User** (or **Continue with Google** when configured). Passwords are hashed with Argon2id. A new account starts with no readings, shows a short guided tour, and invites you to import your own data.
+Passwords are hashed with Argon2id. Imports are stored only in your account.
 
 ## Features and their status
 
 | Area | Status |
 |---|---|
-| Landing page, sign-in, Judge Demo, Google sign-in (PKCE) | ✅ Works. Google sign-in needs your own OAuth client. |
+| Landing page, sign-up, sign-in, Google sign-in (PKCE) | ✅ Works. Google sign-in needs your own OAuth client. |
 | Timeline graph, change events, branches, knowledge | ✅ Works, on live backend data |
-| Investigation panel, locked experiments (database trigger), experiment replay | ✅ Works |
+| Investigation panel and locked experiments (database trigger) | ✅ Works |
 | Insights, Profile, Data & help, History replay | ✅ Works. Every number comes from the backend. |
-| Per-account private data (`rt_user_<hash>` schemas) | ✅ Works. Real accounts never see demo data. |
+| Per-account private data (`rt_user_<hash>` schemas) | ✅ Works. Accounts never see each other's data. |
 | Raw record view with provenance for every cited record | ✅ Works |
 | Apple Health import (upload box and command line, 18 metrics) | ✅ Works |
 | Android Health Connect and generic health-data import | ✅ Works (`.zip` with SQLite, CSV or JSON) |
-| Fitbit / Pixel Watch through the Google Health API | ✅ Built. Judge Demo uses a clearly labelled **simulated** Google. Real Google needs your OAuth client and has not been tested end to end against a real watch. |
+| Fitbit / Pixel Watch through the Google Health API | ✅ Built. Needs your Google OAuth client. Not yet tested end to end against a real Fitbit account on the hosted site. |
 | Ask: citations, "What the AI saw", red-flag gate, dropped-claim count | ✅ Works with Bedrock or Gemini keys; Python-only answers without them |
 | New Branch drafts (Claude on Bedrock, Gemini fallback), direct answers, resolve and dissolve | ✅ Works |
 | Habit branches (plain-language parser) and per-explanation experiment tracker | ✅ Works |
 | n8n Telegram reminders for habits | ✅ Built. Needs your n8n workflow and secret. |
-| Daily check-in tests on your branches | ✅ Works. Uses the real calendar, not the demo clock. |
+| Daily check-in tests on your branches | ✅ Works. Runs on real calendar days. |
 | Voice (ElevenLabs speech-to-text and narration) | ✅ Works with `ELEVENLABS_API_KEY`; the browser voice is the fallback |
 | Weekly report and Download my data ZIP | ✅ Works. The earlier Obsidian export was removed; Download my data is the only export. |
 | Observability dashboard and Prometheus `/metrics` | ✅ Works. Admin only. |
 | Bedrock Guardrails | Wired in code. Active only when the guardrail ID and version are set. |
-| Hosting | ✅ Live test deployment at https://roottrace.xyz: one EC2 server with Caddy and systemd ([`deploy/`](deploy/)), PostgreSQL on Neon. No other managed AWS services beyond Bedrock. |
+| Hosting | ✅ Live at https://roottrace.xyz: one EC2 server with Caddy and systemd ([`deploy/`](deploy/)), PostgreSQL on Neon. No other managed AWS services beyond Bedrock. |
 | Still to verify | Real Google sign-in and a real Google Health account have not been tested end to end on the hosted site |
 | Not built | Billing, teams and roles, lab-report upload |
 
@@ -208,7 +207,7 @@ flowchart LR
 |---|---|
 | Frontend | React 18, Vite, TypeScript, `@xyflow/react` (graph), Tailwind, Framer Motion, `lucide-react` |
 | Backend | FastAPI, PostgreSQL via psycopg2, pandas, `ruptures` (PELT), `defusedxml` (Apple Health parsing), `argon2-cffi` |
-| Database | PostgreSQL (local, or Neon when hosted). Schemas `rt_auth`, `rt_demo`, `rt_workspace`, `rt_connections`, `rt_audio` and one private `rt_user_<hash>` per account. Health tables: `source_records`, `observations`, `notes`, `change_events`, `branches`, `hypotheses`, `experiments`, `evidence`, `knowledge`. Triggers block edits to raw records and to locked experiment rules. |
+| Database | PostgreSQL (local, or Neon when hosted). Schemas `rt_auth`, `rt_workspace`, `rt_connections`, `rt_audio` and one private `rt_user_<hash>` per account. Health tables: `source_records`, `observations`, `notes`, `change_events`, `branches`, `hypotheses`, `experiments`, `evidence`, `knowledge`. Triggers block edits to raw records and to locked experiment rules. |
 | AI | Claude Sonnet 4.6 on Amazon Bedrock (`ap-southeast-2`, profile `au.anthropic.claude-sonnet-4-6`) with 6 read-only tools, Presidio scrubbing and Guardrails. Gemini (`gemini-3.5-flash-lite`) is the free-tier fallback. |
 | Voice | ElevenLabs `scribe_v3` (speech-to-text) and `eleven_v4_turbo` (narration) |
 | Hosting | Caddy and a single-worker systemd service on EC2 |
@@ -238,11 +237,11 @@ The AI **suggests**, Python **decides**, you **approve**.
 | Voice | the audio goes to ElevenLabs. A non-English transcript is scrubbed and translated by the AI provider after the red-flag check. |
 | Narration | scrubbed text goes to ElevenLabs |
 
-Scrubbing uses pattern rules (emails, phone numbers, ID numbers), your own name and email, and Microsoft Presidio. Voice falls back to the rules alone when Presidio is missing, so install it for anything beyond a demo. Real accounts read only their own schema, never demo data.
+Scrubbing uses pattern rules (emails, phone numbers, ID numbers), your own name and email, and Microsoft Presidio. Voice falls back to the rules alone when Presidio is missing, so install it for real use. Each account reads only its own schema.
 
 ## Bringing in your own data
 
-Imports go into **your account's private schema**, never the demo. Missing metrics stay empty rather than invented. Change detection runs after each import, and Data & help, Insights and the graph refresh straight away.
+Imports go into **your account's private schema**. Missing metrics stay empty rather than invented. Change detection runs after each import, and Data & help, Insights and the graph refresh straight away.
 
 **Apple Health** (iPhone: Health → profile picture → **Export All Health Data**). Use the upload box on **Data & help**, or the command line:
 
@@ -256,7 +255,7 @@ It imports 18 metrics (sleep, lights out, steps, water, caffeine, headache, acti
 
 **Fitbit / Pixel Watch (Google Health API).** The old Fitbit Web API was switched off on 2 Nov 2026. RootTrace now reads the last 90 days of sleep, activity (steps, distance, active energy, active minutes) and health metrics (heart rate, resting heart rate, HRV), read-only. Tokens are stored encrypted and **Disconnect** revokes them. Disconnecting with "delete data" removes only the Google rows and keeps your Apple Health records.
 
-Judge Demo needs no setup: its **Connect** goes to a **simulated** sign-in page served by our own backend and imports 90 days of made-up Fitbit data. Every other account uses real Google:
+Connecting uses the real Google sign-in. One-time setup:
 
 1. In the [Google Cloud console](https://console.cloud.google.com), create a project and enable the **Google Health API**.
 2. **Google Auth Platform**: set the app name, choose **External** and **Testing**, add every user's Gmail under **Test users**, and add the scopes `googlehealth.sleep.readonly`, `googlehealth.activity_and_fitness.readonly` and `googlehealth.health_metrics_and_measurements.readonly`.
@@ -284,7 +283,7 @@ A live view of how the API behaves: request rate, errors, latency, slowest route
 
 ## Hosting
 
-The public test deployment at **https://roottrace.xyz** runs on one EC2 server with PostgreSQL on Neon. It started in a fresh schema namespace (`ROOTTRACE_SCHEMA_PREFIX`) with zero regular accounts, and the previous namespace was kept for rollback. Hosted smoke checks passed for the landing and health pages, the `www` redirect, policy pages, the Google sign-in redirect, a secure Judge Demo session, Graph, Insights, protected metrics and live telemetry. [`deploy/`](deploy/) holds the files for a single Ubuntu server: a Caddy config that serves `frontend/dist` and proxies `/api/*`, `/health` and `/metrics` to the backend, and a systemd unit that runs Uvicorn with one worker.
+The site at **https://roottrace.xyz** runs on one EC2 server with PostgreSQL on Neon. It started in a fresh schema namespace (`ROOTTRACE_SCHEMA_PREFIX`), and the previous namespace was kept for rollback. Hosted smoke checks passed for the landing and health pages, the `www` redirect, policy pages, the Google sign-in redirect, a secure signed-in session, Graph, Insights, protected metrics and live telemetry. [`deploy/`](deploy/) holds the files for a single Ubuntu server: a Caddy config that serves `frontend/dist` and proxies `/api/*`, `/health` and `/metrics` to the backend, and a systemd unit that runs Uvicorn with one worker.
 
 ```bash
 cd frontend && npm install && npm run build      # produces frontend/dist
@@ -293,7 +292,7 @@ sudo systemctl enable --now roottrace
 ```
 
 Checklist:
-- **One Uvicorn worker.** More workers split the demo clock, rate limiter and telemetry.
+- **One Uvicorn worker.** More workers split the rate limiter and telemetry.
 - **Same origin.** Serve the site and `/api` from one domain so the `HttpOnly` session cookie works. If you split domains, set `FRONTEND_ORIGINS`, `ROOTTRACE_COOKIE_SAMESITE` and `ROOTTRACE_COOKIE_SECURE`, or add an `/api/:path*` rewrite (see `frontend/vercel.json`).
 - **Do not buffer** `/api/observability/stream`. The backend already sends `X-Accel-Buffering: no`; Caddy honours it. Behind Nginx also keep `proxy_http_version 1.1` and a long `proxy_read_timeout`.
 - **Set the observability variables** (above), plus `ENV=production`.
@@ -308,12 +307,11 @@ All `/api/*` data routes need the sign-in cookie. Exact response shapes are in [
 
 | Route | What it does |
 |---|---|
-| `POST /api/auth/register` · `/login` · `/logout` · `/demo` · `GET /api/auth/me` · `/api/auth/google/*` | Sign-in (`/demo` logs in the demo user) |
+| `POST /api/auth/register` · `/login` · `/logout` · `GET /api/auth/me` · `/api/auth/google/*` | Sign-up and sign-in |
 | `GET /api/graph` | Timeline trunk, change events, branches, knowledge |
 | `GET /api/branches/{id}` | One investigation: question, ranked explanations, experiment, evidence |
 | `GET /api/records/{id}` | One raw record with its source and how it was normalised |
 | `POST /api/experiments/{id}/lock` | Lock an experiment's success rule (enforced by a database trigger) |
-| `POST /api/demo/advance` · `/api/demo/reset` | Judge Demo only: run the experiment replay, or go back to 20 Nov |
 | `GET /api/insights` | Every number for Insights, Profile and Data & help |
 | `POST /api/import/apple-health` · `/api/import/health-data` | Import an Apple Health export, or Apple / Health Connect files |
 | `POST /api/ask` | Cited AI answer with `red_flag`, `hypotheses`, `dropped_claims`, `sent_to_ai` |
@@ -324,7 +322,7 @@ All `/api/*` data routes need the sign-in cookie. Exact response shapes are in [
 | `GET /api/report/weekly` · `/api/report/weekly/audio/{id}` · `GET /api/export/account` | Cited weekly report with audio, and the account ZIP |
 | `GET /api/voice/presets` · `POST /api/voice/synthesize` · `/api/voice/transcribe` | ElevenLabs narration and transcription |
 | `GET /api/connect/google/status` · `/start` · `/callback` · `POST /sync` · `/disconnect` | Fitbit / Pixel Watch through the Google Health API |
-| `DELETE /api/account/data` | Wipe all of a real account's data (not available for Judge Demo) |
+| `DELETE /api/account/data` | Wipe all of your account's data |
 | `GET /api/observability/summary` · `/stream` · `POST /reset` · `GET /metrics` | Admin-only telemetry |
 | `GET /health` | Liveness check |
 
@@ -351,7 +349,6 @@ Put these in a git-ignored `.env` at the repo root. Never commit values or paste
 | `ROOTTRACE_TOKEN_KEY` · `ROOTTRACE_TOKEN_KEY_FILE` | Encryption key for stored Google tokens (default: a key file under `data/secrets/`) |
 | `ROOTTRACE_N8N_SECRET` · `N8N_NUDGE_WEBHOOK_URL` | Habit reminders through n8n |
 | `ROOTTRACE_ADMIN_EMAILS` · `ROOTTRACE_OBSERVABILITY_TOKEN` | Who may open observability |
-| `ROOTTRACE_CAFFEINE_PRESENTATION` | `1` shows only the caffeine investigation (Judge Demo). Leave unset normally. |
 
 ## Rules that keep it honest
 
@@ -362,7 +359,7 @@ Put these in a git-ignored `.env` at the repo root. Never commit values or paste
 5. **Observations are never edited.** A bad reading is excluded with a reason. A database trigger enforces this.
 6. **A locked success rule never changes.** Also enforced by a database trigger.
 7. **No diagnoses, no medicines, no doses.** With thin data it says "not enough data yet".
-8. **Only generated demo data goes in the repo.**
+8. **No real health data goes in the repo.** Exports, databases and `.env` files are git-ignored.
 9. **Every number on screen comes from Python**, never written by hand or by the model.
 
 ## Project layout
@@ -371,9 +368,9 @@ Put these in a git-ignored `.env` at the repo root. Never commit values or paste
 backend/
   main.py              FastAPI app, CORS, middleware, mounts every router
   auth/                sign-in: Argon2id passwords, Google PKCE, sessions, rate limiting
-  data/                schema, demo generator, queries, importers (Apple, universal), migrations
+  data/                schema, queries, importers (Apple, universal), migrations
   analysis/            baselines, change detection, pattern finder, experiments
-  routes/              graph, branches and records, experiments and demo clock, insights
+  routes/              graph, branches and records, experiments, insights
   ai/                  Ask, Bedrock and Gemini clients, evidence tools, direct Q&A, citation checks
   privacy/             red-flag gate and scrubbing
   integrations/        branches, drafts, check-in tests, habits, voice, weekly report, export, Google Health
@@ -386,7 +383,7 @@ frontend/
   src/observability/   live telemetry dashboard
   tests/               unit tests for graph layout, evidence and habit parsing
 contracts/             API contract and sample JSON, the source of truth for shapes
-deploy/                Caddy and systemd files for the hosted demo
+deploy/                Caddy and systemd files for the hosted site
 docs/                  investor deck and evidence
 whackiest/             commit-message and README automation (see below)
 CONTEXT.md             full project context and team rules
@@ -409,17 +406,9 @@ Backend tests mock Bedrock, Gemini, ElevenLabs and n8n, so they never call paid 
 | Who | Area |
 |---|---|
 | **Satwik** | Frontend: landing page, sign-in, graph, every screen |
-| **Parikshit** | Data, analysis and API routes: PostgreSQL schema and triggers, demo data, change detection, experiments, importers, hosting and observability |
+| **Parikshit** | Data, analysis and API routes: PostgreSQL schema and triggers, change detection, experiments, importers, hosting and observability |
 | **Mayank** | AI, privacy and integrations: Bedrock, Presidio, citation checking, ElevenLabs, habits, account export |
-| **Presenter** | Pitch deck, video, demo script, Q&A |
-
-## Hackathon timeline
-
-| Date | Milestone |
-|---|---|
-| 24 Nov | Round 1 submission (deck, repo, video) |
-| 25–27 Nov | Final demo polish, live pitch |
-| 1–2 Dec | 24-hour hack day: per-account data, real imports, investigation flow with direct answers, AI with provenance, privacy layer, voice, Google Health, account export, observability and hosting |
+| **Presenter** | Pitch deck, video, Q&A |
 
 <!-- whackiest:auto-section:start -->
 ## Automated Project Profile & Developer Workflow
@@ -447,4 +436,4 @@ Backend tests mock Bedrock, Gemini, ElevenLabs and n8n, so they never call paid 
 
 ---
 
-<sub>Made for wHACKiest 2026. Demo data only. Not medical advice.</sub>
+<sub>Built at wHACKiest 2026. Not medical advice.</sub>
