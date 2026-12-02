@@ -21,11 +21,8 @@ export.xml
 export_cda.xml
 apple_health_export/
 
-# team notes in notes/ are shared; media and personal pages stay local
-notes/recordings/
-notes/screenshots/
-notes/private/
-notes/User - *.md
+# Keep the Obsidian vault local.
+/notes/
 .obsidian/
 
 # frontend
