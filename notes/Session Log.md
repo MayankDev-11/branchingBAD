@@ -121,3 +121,29 @@ Proposed tests use the structured factor and outcome questions for Bedrock and s
 ## Pre-pull UI restoration
 
 Restored the saved investigation, graph and replay UI to the pre-pull branch.
+
+
+## 2026-12-02 Direct Claude Q&A, Branch Preflight & `workspace_knowledge` Context (`feat/direct-claude-qa`)
+- Built `backend/ai/direct_qa.py` covering all 21 tracked metrics (including Watch-only exports) for 6 direct question types (factor-vs-outcome comparisons, readings/averages/totals, extremes, trends, change events, overview) and honest missing-data responses listing what is actually tracked + clickable suggested questions.
+- Added `POST /api/branches/preflight` and intercepted `+ New Branch` investigation submissions in `App.tsx` / `InvestigationPanel.tsx` so direct or unlogged-metric questions answer cleanly in the Ask drawer instead of creating dead branches (`"Create Branch anyway →"` still available).
+- Extended `backend/integrations/knowledge_store.py` (`remember_direct_answer`, `LEFT JOIN` in `resolution_context`, `recent_knowledge_context`) and `backend/ai/evidence.py` (`prior_knowledge` tool + dynamic `recent_summary` / `personal_baseline`) so verified direct Claude answers are persisted in `workspace_knowledge` and recalled in future Bedrock calls.
+- Verified with `test_direct_qa.py` (including mocked Bedrock Converse + `workspace_knowledge` deduplication & recall), `test_knowledge.py`, `test_bedrock_drafts.py`, `test_features.py` (**39/39** pass) and frontend **33/33** tests + `tsc -b` + `vite build`.
+
+## 2026-12-02 Investor deck revision and Bedrock cost audit
+- Deck lives in `docs/investor-deck/` (`index.html`, `appendix.html`, `evidence/`). The deck and its synthetic benchmark evidence are in the release branch.
+- Verified the running AI config: Claude Sonnet 4.6, profile `au.anthropic.claude-sonnet-4-6`, region `ap-southeast-2`. CONTEXT.md, AGENTS.md and README.md still said Haiku 4.5 / Mumbai; corrected.
+- No token-usage logging, no prompt caching and no batch calls exist in the code. Ran a synthetic benchmark (8 Asks, 4 branch drafts, generated demo data only) through the real code: about 0.89 INR per call; Pro 55 calls about 49.08 INR vs the earlier 41.07 estimate. Haiku 4.5 on the AU profile measured at about 0.30 INR per call (quality not compared).
+- One Ask makes 3 Bedrock calls and a new-branch draft makes 2, so the plan's "55 calls" is roughly 18 Asks a month. Decide what "call" means and add fair-use caps.
+- No billing, seat, organisation or role code exists; Teams is planned. Account export exists, deletion does not.
+- All six features (locked criteria, baselines, branching UI, Apple Health import, citation checks, privacy scrubbing) are marked Working in the deck. Working does not mean validated or legally certified.
+
+## 2026-12-02 Brownie Challenge 3 and EC2 hosting
+- Added the Observability dashboard, summary API, live event stream, protected Reset, and Prometheus metrics. Production access requires an operator session or the scrape token. Telemetry uses route templates and hashes device labels.
+- Verified 49 focused backend tests, 33 frontend tests, the production frontend build, and a live local Uvicorn smoke test covering demo cookies, Graph, Insights, stream updates, metrics, authorization and reset. Provider tests use mocks.
+- Installed and validated the EC2 one-worker service and Caddy proxy config. Provisioned a restricted production environment and a fresh Neon schema prefix for first-run testing. See [[Observability]].
+
+## 2026-12-02 Universal Habit Parser & Per-Hypothesis Tracker (`feat/universal-habit-parser-and-hypothesis-tracker`, Satwik)
+- Added zero-dependency `frontend/src/utils/habitIntentParser.ts` (`parseHabitIntent`) supporting arbitrary natural-language habit goals, freeform units (`1–32` chars sanitized in `backend/integrations/habits.py`), clock/daypart time extraction, weekday/frequency spreads, negative cutoffs, and strictly optional biometric auto-verify linking (`steps`, `exercise_min`, `distance_km`, `water_ml`, `caffeine_pm`, `sleep_min`, `screen_late_min`), plus 12 new unit tests in `frontend/tests/habitIntentParser.test.ts`.
+- Upgraded `NewBranchModal.tsx` with live auto-parsed pill strip, `dirtyFields` protection, `Re-parse from text`, ElevenLabs voice habit hydration, freeform unit input, clearable biometric metrics, and `provenanceSummary` banner; updated `HabitPanel.tsx` unit selector and empty `monitored_metrics` handling.
+- Added `frontend/src/components/panel/HypothesisExperimentTracker.tsx` embedded inside every `HypothesisCard` in `InvestigationPanel.tsx` covering all 4 lifecycle states (Untested + Protocol Lock Card, Active Dual-Arm Progress + Daily Evidence Matrix + One-Tap Check-In Studio, Concluded Not Supported/Insufficient/Cancelled with sprout lock, and Experiment Succeeded -> `Sprout Habit Branch →` with duplicate habit detection in `App.tsx`). Removed premature branch-level promotion from untested investigations.
+- Verified: `23/23` frontend unit tests (`habitIntentParser.test.ts` + `evidenceMeta.test.ts` + `layoutEngine.test.ts`), `tsc --noEmit`, `tsc -b && vite build`, and `19/19` backend PostgreSQL tests (`test_habits.py`, `test_workspace_tests.py`, `test_workspace_branches.py`).

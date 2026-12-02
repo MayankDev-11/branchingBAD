@@ -1,5 +1,5 @@
 export type ThemeMode = 'slate-pro' | 'teal' | 'warm-neuro' | 'lab-ivory' | 'ppt-light';
-export type NavView = 'dashboard' | 'investigations' | 'insights' | 'history' | 'profile' | 'privacy' | 'connect';
+export type NavView = 'dashboard' | 'investigations' | 'insights' | 'history' | 'profile' | 'observability' | 'privacy' | 'connect';
 
 export interface TrunkDay {
   date: string;
@@ -364,6 +364,9 @@ export interface GoogleHealthStatus {
 // POST /api/import/apple-health
 export interface ImportSummary {
   source_file: string;
+  source_type?: 'apple_health' | 'health_connect' | 'csv' | string;
+  import_mode?: 'initial' | 'merged' | 'replaced' | string;
+  import_reason?: string;
   records_read: number;
   records_used: number;
   records_skipped: number;
@@ -381,6 +384,16 @@ export interface AskResponse {
   hypotheses: BranchHypothesis[];
   dropped_claims: number;
   sent_to_ai: string;
+}
+
+export interface BranchPreflightResponse {
+  mode: 'direct_answer' | 'missing_data' | 'investigate';
+  kind: string | null;
+  reason: string;
+  answer: AskResponse | null;
+  available_metrics: Array<{ metric: string; title: string; days: number }>;
+  suggested_questions: string[];
+  missing_metrics: string[];
 }
 
 export type VoicePresetKey = 'sarah' | 'laura' | 'george' | 'charlie';

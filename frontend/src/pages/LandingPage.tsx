@@ -707,20 +707,26 @@ export const LandingPage: React.FC = () => {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="rl-mono text-[12px] font-semibold" style={{ color: 'var(--rl-ink-primary)' }}>
-              RootTrace · Local-First Health Intelligence
+              RootTrace · Personal Health Intelligence
             </div>
             <p className="text-[12.5px]" style={{ color: 'var(--rl-ink-muted)' }}>
-              Your raw health records remain local; external AI calls receive scrubbed summaries only.
+              RootTrace stores health records in your account workspace and uses redacted questions and selected evidence for AI assistance.
             </p>
           </div>
-          <div className="flex items-center gap-4 text-[13px] font-medium">
+          <nav aria-label="Footer" className="flex flex-wrap items-center gap-4 text-[13px] font-medium">
+            <a href="/privacy.html" style={{ color: 'var(--rl-ink-secondary)' }} className="hover:underline">
+              Privacy Policy
+            </a>
+            <a href="/terms.html" style={{ color: 'var(--rl-ink-secondary)' }} className="hover:underline">
+              Terms of Service
+            </a>
             <Link onClick={openAccount} to="/auth?mode=signin" style={{ color: 'var(--rl-ink-secondary)' }} className="hover:underline">
               Sign In
             </Link>
             <Link onClick={openAccount} to="/auth?mode=signup" style={{ color: 'var(--rl-accent-primary)' }} className="hover:underline">
               New User
             </Link>
-          </div>
+          </nav>
         </div>
       </footer>
     </div>

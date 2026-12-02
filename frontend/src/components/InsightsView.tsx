@@ -523,7 +523,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
             : 'None yet',
           sub: latestMetricShift?.change_event
             ? `${latestMetricShift.change_event.label} from ${shortDate(latestMetricShift.change_event.date)}`
-            : 'Import 14+ days for PELT change detection',
+            : 'Import 14+ days for change-point detection',
           accent: 'var(--change)',
           rec: latestMetricShift?.change_event?.record_ids[0],
         },
@@ -533,7 +533,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
           value: `${metricSeries.length} Metrics`,
           sub: metricSeries.length
             ? metricSeries.slice(0, 3).map((s) => s.title).join(' · ') + (metricSeries.length > 3 ? ` +${metricSeries.length - 3}` : '')
-            : 'Upload Apple Health or connect Google Health',
+            : 'Import health data or connect Google Health',
           accent: 'var(--ok)',
           rec: metricSeries[0]?.latest.record_id,
         },
@@ -570,7 +570,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
       feed.push({
         id: shift.change_event_id,
         type: 'change',
-        badge: 'CHANGE POINT · PELT',
+        badge: 'CHANGE POINT · PELT + MAD',
         color: 'var(--change)',
         title: `Sleep dropped ${Math.abs(shift.delta_min)} min starting ${shortDate(shift.date)}`,
         detail: `Median ${hm(shift.before_median_min)} over the ${shift.baseline_days ?? 30} days before, ${hm(
@@ -635,7 +635,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
       <div className="flex flex-col items-center gap-4 text-center">
         <div className="w-fit max-w-full px-2">
           <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-branchOpen">
-            Deterministic Python Analytics · As of {shortDate(insights.as_of)}
+            Python Analytics · PELT + MAD · As of {shortDate(insights.as_of)}
           </div>
           <h1 data-onboarding-target="insights" className="mt-1 font-serif text-[28px] text-t1 leading-tight">
             Personal Health Insights &amp; Evidence Charts
@@ -702,8 +702,8 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
         >
           <div className="font-mono text-[10.5px] uppercase tracking-wider text-branchOpen">No health signals imported yet</div>
           <p className="text-[13px] text-t2 max-w-lg mx-auto">
-            Upload your Apple Health export or connect Fitbit / Pixel Watch in <strong>Data &amp; help</strong> to plot
-            steps, heart rate, HRV, active energy, sleep, and PELT change points here.
+            Import Apple Health, Health Connect, or CSV — or connect Fitbit / Pixel Watch in <strong>Data &amp; help</strong> to plot
+            steps, heart rate, HRV, active energy, sleep, and detected shifts here.
           </p>
         </div>
       )}
@@ -719,7 +719,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ insights, graph, onO
             <div>
               <div className="flex items-center gap-2 font-mono text-[10px] text-branchOpen">
                 <TrendingDown className="w-3.5 h-3.5 text-change" />
-                <span>RUPTURES PELT CHANGE-POINT DETECTION</span>
+                <span>PYTHON ANALYTICS · PELT + MAD</span>
               </div>
               <h2 className="mt-1 text-[16px] font-semibold text-t1">
                 Sleep, last {days.length} days, vs your normal range

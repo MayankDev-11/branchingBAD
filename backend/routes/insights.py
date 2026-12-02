@@ -26,7 +26,7 @@ from backend.analysis.insights import build_insights
 from backend.auth.dependencies import CurrentUser, get_current_user
 from backend.data import db
 from backend.data.db import connect, user_health_store
-from backend.data.import_apple_health import import_export
+from backend.data.import_universal import ImportMode, import_health_file
 from backend.data.store import health_connection
 
 router = APIRouter(prefix="/api", tags=["insights"])
@@ -65,27 +65,32 @@ def get_insights(user: CurrentUser = Depends(get_current_user)) -> dict:
         return build_insights(conn, clock, range_start)
 
 
-def _import(path: Path, user_id: str) -> dict:
+def _import(path: Path, user_id: str, filename: str, mode: ImportMode = "auto") -> dict:
     with _IMPORT_LOCK:
         conn = connect(user_health_store(user_id))
         try:
-            summary = import_export(conn, path)
-            if summary.last_date:
-                refresh_change_events(conn, date.fromisoformat(summary.last_date))
+            summary = import_health_file(conn, path, filename, mode=mode)
+            if summary.get("last_date"):
+                refresh_change_events(conn, date.fromisoformat(summary["last_date"]))
             conn.commit()
-            return asdict(summary)
+            return summary
         finally:
             conn.close()
 
 
-@router.post("/import/apple-health")
-async def import_apple_health(request: Request, user: CurrentUser = Depends(get_current_user), filename: str = "export.zip") -> dict:
-    """Body: the raw bytes of export.zip or export.xml (not multipart). ?filename= gives the type."""
+async def _handle_health_upload(
+    request: Request,
+    user: CurrentUser,
+    filename: str,
+    allowed_suffixes: tuple[str, ...],
+    invalid_message: str,
+    mode: ImportMode = "auto",
+) -> dict:
     suffix = Path(filename).suffix.lower()
-    if suffix not in (".zip", ".xml"):
-        raise HTTPException(400, "Upload export.zip or export.xml from the Health app")
+    if suffix not in allowed_suffixes:
+        raise HTTPException(400, invalid_message)
     tmp_dir = Path(tempfile.mkdtemp(prefix="roottrace_import_"))
-    path = tmp_dir / f"export{suffix}"
+    path = tmp_dir / f"upload{suffix}"
     try:
         size = 0
         with open(path, "wb") as fh:
@@ -97,7 +102,7 @@ async def import_apple_health(request: Request, user: CurrentUser = Depends(get_
         if size == 0:
             raise HTTPException(400, "The file is empty")
         try:
-            summary = await run_in_threadpool(_import, path, user.id)
+            summary = await run_in_threadpool(_import, path, user.id, filename, mode)
         except (ValueError, zipfile.BadZipFile, ParseError, DefusedXmlException) as exc:
             raise HTTPException(400, f"Could not read this export: {exc}") from exc
         except Exception:
@@ -106,6 +111,42 @@ async def import_apple_health(request: Request, user: CurrentUser = Depends(get_
         return summary
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+@router.post("/import/apple-health")
+async def import_apple_health(
+    request: Request,
+    user: CurrentUser = Depends(get_current_user),
+    filename: str = "export.zip",
+    mode: ImportMode = "auto",
+) -> dict:
+    """Body: the raw bytes of export.zip or export.xml (not multipart). ?filename= gives the type."""
+    return await _handle_health_upload(
+        request,
+        user,
+        filename,
+        (".zip", ".xml"),
+        "Upload export.zip or export.xml from the Health app",
+        mode=mode,
+    )
+
+
+@router.post("/import/health-data")
+async def import_health_data(
+    request: Request,
+    user: CurrentUser = Depends(get_current_user),
+    filename: str = "export.zip",
+    mode: ImportMode = "auto",
+) -> dict:
+    """Universal health import: Apple Health (.xml/.zip), Android Health Connect (.zip), or Generic CSV (.csv)."""
+    return await _handle_health_upload(
+        request,
+        user,
+        filename,
+        (".zip", ".xml", ".csv"),
+        "Upload an Apple Health (.xml/.zip), Android Health Connect (.zip), or generic .csv file",
+        mode=mode,
+    )
 
 
 def _existing_tables(conn, names: tuple[str, ...]) -> set[str]:

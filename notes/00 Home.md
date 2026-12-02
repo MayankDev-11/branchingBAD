@@ -1,6 +1,6 @@
 ---
 tags: [roottrace, index]
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 # RootTrace notes: start here
 
@@ -31,6 +31,7 @@ Python computes everything; the AI only explains or ranks, and must cite record 
 - [[Analysis Algorithms]]: baselines, change detection, patterns, experiments
 - [[Demo Story and Numbers]]: the exact data and numbers the demo shows
 - [[API Routes and Contract]]: routes and shapes
+- [[Observability]]: Brownie Challenge 3 telemetry, operator access, and the EC2 deployment
 - [[Mayank AI Integration]]: Ask, privacy, how the AI is used
 - [[Frontend and Login]]: the UI, landing page, sign-in
 - [[Apple Health Importer]]: importing a real iPhone export

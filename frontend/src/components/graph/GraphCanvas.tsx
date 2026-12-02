@@ -11,7 +11,7 @@ import {
   type Edge,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { AlertTriangle, Clock, FileSearch, GitBranch, Mic, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Clock, FileSearch, GitBranch, Mic, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import type { BranchAction, BranchDetailResponse, BranchHypothesis, ChangeEvent, GraphResponse, InsightsResponse } from '../../types';
 import { buildTimelineScale, MIN_GRAPH_ZOOM, TRUNK_Y, viewportForBranch, type LocalRect } from './graphMath';
 import { computeBranchLayout, computeResolutionPositions, customBranchBounds } from './layoutEngine';
@@ -215,6 +215,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 }) => {
   const [showEvidenceNodes, setShowEvidenceNodes] = useState(true);
   const [showSharedMycelium, setShowSharedMycelium] = useState(false);
+  const [showHealthChanges, setShowHealthChanges] = useState(false);
   const flowContainerRef = useRef<HTMLDivElement | null>(null);
   const [spotlightIds, setSpotlightIds] = useState<string[]>([]);
   const [activeChangeEvent, setActiveChangeEvent] = useState<ChangeEvent | null>(null);
@@ -796,8 +797,8 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         style={{ background: 'radial-gradient(ellipse at center, var(--ambient-glow), transparent 72%)' }}
       />
 
-      {/* Single Clean Canvas Action Row */}
-      <div className="absolute top-3.5 left-5 right-5 z-10 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+      {/* Single Clean Canvas Action Row: Left = Evidence toggles, Right = New Branch + Speak, with Health Changes tucked right below */}
+      <div className="absolute top-3.5 left-5 right-5 z-10 flex items-start justify-between gap-2 pointer-events-none">
         <div className="flex flex-wrap items-center gap-2 pointer-events-auto">
           {[
             {
@@ -835,58 +836,80 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2 pointer-events-auto">
-          <button
-            type="button"
-            onClick={() => onOpenNewBranch('manual')}
-            data-onboarding-target="investigate"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11.5px] font-semibold transition-all hover:opacity-90"
-            style={{ backgroundColor: 'var(--trunk)', color: 'var(--btn-ink)' }}
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Branch</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onOpenNewBranch('voice')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11.5px] font-semibold text-t1 transition-all hover:opacity-90"
-            style={{
-              backgroundColor: 'var(--s2)',
-              border: '1px solid var(--branch-open)',
-            }}
-          >
-            <Mic className="w-3.5 h-3.5 text-branchOpen" />
-            <span>Speak (ElevenLabs)</span>
-          </button>
+        <div className="flex flex-col items-end gap-2 max-w-[65%] pointer-events-none">
+          <div className="flex items-center gap-2 pointer-events-auto">
+            <button
+              type="button"
+              onClick={() => onOpenNewBranch('manual')}
+              data-onboarding-target="investigate"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11.5px] font-semibold transition-all hover:opacity-90"
+              style={{ backgroundColor: 'var(--trunk)', color: 'var(--btn-ink)' }}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>New Branch</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenNewBranch('voice')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11.5px] font-semibold text-t1 transition-all hover:opacity-90"
+              style={{
+                backgroundColor: 'var(--s2)',
+                border: '1px solid var(--branch-open)',
+              }}
+            >
+              <Mic className="w-3.5 h-3.5 text-branchOpen" />
+              <span>Speak (ElevenLabs)</span>
+            </button>
+          </div>
+          {!isDemo && chronologicalEvents.length > 0 && (
+            <section
+              aria-label="Health change timeline"
+              className="pointer-events-auto flex w-fit max-w-full items-center gap-2 rounded-xl border border-border bg-s1 px-2.5 py-1.5"
+            >
+              <button
+                type="button"
+                aria-expanded={showHealthChanges}
+                aria-controls="health-change-dates-list"
+                onClick={() => setShowHealthChanges((prev) => !prev)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold text-t1 transition-colors hover:bg-s2"
+              >
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-change" />
+                <span>Health Changes</span>
+                <span className="rounded-full bg-s2 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-t3">
+                  {chronologicalEvents.length}
+                </span>
+                <ChevronRight
+                  className={`h-3 w-3 text-t3 transition-transform duration-150 ${showHealthChanges ? 'rotate-180' : ''}`}
+                />
+              </button>
+              {showHealthChanges && (
+                <ol
+                  id="health-change-dates-list"
+                  className="flex min-w-0 items-center gap-1 overflow-x-auto border-l border-border pl-2"
+                >
+                  {chronologicalEvents.map((event) => {
+                    const label = `${event.date} · ${event.label}`;
+                    return (
+                      <li key={event.id} className="shrink-0">
+                        <button
+                          type="button"
+                          title={label}
+                          aria-label={label}
+                          aria-haspopup="dialog"
+                          onClick={() => setActiveChangeEvent(event)}
+                          className="flex min-h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-[10.5px] text-t2 hover:bg-s2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-change"
+                        >
+                          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-change" />
+                          <time dateTime={event.date}>{shortDate(event.date)}</time>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </section>
+          )}
         </div>
-        {!isDemo && chronologicalEvents.length > 0 && (
-          <section
-            aria-label="Health change timeline"
-            className="pointer-events-auto flex w-fit max-w-full items-center gap-3 rounded-xl border border-border bg-s1 px-3 py-1.5"
-          >
-            <span className="shrink-0 text-[10.5px] font-semibold text-t2">Health changes</span>
-            <ol className="flex min-w-0 items-center gap-1 overflow-x-auto">
-              {chronologicalEvents.map((event) => {
-                const label = `${event.date} · ${event.label}`;
-                return (
-                  <li key={event.id} className="shrink-0">
-                    <button
-                      type="button"
-                      title={label}
-                      aria-label={label}
-                      aria-haspopup="dialog"
-                      onClick={() => setActiveChangeEvent(event)}
-                      className="flex min-h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-[10.5px] text-t2 hover:bg-s2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-change"
-                    >
-                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-change" />
-                      <time dateTime={event.date}>{shortDate(event.date)}</time>
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
-          </section>
-        )}
       </div>
 
       <ReactFlowProvider>
@@ -941,7 +964,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
                   : activeChangeEvent.label}
               </h3>
               <p className="mt-0.5 text-[11.5px] text-t3">
-                Detected by PELT on {shortDate(activeChangeEvent.date)}. Start an investigation or inspect the source reading.
+                Detected by Python analytics (PELT + MAD) on {shortDate(activeChangeEvent.date)}. Start an investigation or inspect the source reading.
               </p>
             </div>
             <button

@@ -311,7 +311,7 @@ body {
   flex: none;
   justify-content: space-between;
   align-items: center;
-  width: 2.25rem;
+  width: 2.5rem;
   height: 1.25rem;
   color: var(--trunk);
 }
@@ -319,27 +319,37 @@ body {
 .branch-submit-animation::before {
   content: '';
   position: absolute;
-  inset: calc(50% - 1px) 3px auto;
+  inset: calc(50% - 1px) 4px auto;
   height: 2px;
   background: currentColor;
-  opacity: 0.3;
+  opacity: 0.24;
 }
 
 .branch-submit-animation span {
   position: relative;
+  z-index: 1;
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: currentColor;
-  animation: branchSubmitPulse 1.15s ease-in-out infinite both;
+  will-change: transform, opacity;
+  animation: branchSubmitPulse 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite both;
 }
 
-.branch-submit-animation span:nth-child(2) { animation-delay: 140ms; }
-.branch-submit-animation span:nth-child(3) { animation-delay: 280ms; }
+.branch-submit-animation span:nth-child(2) { animation-delay: 220ms; }
+.branch-submit-animation span:nth-child(3) { animation-delay: 440ms; }
 
 @keyframes branchSubmitPulse {
-  0%, 85%, 100% { transform: scale(0.8); opacity: 0.5; }
-  40% { transform: scale(1.15); opacity: 1; box-shadow: 0 0 9px var(--trunk-glow); }
+  0%, 58%, 100% {
+    transform: scale(0.72);
+    opacity: 0.32;
+    box-shadow: 0 0 0 0 transparent;
+  }
+  24% {
+    transform: scale(1.42);
+    opacity: 1;
+    box-shadow: 0 0 0 3px var(--trunk-glow), 0 0 10px var(--trunk-glow);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -347,6 +357,11 @@ body {
   .node-sprout,
   .edge-grow {
     animation: none;
+  }
+  .branch-submit-animation span {
+    opacity: 0.85;
+    transform: none;
+    box-shadow: none;
   }
 }
 

@@ -1,0 +1,1137 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RootTrace Investor Deck</title>
+<meta name="description" content="RootTrace, Git for Your Body: investor deck for wHACKiest 2026, Track 3 (Know Thyself).">
+<style>
+:root{
+  --deep:#06251c; --forest:#0e3b2e; --forest2:#17513f; --teal:#0f7c74; --teal-l:#d3ebe7; --sage:#a9c2a4; --sage-l:#e8f0e4;
+  --paper:#f6f8f2; --white:#ffffff; --ink:#14261f; --muted:#4a5f56; --line:#cfdac9;
+  --amber:#e39a1b; --amber-l:#fbefd5; --amber-d:#8f5600; --red:#b3402f; --red-l:#f7e1dc; --green:#2f8a4f;
+  --display:Poppins,"Segoe UI Variable Display","Segoe UI",system-ui,-apple-system,sans-serif;
+  --body:Inter,"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
+  --mono:"JetBrains Mono","Cascadia Mono",ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#0a1612;color:var(--ink);font-family:var(--body);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--amber);outline-offset:2px;border-radius:4px}
+
+/* ---------- deck shell ---------- */
+#deck{position:fixed;inset:0;overflow:hidden}
+#stage{position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:0 0}
+.cell{position:absolute;inset:0;width:1280px;height:720px;opacity:0;visibility:hidden;transform:translateX(18px);
+  transition:opacity .35s ease,transform .35s ease,visibility 0s linear .35s}
+.cell.active{opacity:1;visibility:visible;transform:none;transition-delay:0s}
+@media (prefers-reduced-motion:reduce){.cell{transition:none}}
+#progress{position:fixed;left:0;top:0;height:4px;background:var(--amber);width:0;z-index:30;transition:width .35s ease}
+#bar{position:fixed;left:0;right:0;bottom:0;height:46px;z-index:30;display:flex;align-items:center;justify-content:space-between;
+  padding:0 14px;background:rgba(6,37,28,.96);color:#e9f0e5;font:500 14px var(--body);transition:opacity .3s}
+#bar .grp{display:flex;gap:8px;align-items:center}
+#bar button{background:transparent;border:1px solid rgba(233,240,229,.35);border-radius:8px;padding:6px 12px;min-height:34px}
+#bar button:hover{background:rgba(233,240,229,.14)}
+#bar button[aria-pressed="true"]{background:var(--amber);color:#1b1200;border-color:var(--amber)}
+#counter{font-family:var(--mono);font-size:14px;min-width:70px;text-align:center}
+#deck.idle #bar{opacity:0}
+#notes{position:fixed;left:0;right:0;bottom:46px;max-height:42vh;overflow:auto;z-index:25;background:#fffdf5;color:var(--ink);
+  border-top:4px solid var(--amber);padding:14px 28px 18px;display:none;font-size:15px;line-height:1.5}
+#notes.on{display:block}
+#notes h2{font:600 15px var(--display);margin-bottom:6px;color:var(--forest)}
+#notes p{margin:4px 0;max-width:1100px}
+#notes b{color:var(--forest)}
+
+/* overview */
+#deck.overview{overflow:auto;background:#0a1612}
+#deck.overview #stage{position:static;transform:none!important;width:auto;height:auto;display:grid;
+  grid-template-columns:repeat(auto-fill,320px);gap:18px;padding:24px 24px 76px;justify-content:center}
+#deck.overview .cell{position:relative;width:320px;height:180px;opacity:1;visibility:visible;transform:none;overflow:hidden;
+  border:2px solid transparent;border-radius:6px;cursor:pointer;transition:none}
+#deck.overview .cell.active{border-color:var(--amber)}
+#deck.overview .cell:focus-visible{outline:3px solid var(--amber)}
+#deck.overview .slide{transform:scale(.25);transform-origin:0 0;pointer-events:none}
+
+/* ---------- slide base ---------- */
+.slide{width:1280px;height:720px;position:relative;overflow:hidden;background:var(--paper);color:var(--ink);padding:44px 64px 40px;
+  font-size:18px;line-height:1.4}
+.slide.dark{background:var(--deep);color:#eaf2e6}
+.hd{position:relative;z-index:2;margin-bottom:16px}
+.kick{display:block;font:600 13px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--teal);margin-bottom:8px}
+h1{font:600 35px/1.16 var(--display);color:var(--forest);letter-spacing:-.01em;max-width:1120px}
+h1 em{font-style:normal;color:var(--teal)}
+.dark h1{color:#fff}
+h3{font:600 20px/1.25 var(--display);color:var(--forest)}
+.mono{font-family:var(--mono)}
+.src{position:absolute;left:64px;right:64px;bottom:14px;font:400 12px/1.35 var(--mono);color:var(--muted);z-index:3}
+.card{background:var(--white);border:1.5px solid var(--line);border-radius:14px;padding:18px 20px}
+.muted{color:var(--muted)}
+
+/* provenance tags */
+.tag{display:inline-block;font:600 11.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;padding:5px 8px;border-radius:6px;white-space:nowrap;vertical-align:middle}
+.t-fact{background:var(--teal);color:#fff}
+.t-built{background:var(--forest);color:#fff}
+.t-prop{background:var(--amber-l);color:var(--amber-d);border:1.5px solid var(--amber)}
+.t-assume{background:transparent;color:var(--muted);border:1.5px dashed #7d8f86}
+.t-target{background:var(--sage);color:var(--deep)}
+.t-supplied{background:var(--amber);color:#201400}
+.t-exact{background:var(--forest);color:#fff}
+
+/* ---------- slide 1 / 18 ---------- */
+.s-title h1{font-size:96px;line-height:1;letter-spacing:-.03em;color:#fff;max-width:none}
+.s-title .sub{font:600 46px/1.1 var(--display);color:var(--amber);margin-top:12px}
+.s-title .tl{font:400 26px/1.35 var(--body);color:#cfe0cb;margin-top:26px}
+.s-title .ev{font:500 17px var(--mono);letter-spacing:.1em;color:var(--sage);margin-top:34px;line-height:1.7}
+
+/* ---------- slide 2 ---------- */
+.weeks{display:grid;gap:14px}
+.wk{display:grid;grid-template-columns:70px 1fr 150px;align-items:center;gap:12px;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:15px 16px}
+.wk .n{font:600 13px var(--mono);color:var(--teal)}
+.wk b{display:block;font:600 19px var(--display);color:var(--forest)}
+.wk span.d{font-size:16px;color:var(--muted)}
+.qs{display:grid;gap:14px}
+.q{display:flex;gap:14px;align-items:center;background:var(--forest);color:#fff;border-radius:12px;padding:16px 18px;font:500 22px/1.25 var(--display)}
+.q i{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--amber);color:#1b1200;font:700 20px var(--display);font-style:normal}
+.q:nth-child(2){margin-left:22px}.q:nth-child(3){margin-left:44px}.q:nth-child(4){margin-left:22px}
+
+/* ---------- slide 3 ---------- */
+.cmp{display:grid;grid-template-columns:1fr 70px 1.12fr;gap:0;align-items:stretch}
+.cmp .col{border-radius:16px;padding:18px 24px}
+.cmp .a{background:#fff;border:1.5px solid var(--line)}
+.cmp .b{background:var(--forest);color:#fff}
+.cmp h3{margin-bottom:10px}
+.cmp .b h3{color:var(--amber)}
+.cmp li{list-style:none;font-size:21px;line-height:1.3;padding:9px 0 9px 28px;position:relative;border-top:1px solid rgba(127,150,138,.28)}
+.cmp li:first-child{border-top:0}
+.cmp .a li::before,.cmp .b li::before{top:18px}
+.cmp .a li::before{content:"";position:absolute;left:2px;top:15px;width:11px;height:11px;border-radius:50%;background:var(--sage)}
+.cmp .b li::before{content:"";position:absolute;left:2px;top:15px;width:11px;height:11px;border-radius:3px;background:var(--amber);transform:rotate(45deg)}
+.cmp .mid{display:grid;place-items:center}
+.caution{display:flex;gap:12px;align-items:center;margin-top:14px;background:var(--amber-l);border:1.5px solid var(--amber);border-radius:12px;padding:12px 18px;font-size:19px;color:#3a2600}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:14px}
+.stat{background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:14px 18px}
+.stat b{font:600 34px/1 var(--display);color:var(--teal)}
+.stat p{font-size:16px;line-height:1.3;color:var(--ink);margin-top:4px}
+.stat small{display:block;font:400 12px/1.35 var(--mono);color:var(--muted);margin-top:4px}
+
+/* ---------- slide 4 table ---------- */
+table.mx{width:100%;border-collapse:separate;border-spacing:0;font-size:17.5px}
+.mx th{font:600 16px var(--display);text-align:left;padding:10px 12px;background:var(--forest);color:#fff}
+.mx th:first-child{border-radius:10px 0 0 0}.mx th:last-child{border-radius:0 10px 0 0;background:var(--teal)}
+.mx td{padding:10px 12px;border-bottom:1px solid var(--line);background:#fff;vertical-align:middle}
+.mx td:first-child{font-weight:600;color:var(--forest);width:29%}
+.mx td.rt{background:var(--teal-l);font-weight:600}
+.mx tr.sep td{border-top:3px solid var(--sage)}
+.ok{color:var(--forest);font-weight:600}.pt{color:#7a5200;font-weight:600}.no{color:#6a7b73}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:15px;color:var(--muted);margin-top:8px}
+
+/* ---------- slide 5 ---------- */
+.def{background:var(--forest);color:#fff;border-radius:14px;padding:16px 24px;font:500 24px/1.3 var(--display)}
+.def b{color:var(--amber)}
+.two{display:grid;grid-template-columns:1.1fr .9fr;gap:22px;margin-top:18px}
+.steps5{display:grid;gap:8px}
+.st{display:grid;grid-template-columns:40px 1fr;gap:12px;align-items:center;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:13px 14px}
+.st i{font:700 16px var(--mono);font-style:normal;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:var(--teal);color:#fff}
+.st b{font:600 20px var(--display);color:var(--forest);display:block;line-height:1.2}
+.st span{font-size:16px;color:var(--muted)}
+.bad .st i{background:var(--red);}
+.bad .st b{color:#7a2a1d}
+
+/* ---------- slide 6 ---------- */
+.segs{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:16px;align-items:start}
+.seg{border-radius:16px;padding:20px 22px;background:#fff;border:1.5px solid var(--line);position:relative}
+.seg .badge{font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;display:inline-block;padding:5px 9px;border-radius:6px;margin-bottom:8px}
+.seg h3{font-size:25px;margin-bottom:8px}
+.seg .quote{font:italic 500 18px/1.3 var(--display);color:var(--teal);margin:8px 0;border-left:4px solid var(--sage);padding-left:10px}
+.seg ul{list-style:none;font-size:17px;line-height:1.4}
+.seg li{padding:2px 0 2px 16px;position:relative}
+.seg li::before{content:"";position:absolute;left:0;top:10px;width:7px;height:7px;background:var(--sage);border-radius:50%}
+.seg .prod{margin-top:12px;font:600 17.5px var(--display);padding:9px 12px;border-radius:8px;display:block}
+.s1{border-color:var(--teal);border-width:3px;background:#fff}
+.s1 .badge{background:var(--teal);color:#fff}.s1 .prod{background:var(--teal-l);color:var(--forest)}
+.s2 .badge{background:var(--amber);color:#201400}.s2 .prod{background:var(--amber-l);color:#4a3000}
+.s3 .badge{background:var(--forest);color:#fff}.s3 .prod{background:var(--sage-l);color:var(--forest)}
+.s2{margin-top:34px}.s3{margin-top:68px}
+.seq{display:flex;align-items:center;gap:10px;margin-top:22px;font:600 17px var(--display);color:var(--forest)}
+.seq span{flex:1;background:var(--sage-l);border-radius:999px;padding:12px 16px;text-align:center}
+.seq svg{flex:none}
+
+/* ---------- slide 8 ---------- */
+.fw{display:grid;grid-template-columns:1fr 46px 1fr 46px 1fr;align-items:stretch;margin-top:6px}
+.fw .bx{border-radius:16px;padding:22px 24px;color:#fff}
+.fw .bx h3{color:#fff;font-size:28px;margin-bottom:8px}
+.fw .bx p{font-size:18.5px;line-height:1.4}
+.fw .bx .who{font:600 12px var(--mono);letter-spacing:.1em;text-transform:uppercase;opacity:.85;display:block;margin-bottom:6px}
+.fw .ar{display:grid;place-items:center}
+.pr{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:18px}
+.pr div{background:#fff;border:1.5px solid var(--line);border-top:5px solid var(--teal);border-radius:12px;padding:14px 14px;font-size:17.5px;line-height:1.35}
+.pr b{display:block;font:600 14.5px var(--mono);color:var(--teal);margin-bottom:4px}
+.note-b{margin-top:18px;background:var(--amber-l);border:1.5px solid var(--amber);border-radius:12px;padding:14px 18px;font-size:18px;color:#3a2600}
+
+/* ---------- slide 9 ---------- */
+.fun{display:grid;grid-template-columns:repeat(6,1fr);gap:0;margin:2px 0 12px}
+.fun div{position:relative;height:74px;color:#fff;font:600 18px/1.15 var(--display);display:flex;align-items:center;justify-content:center;text-align:center;padding:0 22px 0 26px;
+  clip-path:polygon(0 0,calc(100% - 20px) 0,100% 50%,calc(100% - 20px) 100%,0 100%,20px 50%)}
+.fun div:first-child{clip-path:polygon(0 0,calc(100% - 20px) 0,100% 50%,calc(100% - 20px) 100%,0 100%)}
+table.ch{width:100%;border-collapse:separate;border-spacing:0 8px;font-size:18px}
+.ch th{font:600 12.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;text-align:left;color:var(--muted);padding:0 14px}
+.ch td{background:#fff;padding:14px 14px;border-top:1.5px solid var(--line);border-bottom:1.5px solid var(--line)}
+.ch td:first-child{border-left:1.5px solid var(--line);border-radius:12px 0 0 12px;font:600 19px var(--display);color:var(--forest);width:20%}
+.ch td:last-child{border-right:1.5px solid var(--line);border-radius:0 12px 12px 0;width:27%;font-weight:600;color:var(--teal)}
+.tac{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:10px}
+.tac div{background:var(--forest);color:#fff;border-radius:10px;padding:12px 13px;font-size:16px;line-height:1.35}
+.tac b{display:block;font:600 17px var(--display);color:var(--amber);margin-bottom:2px}
+
+/* ---------- slide 10 ---------- */
+.tlr{position:relative;display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:6px}
+.tlr::before{content:"";position:absolute;left:0;right:0;top:21px;height:4px;background:var(--sage);border-radius:2px}
+.ph{position:relative;padding-top:0}
+.ph .dot{position:relative;z-index:2;min-width:64px;width:max-content;padding:0 12px;height:44px;border-radius:22px;background:var(--forest);color:#fff;display:grid;place-items:center;font:700 13px var(--mono);margin-bottom:8px;border:4px solid var(--paper)}
+.ph.p1 .dot{background:var(--teal)}.ph.p4 .dot{background:var(--amber);color:#1b1200}
+.ph .box{background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:14px 16px;height:440px;position:relative}
+.ph h3{font-size:20px;line-height:1.2}
+.ph .foc{font:600 14.5px/1.3 var(--body);color:var(--teal);margin:4px 0 6px}
+.ph ul{list-style:none;font-size:15.5px;line-height:1.34}
+.ph li{padding:2px 0 2px 14px;position:relative}
+.ph li::before{content:"";position:absolute;left:0;top:9px;width:6px;height:6px;border-radius:50%;background:var(--sage)}
+.ph .gate{position:absolute;left:12px;right:12px;bottom:10px;background:var(--sage-l);border-radius:9px;padding:8px 10px;font-size:14.5px;line-height:1.3;color:var(--forest)}
+.ph .gate b{font:600 11.5px var(--mono);letter-spacing:.06em;text-transform:uppercase;display:block;color:var(--teal)}
+.ms{display:flex;align-items:center;gap:18px;margin-top:10px;background:var(--forest);color:#fff;border-radius:14px;padding:10px 20px}
+.ms b{font:600 34px/1 var(--display);color:var(--amber)}
+.ms .sc{background:rgba(255,255,255,.1);border-radius:10px;padding:6px 12px;font:600 16px var(--display)}
+
+/* ---------- slide 11 ---------- */
+.dash{display:grid;grid-template-columns:1.25fr 1fr .8fr;gap:14px}
+.pn{background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:12px 14px}
+.pn h3{font-size:17px;font-family:var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--teal);margin-bottom:8px}
+.mt{display:grid;gap:10px}
+.mt.c2{grid-template-columns:1fr 1fr}
+.m{border:1.5px dashed #9bb0a5;border-radius:10px;padding:10px 12px;background:var(--paper);min-height:84px}
+.m b{display:block;font:600 17px/1.2 var(--display);color:var(--forest)}
+.m span{font:500 12px var(--mono);color:var(--muted);display:block;margin-top:7px}
+.gate-bar{display:grid;grid-template-columns:1fr auto 1fr auto 1fr auto 1.3fr;align-items:center;gap:8px;margin-top:20px;font:600 18px/1.25 var(--display)}
+.gate-bar .g{background:var(--sage-l);border-radius:12px;padding:16px 14px;text-align:center;color:var(--forest)}
+.gate-bar .g.go{background:var(--forest);color:#fff}
+.gate-bar .g.stop{background:var(--red-l);color:#6e2519}
+
+/* ---------- finance slides ---------- */
+table.fin{width:100%;border-collapse:collapse;font-size:18px}
+.fin th{font:600 12.5px var(--mono);letter-spacing:.06em;text-transform:uppercase;text-align:right;color:var(--muted);padding:6px 10px;border-bottom:2px solid var(--forest)}
+.fin th:first-child{text-align:left}
+.fin td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
+.fin td:first-child{text-align:left;font-weight:600;color:var(--forest)}
+.big{font:600 56px/1 var(--display);color:var(--teal);letter-spacing:-.02em}
+.savings{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;align-items:center;gap:14px;background:var(--forest);color:#fff;border-radius:16px;padding:12px 22px}
+.savings small{display:block;font:500 12px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--sage)}
+.savings b{font:600 36px/1.05 var(--display)}
+.savings .hi b{color:var(--amber)}
+.tech{display:grid;gap:10px}
+.tc{display:grid;grid-template-columns:44px 1fr;gap:12px;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:10px 14px}
+.tc i{font:700 18px var(--mono);font-style:normal;width:40px;height:40px;border-radius:10px;background:var(--teal);color:#fff;display:grid;place-items:center}
+.tc b{font:600 19px var(--display);color:var(--forest);display:block;line-height:1.2}
+.tc span{font-size:16px;color:var(--muted);line-height:1.35}
+.cav{background:var(--amber-l);border:1.5px solid var(--amber);border-radius:12px;padding:12px 16px;font-size:16px;line-height:1.35;color:#3a2600}
+.cav b{color:var(--amber-d)}
+.stk{display:flex;height:36px;border-radius:9px;overflow:hidden;border:1.5px solid var(--forest)}
+.stk i{display:block;height:100%}
+.leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14.5px;margin-top:6px}
+.leg span::before{content:"";display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;background:var(--c);vertical-align:-1px}
+.c-cl{--c:var(--amber)}.c-in{--c:var(--sage)}.c-gw{--c:#7d8f86}.c-gp{--c:var(--teal)}
+.i-cl{background:var(--amber)}.i-in{background:var(--sage)}.i-gw{background:#7d8f86}.i-gp{background:var(--teal)}
+.plan{background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:18px 22px}
+.plan h3{font-size:22px}
+.plan .price{font:600 46px/1 var(--display);color:var(--teal);margin:6px 0 2px}
+.plan .price small{font:500 16px var(--body);color:var(--muted)}
+.kv{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:18.5px;margin-top:10px}
+.kv dt{color:var(--muted)}.kv dd{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.sup{border:2px dashed var(--amber);background:var(--amber-l);border-radius:12px;padding:8px 12px;margin-top:10px}
+.sup .kv{margin-top:2px;font-size:18px}
+.ex{border:2px solid var(--forest);border-radius:12px;padding:8px 12px;margin-top:10px;background:#fff}
+
+/* slide 16 */
+.rec td{padding:5px 10px;font-size:16.5px}
+.rec tr:last-child td{border-top:2px solid var(--forest);font-weight:700}
+.y1{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:16px}
+.y1 div{background:var(--forest);color:#fff;border-radius:12px;padding:12px 14px}
+.y1 small{display:block;font:500 12px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--sage)}
+.y1 b{font:600 28px/1.15 var(--display)}
+.y1 .a b{color:var(--amber)}
+
+/* slide 17 */
+table.rk{width:100%;border-collapse:separate;border-spacing:0;font-size:17.5px}
+.rk th{font:600 13px var(--mono);letter-spacing:.06em;text-transform:uppercase;text-align:left;padding:7px 12px;background:var(--forest);color:#fff}
+.rk th:first-child{border-radius:10px 0 0 0}.rk th:last-child{border-radius:0 10px 0 0}
+.rk td{background:#fff;padding:7px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+.rk td:first-child{font-weight:600;color:var(--forest);width:45%}
+.rk td:nth-child(3){width:15%}
+.trust{background:var(--forest);color:#fff;border-radius:16px;padding:16px 20px}
+.trust h3{color:var(--amber);font-size:22px;margin-bottom:10px}
+.trust li{list-style:none;font-size:17.5px;line-height:1.3;padding:9px 0 9px 24px;position:relative;border-top:1px solid rgba(255,255,255,.14)}
+.trust li:first-of-type{border-top:0}
+.trust li::before{content:"";position:absolute;left:2px;top:16px;width:9px;height:9px;border-radius:2px;background:var(--amber);transform:rotate(45deg)}
+.lay{display:grid;grid-template-columns:1.7fr 1fr;gap:18px}
+
+/* closing */
+.s-close .big-q{font:600 50px/1.14 var(--display);color:#fff;max-width:760px;letter-spacing:-.015em}
+.s-close .big-q em{font-style:normal;color:var(--amber)}
+.s-close .tri{font:500 26px/1.35 var(--display);color:var(--sage);margin-top:24px}
+.s-close .sig{font:600 14px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:#cfe0cb;margin-top:28px}
+
+/* ---------- v2 additions ---------- */
+.wk6h{font:600 13px var(--mono);letter-spacing:.1em;color:var(--teal);margin:12px 0 6px}
+.wk6{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+.wk6 div{background:#fff;border:1.5px solid var(--forest);border-radius:12px;padding:10px 12px;font-size:15px;line-height:1.3;color:var(--ink)}
+.wk6 b{display:block;font:600 16.5px/1.2 var(--display);color:var(--forest);margin:6px 0 3px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.chips span{background:#fff;border:1.5px solid var(--line);border-radius:999px;padding:4px 11px;font:500 13.5px var(--mono);color:var(--ink)}
+.lever{background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:9px}
+.lever b{font:600 17px var(--display);color:var(--forest);margin-right:8px}
+.lever p{font-size:14.8px;line-height:1.38;color:var(--ink);margin-top:5px}
+.tri3{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;align-items:center;gap:12px;background:var(--forest);color:#fff;border-radius:16px;padding:10px 22px;margin-top:6px}
+.tri3 small{display:block;font:500 12px var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--sage)}
+.tri3 b{font:600 34px/1.05 var(--display)}
+.tri3 em{font:500 14px var(--body);font-style:normal;color:#cfe0cb;display:block;margin-top:2px}
+.tri3 .hi b{color:var(--amber)}
+.defl{list-style:none;font-size:15.5px;line-height:1.35;margin-top:8px}
+.defl li{padding:5px 0 5px 18px;position:relative;border-top:1px solid var(--line)}
+.defl li:first-child{border-top:0}
+.defl li::before{content:"";position:absolute;left:0;top:12px;width:8px;height:8px;border-radius:2px;background:var(--teal);transform:rotate(45deg)}
+.ask{position:absolute;right:64px;top:64px;width:360px;background:rgba(255,255,255,.06);border:1.5px solid rgba(169,194,164,.5);border-radius:16px;padding:16px 20px;z-index:3}
+.ask h3{color:var(--amber);font-size:18px;margin-bottom:6px}
+.ask li{list-style:none;font-size:15.5px;line-height:1.35;color:#e5eee1;padding:5px 0 5px 18px;position:relative}
+.ask li::before{content:"";position:absolute;left:0;top:12px;width:8px;height:8px;border-radius:2px;background:var(--amber);transform:rotate(45deg)}
+.keyline{position:absolute;left:64px;right:64px;bottom:14px;font:400 12px/1.35 var(--mono);color:var(--muted)}
+
+/* ---------- print ---------- */
+@media print{
+  @page{size:1280px 720px;margin:0}
+  html,body{height:auto;background:#fff}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #bar,#progress,#notes{display:none!important}
+  #deck{position:static;overflow:visible}
+  #stage{position:static;width:1280px;height:auto;transform:none!important}
+  .cell{position:relative;opacity:1!important;visibility:visible!important;transform:none!important;width:1280px;height:720px;break-after:page;page-break-after:always;transition:none}
+  .cell:last-child{break-after:auto;page-break-after:auto}
+}
+</style>
+</head>
+<body>
+<div id="progress" role="presentation"></div>
+<div id="deck">
+<div id="stage">
+
+<!-- ======================= 1 TITLE ======================= -->
+<section class="slide dark s-title" aria-label="Title">
+  <svg viewBox="0 0 1280 720" width="1280" height="720" style="position:absolute;left:0;top:0" aria-hidden="true">
+    <defs>
+      <linearGradient id="g1" x1="0" x2="1"><stop offset="0" stop-color="#2d6e5c" stop-opacity=".2"/><stop offset=".5" stop-color="#6fcfc0"/><stop offset="1" stop-color="#a9c2a4"/></linearGradient>
+    </defs>
+    <!-- trunk -->
+    <path d="M-10,610 C260,610 480,606 760,598 S1100,580 1290,566" fill="none" stroke="url(#g1)" stroke-width="7" stroke-linecap="round"/>
+    <!-- supported branch (teal) merges back -->
+    <path d="M330,609 C410,609 430,520 520,520 L860,520 C930,520 930,590 990,592" fill="none" stroke="#6fcfc0" stroke-width="5" stroke-linecap="round"/>
+    <!-- refuted branch (amber) ends with x -->
+    <path d="M610,604 C690,604 700,430 790,430 L1060,430" fill="none" stroke="#e39a1b" stroke-width="5" stroke-linecap="round"/>
+    <path d="M1074,416 l28,28 M1102,416 l-28,28" stroke="#e39a1b" stroke-width="5" stroke-linecap="round"/>
+    <!-- inconclusive branch (dashed) -->
+    <path d="M900,590 C960,586 980,500 1050,500 L1170,500" fill="none" stroke="#a9c2a4" stroke-width="4" stroke-dasharray="3 12" stroke-linecap="round"/>
+    <circle cx="1186" cy="500" r="11" fill="none" stroke="#a9c2a4" stroke-width="4"/>
+    <!-- commits -->
+    <g fill="#06251c" stroke="#cfe9e2" stroke-width="3">
+      <circle cx="150" cy="610" r="9"/><circle cx="330" cy="609" r="9"/><circle cx="610" cy="604" r="9"/><circle cx="900" cy="590" r="9"/><circle cx="1150" cy="573" r="9"/>
+    </g>
+    <circle cx="990" cy="592" r="12" fill="#6fcfc0" stroke="#06251c" stroke-width="3"/>
+    <circle cx="520" cy="520" r="9" fill="#06251c" stroke="#6fcfc0" stroke-width="3"/>
+    <circle cx="790" cy="430" r="9" fill="#06251c" stroke="#e39a1b" stroke-width="3"/>
+    <g font-family="JetBrains Mono,Consolas,monospace" font-size="13" fill="#a9c2a4" letter-spacing="1.2">
+      <text x="64" y="648">NORMAL HISTORY (TRUNK)</text>
+      <text x="470" y="498">SUPPORTED: MERGED</text>
+      <text x="800" y="408">REFUTED: KEPT</text>
+      <text x="1010" y="478">INCONCLUSIVE: KEPT</text>
+    </g>
+  </svg>
+  <div style="position:relative;z-index:2;padding-top:44px">
+    <h1>RootTrace</h1>
+    <div class="sub">Git for Your Body</div>
+    <p class="tl">Testing what truly works for your body.</p>
+    <p class="ev">wHACKiest 2026<br>Track 3: Know Thyself</p>
+  </div>
+  <aside class="notes" hidden>
+    <h2>Slide 1 · Title</h2>
+    <p><b>Talk track:</b> “RootTrace is Git for your body. Developers already trust a tool that keeps your normal history safe and lets you try changes on a side branch. We bring that discipline to personal health experiments.” Do not rush; let the branching picture land.</p>
+    <p><b>Time:</b> ~15 s.</p>
+    <p><b>Emphasise:</b> the name, the one-line promise, the three outcomes drawn on the branches (merged, kept as refuted, kept as inconclusive).</p>
+    <p><b>Likely question:</b> “Is this a medical product?” → No. It is a personal-evidence tool for wellness questions; it does not diagnose and is not a substitute for a doctor.</p>
+  </aside>
+</section>
+
+<!-- ======================= 2 HUMAN PROBLEM ======================= -->
+<section class="slide" aria-label="The human problem">
+  <header class="hd"><span class="kick">02 · The human problem</span>
+  <h1>“We track our bodies every day. But do we really understand them?”</h1></header>
+  <div style="display:grid;grid-template-columns:560px 1fr;gap:34px;margin-top:6px">
+    <div>
+      <div class="mono muted" style="font-size:12.5px;letter-spacing:.08em;margin-bottom:8px">ILLUSTRATIVE PERSONA · “AARAV”, 28 · NOT A REAL CUSTOMER</div>
+      <div class="weeks">
+        <div class="wk"><span class="n">WEEK 1</span><div><b>Tracks sleep</b><span class="d">A watch logs every night</span></div>
+          <svg width="150" height="34" viewBox="0 0 150 34" aria-hidden="true"><polyline fill="none" stroke="#0f7c74" stroke-width="2.5" points="0,18 12,10 24,22 36,14 48,20 60,8 72,24 84,15 96,21 108,11 120,19 132,13 150,17"/></svg></div>
+        <div class="wk"><span class="n">WEEK 2</span><div><b>Records headaches</b><span class="d">Notes on bad days</span></div>
+          <svg width="150" height="34" viewBox="0 0 150 34" aria-hidden="true"><g fill="#b3402f"><circle cx="14" cy="22" r="5"/><circle cx="52" cy="12" r="5"/><circle cx="76" cy="24" r="5"/><circle cx="112" cy="10" r="5"/><circle cx="136" cy="20" r="5"/></g><line x1="0" y1="30" x2="150" y2="30" stroke="#cfdac9"/></svg></div>
+        <div class="wk"><span class="n">WEEK 3</span><div><b>Changes diet</b><span class="d">Less dairy, more water</span></div>
+          <svg width="150" height="34" viewBox="0 0 150 34" aria-hidden="true"><polyline fill="none" stroke="#e39a1b" stroke-width="2.5" points="0,26 25,24 50,26 75,14 100,12 125,15 150,10"/></svg></div>
+        <div class="wk"><span class="n">WEEK 4</span><div><b>Starts exercising</b><span class="d">Morning runs, 3× a week</span></div>
+          <svg width="150" height="34" viewBox="0 0 150 34" aria-hidden="true"><g fill="#a9c2a4"><rect x="8" y="20" width="14" height="12"/><rect x="40" y="8" width="14" height="24"/><rect x="72" y="22" width="14" height="10"/><rect x="104" y="6" width="14" height="26"/><rect x="132" y="16" width="14" height="16"/></g></svg></div>
+      </div>
+    </div>
+    <div>
+      <div class="mono muted" style="font-size:12.5px;letter-spacing:.08em;margin-bottom:8px">AND YET, AFTER A MONTH…</div>
+      <div class="qs">
+        <div class="q"><i>?</i>What actually improved my energy?</div>
+        <div class="q"><i>?</i>Why did my sleep suddenly change?</div>
+        <div class="q"><i>?</i>Was that new habit responsible?</div>
+        <div class="q"><i>?</i>Did the improvement last?</div>
+        <div class="q"><i>?</i>Should I try the same thing again?</div>
+      </div>
+    </div>
+  </div>
+  <div style="position:absolute;left:64px;right:64px;bottom:42px;display:grid;grid-template-columns:1fr 60px 1fr;align-items:center;gap:14px">
+    <div class="card" style="text-align:center;padding:12px"><b class="mono" style="color:var(--teal);font-size:13px;letter-spacing:.08em">WHAT THEY HAVE</b><div style="font:600 24px var(--display);color:var(--forest)">Lots of information</div></div>
+    <svg width="60" height="24" viewBox="0 0 60 24" aria-hidden="true"><path d="M2 12h50M42 3l11 9-11 9" fill="none" stroke="#e39a1b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div class="card" style="text-align:center;padding:12px;border-color:var(--amber);background:var(--amber-l)"><b class="mono" style="color:var(--amber-d);font-size:13px;letter-spacing:.08em">WHAT THEY CAN’T SAY</b><div style="font:600 24px var(--display);color:#3a2600">What actually worked</div></div>
+  </div>
+  <aside class="notes" hidden>
+    <h2>Slide 2 · The human problem</h2>
+    <p><b>Talk track:</b> Tell it as a story. “Aarav tracks sleep, logs headaches, cuts dairy, starts running. After four weeks he has data from four sources and still cannot say what helped.” The gap is not data; it is learning from it.</p>
+    <p><b>Time:</b> ~35 s.</p>
+    <p><b>Emphasise:</b> the five questions on the right. Ask the room to put a hand up if they have asked one.</p>
+    <p><b>Honesty:</b> Aarav is an illustrative persona. Do not present him as a real customer or interview.</p>
+    <p><b>Likely question:</b> “Isn’t this just a doctor’s job?” → For clinical problems, yes. RootTrace is for everyday wellness questions and for arriving at the doctor with organised evidence.</p>
+  </aside>
+</section>
+
+<!-- ======================= 3 TRACKING VS EVIDENCE ======================= -->
+<section class="slide" aria-label="Market gap">
+  <header class="hd"><span class="kick">03 · The market gap</span>
+  <h1>Collecting health data is easy. <em>Learning what works</em> is harder.</h1></header>
+  <div class="cmp">
+    <div class="col a"><h3>Tracking tools help answer</h3>
+      <ul><li>How much did I sleep?</li><li>How active was I?</li><li>What symptoms did I record?</li><li>What habits did I follow?</li></ul></div>
+    <div class="mid"><svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><path d="M8 28h38M34 14l14 14-14 14" fill="none" stroke="#e39a1b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div class="col b"><h3>RootTrace aims to help answer</h3>
+      <ul><li>What changed <em style="font-style:normal;color:var(--amber)">before</em> my symptoms changed?</li><li>Which experiment produced a meaningful difference?</li><li>Was the result consistent?</li><li>What was my original success criterion?</li><li>Can I trace this conclusion to the actual records?</li></ul></div>
+  </div>
+  <div class="caution"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M13 3 24 22H2z" fill="none" stroke="#8f5600" stroke-width="2.4" stroke-linejoin="round"/><path d="M13 10v6M13 18.5v1" stroke="#8f5600" stroke-width="2.4" stroke-linecap="round"/></svg>
+    <span><b>A correlation is not proof of causation.</b> Patterns in your data are leads to test, not conclusions.</span></div>
+  <div class="stats">
+    <div class="stat"><span class="tag t-fact">Verified fact</span><p><b>28.9M</b> smartwatches shipped in India in 2025 (−17.6% YoY); 114.2M wearables overall (−4.0%).</p><small>IDC India Monthly Wearable Device Tracker, pub. 2 Mar 2026. Shipments ≠ active users.</small></div>
+    <div class="stat"><span class="tag t-fact">Verified fact</span><p><b>90%</b> of surveyed Indian consumers said they use health apps or wearables.</p><small>PwC Voice of the Consumer 2026, India: n=1,005; fieldwork Feb–Mar 2026.</small></div>
+    <div class="stat"><span class="tag t-fact">Verified fact</span><p><b>~70%</b> of Indians surveyed use wearables, apps or other digital health tools.</p><small>BCG, Sept 2025 (via Tribune India): 9,350 people, 19 countries.</small></div>
+  </div>
+  <aside class="notes" hidden>
+    <h2>Slide 3 · Tracking vs. personal evidence</h2>
+    <p><b>Talk track:</b> “Tracking answers ‘what happened’. We want to help with ‘what worked’.” Walk the two columns quickly, then say the caution aloud: correlation is not causation; RootTrace presents leads and tests them honestly.</p>
+    <p><b>Time:</b> ~35 s.</p>
+    <p><b>Emphasise:</b> “trace this conclusion to the actual records”. That is the differentiator.</p>
+    <p><b>On the statistics:</b> they show people already use health tech; they are <i>not</i> a TAM and do not show willingness to pay. The 90% (PwC) and ~70% (BCG) differ because of definitions, samples and years. Do not average or merge them. Smartwatch shipments in India fell in 2025, so say plainly this is not a growth-tailwind claim; it shows an installed base of people with data.</p>
+    <p><b>Likely question:</b> “How big is the market?” → We have deliberately not invented a TAM/SAM/SOM. We size by validated segments: M1–M3 interviews and beta will give us the first defensible numbers.</p>
+  </aside>
+  <div class="src">Sources: idc.com (India wearables FY2025 press release, 2 Mar 2026) · pwc.in (Voice of the Consumer 2026, India) · tribuneindia.com (BCG digital health, Sept 2025)</div>
+</section>
+
+<!-- ======================= 4 COMPETITIVE ======================= -->
+<section class="slide" aria-label="Competitive landscape">
+  <header class="hd"><span class="kick">04 · Competitive landscape</span>
+  <h1>The market already tracks health. RootTrace wants to make personal experiments <em>more trustworthy</em>.</h1></header>
+  <table class="mx">
+    <thead><tr><th>Capability</th><th>Apple Health</th><th>Bearable</th><th>Guava</th><th>RootTrace</th></tr></thead>
+    <tbody>
+      <tr><td>Health data collection</td><td class="ok">● Offers</td><td class="ok">● Offers</td><td class="ok">● Offers</td><td class="rt">Working · Apple Health import</td></tr>
+      <tr><td>Trend visualisation</td><td class="ok">● Offers</td><td class="ok">● Offers</td><td class="ok">● Offers</td><td class="rt">Working</td></tr>
+      <tr><td>Symptom / factor comparison</td><td class="pt">◐ Partial (mood factors)</td><td class="ok">● Offers</td><td class="ok">● Offers</td><td class="rt">Working</td></tr>
+      <tr><td>Correlation-style insights</td><td class="pt">◐ Partial</td><td class="ok">● Offers</td><td class="ok">● Offers</td><td class="rt">Working · labelled observational</td></tr>
+      <tr class="sep"><td>Success criteria set before the test</td><td class="no">○ Not found</td><td class="no">○ Not found</td><td class="no">○ Not found</td><td class="rt">Working · locked in database</td></tr>
+      <tr><td>Branch-based experiment history</td><td class="no">○ Not found</td><td class="no">○ Not found</td><td class="no">○ Not found</td><td class="rt">Working · branching UI</td></tr>
+      <tr><td>Keeps refuted / inconclusive tests</td><td class="no">○ Not found</td><td class="no">○ Not found</td><td class="no">○ Not found</td><td class="rt">Working · all outcomes kept</td></tr>
+      <tr><td>Traces claims to personal records</td><td class="no">○ Not found</td><td class="no">○ Not found</td><td class="no">○ Not found</td><td class="rt">Working · citation checks</td></tr>
+    </tbody>
+  </table>
+  <div class="legend"><span><span class="ok">●</span> Offers: stated on the product’s own pages</span><span><span class="pt">◐</span> Partial</span><span><span class="no">○</span> Not found on the pages we checked (2 Dec 2026), not a claim of absence.</span><span>RootTrace “Working” = runs in the current app; not yet validated with real users.</span><span class="tag t-prop">Differentiation = hypothesis until validated with users</span></div>
+  <div style="font-size:16px;line-height:1.4;margin-top:8px;color:var(--ink)"><b>Reading it fairly:</b> Bearable and Guava both compare days with and without a factor. Bearable asks for ≥3 days each way and suggests ~30 days of data. Guava notes ~10 days for early trends. Our opening is not “correlations” but what comes <em>after</em>: a rule fixed first, a test you can inspect, and a history that keeps the misses.</div>
+  <aside class="notes" hidden>
+<h2>Slide 4 · Competitive landscape</h2>
+    <p><b>Talk track:</b> Be generous to incumbents. “Apple, Bearable and Guava already collect, chart and correlate well. We are not claiming they are useless. We chose a different job: run a fair test with a rule fixed first, and keep the evidence.” Then point at the teal column: every row is something you can show in the live app.</p>
+    <p><b>Time:</b> ~40 s.</p>
+    <p><b>Verified 2 Dec 2026:</b> Apple India Health page: “interactive charts and advanced trend analysis”, mood factors, Vitals (“wellness purposes only”); no user-defined experiments or correlation tool found. Bearable how-to: factor vs non-factor day comparison, ≥3 days each, ~30 days suggested; Comparison Graph free, Factor Effect reports premium; no experiment or success-criteria feature found. Guava: “compares days with and without each factor”, “statistical significance on every result”; free tier runs your own correlations, Premium automates them; no experiment feature found.</p>
+    <p><b>RootTrace column:</b> founder-confirmed Working: locked criteria, personal baselines, branching UI, Apple Health import, citation checks, privacy scrubbing. “Working” does not mean independently validated or production-hardened. The differentiation is still a hypothesis until users confirm it matters.</p>
+    <p><b>Pricing context (not on slide):</b> Bearable lists $6.99/month or $34.99/year; Guava Premium price was not retrieved. At ₹84.50/USD, ₹399 ≈ $4.72.</p>
+    <p><b>Likely question:</b> “What if Apple adds this?” → Apple is moving toward AI recommendations (Nov 2026 coverage), which validates the need. Our moat is cross-platform history plus the trust method; we must prove that, not assume it.</p>
+  </aside>
+  <div class="src">Apple India Health · bearable.app/support/howto/how-to-find-correlations · guavahealth.com/symptom-tracker, /faq · bearable.app/pricing · retrieved 2 Dec 2026</div>
+</section>
+
+<!-- ======================= 5 OUTCOME SWITCHING ======================= -->
+<section class="slide" aria-label="Outcome switching">
+  <header class="hd"><span class="kick">05 · Outcome switching</span>
+  <h1>We often change the rules <em>after</em> seeing the result.</h1></header>
+  <div class="def"><b>Outcome switching:</b> changing what counts as success after you have already seen the result.</div>
+  <div class="two">
+    <div>
+      <div class="mono" style="font-size:12.5px;letter-spacing:.08em;color:var(--red);margin-bottom:6px">THE EVERYDAY VERSION · ILLUSTRATIVE DATA</div>
+      <div class="card" style="padding:10px 14px">
+        <svg viewBox="0 0 560 190" width="100%" aria-label="Fourteen nights of sleep with a goal line that moves after the result">
+          <g font-family="Segoe UI,sans-serif" font-size="12" fill="#4a5f56">
+            <line x1="30" y1="150" x2="548" y2="150" stroke="#cfdac9"/>
+            <g fill="#a9c2a4">
+              <rect x="38" y="62" width="26" height="88"/><rect x="74" y="58" width="26" height="92"/><rect x="110" y="70" width="26" height="80"/><rect x="146" y="64" width="26" height="86"/>
+              <rect x="182" y="38" width="26" height="112" fill="#0f7c74"/><rect x="218" y="68" width="26" height="82"/><rect x="254" y="74" width="26" height="76"/><rect x="290" y="46" width="26" height="104" fill="#0f7c74"/>
+              <rect x="326" y="60" width="26" height="90"/><rect x="362" y="78" width="26" height="72"/><rect x="398" y="64" width="26" height="86"/><rect x="434" y="40" width="26" height="110" fill="#0f7c74"/>
+              <rect x="470" y="68" width="26" height="82"/><rect x="506" y="62" width="26" height="88"/>
+            </g>
+            <line x1="30" y1="48" x2="548" y2="48" stroke="#b3402f" stroke-width="2" stroke-dasharray="6 5"/>
+            <text x="34" y="30" fill="#b3402f" font-weight="600">Before: “success = 7 h+ on most nights” (met on 3 of 14)</text>
+            <text x="34" y="178" fill="#0f7c74" font-weight="600">After the result: “the best 3 nights show it works!”</text>
+          </g>
+        </svg>
+      </div>
+      <div class="steps5 bad" style="margin-top:10px;grid-template-columns:1fr 1fr">
+        <div class="st"><i>✕</i><b>Cherry-pick</b></div><div class="st"><i>✕</i><b>Ignore bad nights</b></div>
+        <div class="st"><i>✕</i><b>Move the goal</b></div><div class="st"><i>✕</i><b>“It worked.”</b></div>
+        <div class="st" style="grid-column:1/3"><i>✕</i><b>Forget it, and repeat the same test</b></div>
+      </div>
+    </div>
+    <div>
+      <div class="mono" style="font-size:12.5px;letter-spacing:.08em;color:var(--teal);margin-bottom:6px">THE ROOTTRACE ALTERNATIVE</div>
+      <div class="steps5">
+        <div class="st"><i>1</i><div><b>Choose the goal first</b><span>What would “better” mean, in numbers?</span></div></div>
+        <div class="st"><i>2</i><div><b>Lock the rule</b><span>Once locked, it cannot be edited.</span></div></div>
+        <div class="st"><i>3</i><div><b>Run the experiment</b><span>For the period you chose.</span></div></div>
+        <div class="st"><i>4</i><div><b>Inspect the result</b><span>Computed by calculation, not by opinion.</span></div></div>
+        <div class="st"><i>5</i><div><b>Preserve what happened</b><span>Wins, misses and “unclear” all stay.</span></div></div>
+      </div>
+      <div style="margin-top:14px"><span class="tag t-built">Working</span> <span style="font-size:16px;color:var(--muted)">the lock is enforced by a database trigger, not just the screen</span></div>
+    </div>
+  </div>
+  <aside class="notes" hidden>
+<h2>Slide 5 · Outcome switching</h2>
+    <p><b>Talk track:</b> “Everyone has done this. You try going to bed earlier, the first week is mixed, and you decide the three good nights are what counts. That is outcome switching.” Then the five steps. <b>Demo hook:</b> open a branch, set the success rule, press lock, then try to change it. The database refuses.</p>
+    <p><b>Time:</b> ~30 s.</p>
+    <p><b>Emphasise:</b> “lock the rule” and “wins, misses and unclear all stay”.</p>
+    <p><b>Honesty:</b> the bar chart is illustrative, not user data. Locked criteria are Working (enforced by a SQLite/PostgreSQL trigger per the schema); observations are never edited, a bad reading is excluded with a reason.</p>
+    <p><b>Likely question:</b> “Can a user just start a new experiment with a friendlier rule?” → Yes, and the earlier branch stays in the history. That makes switching visible.</p>
+  </aside>
+</section>
+
+<!-- ======================= 6 WHO WE TARGET FIRST ======================= -->
+<section class="slide" aria-label="Who we target first">
+  <header class="hd"><span class="kick">06 · Who we target first</span>
+  <h1>We start with people who <em>already care</em> about their health data.</h1></header>
+  <div class="segs">
+    <div class="seg s1"><span class="badge">Priority 1 · Beachhead</span><h3>Data-driven health optimisers</h3>
+      <ul><li>Existing wearable and health-app users</li><li>Fitness and wellness enthusiasts</li><li>Young working professionals</li></ul>
+      <div class="quote">“I track everything, but I still don’t know what is actually helping me.”</div>
+      <span class="prod">RootTrace Pro · ₹399/month</span></div>
+    <div class="seg s2"><span class="badge">Priority 2 · Affordable adoption</span><h3>Students and young adults</h3>
+      <ul><li>Improving sleep, productivity, habits</li><li>Price-sensitive; word-of-mouth carriers</li></ul>
+      <div class="quote">“I want to improve my routine, but not with another expensive subscription.”</div>
+      <span class="prod">Free Gist · ₹99 Student Pass</span></div>
+    <div class="seg s3"><span class="badge">Priority 3 · Distribution</span><h3>Coaches and wellness practices</h3>
+      <ul><li>Fitness, nutrition and wellness coaches</li><li>Small wellness practices</li></ul>
+      <div class="quote">“How do I help clients track their experiments?”</div>
+      <span class="prod">RootTrace Teams · ₹1,605.50 / seat / month</span></div>
+  </div>
+  <div class="seq"><span>1 · Build a credible individual user base</span><svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true"><path d="M2 9h16M12 3l7 6-7 6" fill="none" stroke="#e39a1b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>2 · Grow affordable student adoption</span><svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true"><path d="M2 9h16M12 3l7 6-7 6" fill="none" stroke="#e39a1b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>3 · Expand through professionals and teams</span></div>
+  <div class="src">Personas and quotes are illustrative, not testimonials. Prices are proposed. Clinics come later, only after privacy, consent, security and legal readiness.</div>
+  <aside class="notes" hidden>
+    <h2>Slide 6 · Who we target first</h2>
+    <p><b>Talk track:</b> “We are deliberately not saying ‘everyone’. First, people who already have data and the problem. Second, students: cheap to reach, great feedback, but a low-margin plan. Third, coaches, who give distribution and a higher price per seat.”</p>
+    <p><b>Time:</b> ~35 s.</p>
+    <p><b>Emphasise:</b> the sequence 1 → 2 → 3, and that hospitals are not the starting market.</p>
+    <p><b>Likely question:</b> “Why not start with coaches, the highest revenue per seat?” → Coaches need a product their clients already want and trust. We want the individual loop proven first, so the coach pilot sells something that already works.</p>
+    <p><b>Honesty:</b> no testimonials, interviews or pilots exist yet. The quotes describe the problem hypothesis.</p>
+  </aside>
+</section>
+
+<!-- ======================= 7 PRODUCT ======================= -->
+<section class="slide" aria-label="Product: the branching timeline">
+  <span class="tag t-built" style="position:absolute;right:64px;top:50px">Working in the current app</span>
+  <header class="hd" style="margin-bottom:6px"><span class="kick">07 · Where we come in</span>
+  <h1>Turn everyday experiments into something you can <em>actually learn from</em>.</h1></header>
+  <svg viewBox="0 0 1152 296" width="1152" height="296" role="img" aria-label="A trunk timeline with a side branch that ends in three outcomes: supported, refuted or inconclusive">
+    <!-- baseline band -->
+    <rect x="0" y="212" width="250" height="56" rx="10" fill="#d3ebe7" opacity=".7"/>
+    <text x="14" y="204" font-family="JetBrains Mono,Consolas,monospace" font-size="13.5" fill="#0f7c74" letter-spacing="1">YOUR NORMAL RANGE</text>
+    <!-- trunk -->
+    <path d="M0,240 L1152,240" stroke="#0e3b2e" stroke-width="6" stroke-linecap="round"/>
+    <!-- change event -->
+    <path d="M250,224 l16,16 -16,16 -16,-16z" fill="#b3402f"/>
+    <text x="200" y="288" font-family="Segoe UI,sans-serif" font-size="15" font-weight="600" fill="#b3402f">change detected</text>
+    <!-- branch -->
+    <path d="M250,240 C300,240 296,150 360,150 L720,150" fill="none" stroke="#0f7c74" stroke-width="5" stroke-linecap="round"/>
+    <!-- lock box -->
+    <rect x="366" y="102" width="238" height="38" rx="9" fill="#fff" stroke="#e39a1b" stroke-width="2.5"/>
+    <path d="M382,122 v-4 a5,5 0 0 1 10,0 v4 M379,122 h16 v10 h-16z" fill="none" stroke="#8f5600" stroke-width="2"/>
+    <text x="402" y="127" font-family="Segoe UI,sans-serif" font-size="14.5" font-weight="600" fill="#3a2600">Rule locked before the test</text>
+    <!-- evidence check -->
+    <g transform="translate(612,98)"><rect width="100" height="44" rx="9" fill="#fff" stroke="#0f7c74" stroke-width="2"/>
+      <line x1="8" y1="26" x2="92" y2="26" stroke="#a9c2a4" stroke-dasharray="4 3"/>
+      <polyline fill="none" stroke="#0f7c74" stroke-width="2.4" points="8,32 22,30 36,22 50,14 64,16 78,10 92,12"/></g>
+    <text x="612" y="92" font-family="Segoe UI,sans-serif" font-size="14" fill="#4a5f56">vs baseline</text>
+    <!-- fork -->
+    <circle cx="720" cy="150" r="9" fill="#fff" stroke="#0f7c74" stroke-width="4"/>
+    <!-- supported: merge back -->
+    <path d="M720,150 C790,150 790,240 860,240" fill="none" stroke="#2f8a4f" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="860" cy="240" r="12" fill="#2f8a4f" stroke="#fff" stroke-width="3"/>
+    <text x="882" y="232" font-family="Segoe UI,sans-serif" font-size="20" font-weight="700" fill="#2f8a4f">Supported</text>
+    <text x="882" y="256" font-family="Segoe UI,sans-serif" font-size="15.5" fill="#4a5f56">merges into what you know</text>
+    <!-- refuted -->
+    <path d="M720,150 L860,150" fill="none" stroke="#b3402f" stroke-width="5" stroke-linecap="round"/>
+    <path d="M850,138 l24,24 M874,138 l-24,24" stroke="#b3402f" stroke-width="5" stroke-linecap="round"/>
+    <text x="892" y="148" font-family="Segoe UI,sans-serif" font-size="20" font-weight="700" fill="#b3402f">Refuted</text>
+    <text x="892" y="170" font-family="Segoe UI,sans-serif" font-size="15.5" fill="#4a5f56">kept, so you don’t repeat it</text>
+    <!-- inconclusive -->
+    <path d="M720,150 C780,150 780,62 850,62" fill="none" stroke="#8f5600" stroke-width="4" stroke-dasharray="3 11" stroke-linecap="round"/>
+    <circle cx="862" cy="62" r="11" fill="#fff" stroke="#8f5600" stroke-width="4"/>
+    <text x="886" y="58" font-family="Segoe UI,sans-serif" font-size="20" font-weight="700" fill="#8f5600">Inconclusive</text>
+    <text x="886" y="80" font-family="Segoe UI,sans-serif" font-size="15.5" fill="#4a5f56">kept, with what to log next</text>
+  </svg>
+  <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:30px">
+    <div class="card" style="padding:16px 16px"><span class="tag t-built" style="margin-bottom:6px">1</span><h3 style="font-size:19.5px;margin-top:8px">Find your normal</h3><p style="font-size:16px;color:var(--muted);line-height:1.4;margin-top:4px">Understand your usual patterns from your own records.</p></div>
+    <div class="card" style="padding:16px 16px"><span class="tag t-built">2</span><h3 style="font-size:19.5px;margin-top:8px">Open a side test</h3><p style="font-size:16px;color:var(--muted);line-height:1.4;margin-top:4px">Investigate a change without rewriting your original history.</p></div>
+    <div class="card" style="padding:16px 16px"><span class="tag t-built">3</span><h3 style="font-size:19.5px;margin-top:8px">Set the rule first</h3><p style="font-size:16px;color:var(--muted);line-height:1.4;margin-top:4px">Choose outcome, duration and success criteria before you begin.</p></div>
+    <div class="card" style="padding:16px 16px"><span class="tag t-built">4</span><h3 style="font-size:19.5px;margin-top:8px">Check the evidence</h3><p style="font-size:16px;color:var(--muted);line-height:1.4;margin-top:4px">Compare results against your own baseline.</p></div>
+    <div class="card" style="padding:16px 16px"><span class="tag t-built">5</span><h3 style="font-size:19.5px;margin-top:8px">Keep the truth</h3><p style="font-size:16px;color:var(--muted);line-height:1.4;margin-top:4px">Preserve supported, refuted and inconclusive results.</p></div>
+  </div>
+  <div class="src">Diagram is conceptual. Every stage works in the current app (branching, baselines, locked criteria, Apple Health import), shown on generated demo data. Not yet validated with real users.</div>
+  <aside class="notes" hidden>
+<h2>Slide 7 · Where we come in (the product slide)</h2>
+    <p><b>Talk track:</b> Trace the picture with your hand. “The thick line is your normal. Something changes: the red diamond. Instead of guessing, you open a side branch, write the rule down and lock it. After the period we compare against <i>your</i> baseline. Three endings: it worked and joins what you know; it didn’t and we keep that; or it’s unclear and we say what to log.”</p>
+    <p><b>Time:</b> ~45 s. Linger here; cut elsewhere first.</p>
+    <p><b>Live demo run-of-show (all Working):</b> 1) import an Apple Health export, 2) show the personal baseline and detected change, 3) open a branch (original history untouched), 4) set and lock the success criterion, 5) advance the demo clock and show the Python-computed outcome, 6) ask a question and show citation checks and “What the AI saw” (scrubbed). Use generated demo data only.</p>
+    <p><b>Likely question:</b> “How do you calculate ‘supported’?” → Python computes it against the locked criterion (supported / not supported / insufficient data). The AI never decides. A result is evidence from one person’s records, not medical proof.</p>
+  </aside>
+</section>
+
+<!-- ======================= 8 TRUST ======================= -->
+<section class="slide" aria-label="Trust and control">
+  <header class="hd" style="margin-bottom:10px"><span class="kick">08 · Why us: trust and control</span>
+  <h1>AI helps you ask. A calculation checks the numbers. <em>You stay in control.</em></h1></header>
+  <div class="fw">
+    <div class="bx" style="background:var(--teal);padding:14px 20px"><span class="who">Step 1 · AI</span><h3 style="font-size:24px">AI suggests</h3><p style="font-size:16.5px">Helps you word a useful question and organise an experiment.</p></div>
+    <div class="ar"><svg width="34" height="24" viewBox="0 0 34 24" aria-hidden="true"><path d="M2 12h26M20 4l10 8-10 8" fill="none" stroke="#e39a1b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div class="bx" style="background:var(--forest);padding:14px 20px"><span class="who">Step 2 · Python</span><h3 style="font-size:24px">Python checks</h3><p style="font-size:16.5px">Runs defined calculations on your actual records, using rules chosen before the test.</p></div>
+    <div class="ar"><svg width="34" height="24" viewBox="0 0 34 24" aria-hidden="true"><path d="M2 12h26M20 4l10 8-10 8" fill="none" stroke="#e39a1b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div class="bx" style="background:#8f5600;padding:14px 20px"><span class="who">Step 3 · You</span><h3 style="font-size:24px">You decide</h3><p style="font-size:16.5px">You review the evidence, understand its limits and decide what to do next.</p></div>
+  </div>
+  <div class="pr" style="margin-top:12px">
+    <div style="padding:10px 12px;font-size:15.5px"><b>01 RECORDS</b>Results point to real records and dates.</div>
+    <div style="padding:10px 12px;font-size:15.5px"><b>02 CRITERIA</b>Success rules are chosen before starting.</div>
+    <div style="padding:10px 12px;font-size:15.5px"><b>03 REPRODUCIBLE</b>Same records, same calculation.</div>
+    <div style="padding:10px 12px;font-size:15.5px"><b>04 HONEST</b>Failed and inconclusive tests stay visible.</div>
+    <div style="padding:10px 12px;font-size:15.5px"><b>05 ACCUMULATING</b>Personal evidence builds over time.</div>
+  </div>
+  <div class="wk6h">WORKING TODAY IN THE CURRENT APP</div>
+  <div class="wk6">
+    <div><span class="tag t-built">Working</span><b>Locked criteria</b>Success rule fixed before the test; cannot be edited.</div>
+    <div><span class="tag t-built">Working</span><b>Personal baselines</b>Your normal range from your own records.</div>
+    <div><span class="tag t-built">Working</span><b>Branching UI</b>Side tests; original history preserved.</div>
+    <div><span class="tag t-built">Working</span><b>Apple Health import</b>Bring in your export file.</div>
+    <div><span class="tag t-built">Working</span><b>Citation checks</b>Claims must cite real record IDs.</div>
+    <div><span class="tag t-built">Working</span><b>Privacy scrubbing</b>Personal details removed before the AI.</div>
+  </div>
+  <div class="note-b" style="margin-top:12px;padding:10px 16px;font-size:15.5px"><b>Working ≠ validated.</b> Citation checks do not guarantee every claim is correct. Privacy scrubbing is not legal certification. Neither AI nor Python can establish medical causation; RootTrace gives wellness insight and does not diagnose or replace a clinician.</div>
+  <div class="keyline">STATUS KEY · Working: runs in the current app · Planned: not built · Modelled: financial assumption · Validated: tested with real users (none yet)</div>
+  <aside class="notes" hidden>
+<h2>Slide 8 · Why us: trust and control</h2>
+    <p><b>Talk track:</b> “We use AI where it is good, helping you ask the question, and keep it away from the verdict. Python does the arithmetic against a rule you set. You make the decision.” Then point at the six green boxes: “all six of these work in the app today. I’ll show you.”</p>
+    <p><b>Time:</b> ~30 s.</p>
+    <p><b>What “Working” means here (founder-confirmed):</b> locked criteria, personal baselines, branching UI, Apple Health import, citation checks, privacy scrubbing. It does not mean independently validated, production-hardened, clinically validated or legally certified. Say that sentence aloud once.</p>
+    <p><b>Code facts (verified in the repository):</b> the AI call fails closed if the guardrail config is missing; the local Presidio scrubber runs before text reaches the model and the exact payload sent is saved as “What the AI saw”; citation validation drops claims whose record IDs do not exist; the model never computes outcomes. Prompt caching and batch are not in the code yet (see slide 12).</p>
+    <p><b>Likely question:</b> “Is your privacy scrubbing compliant with India’s law?” → “It is working and designed privacy-first. Formal legal review is a pre-launch requirement; we are not claiming certification.”</p>
+  </aside>
+</section>
+
+<!-- ======================= 9 ACQUISITION FUNNEL ======================= -->
+<section class="slide" aria-label="Acquisition funnel">
+  <header class="hd" style="margin-bottom:10px"><span class="kick">09 · How we find and convert customers</span>
+  <h1>Our growth starts with <em>communities</em>, not expensive mass advertising.</h1></header>
+  <div class="fun" role="list" aria-label="Customer funnel">
+    <div role="listitem" style="background:#2b6b5c">Discovery</div>
+    <div role="listitem" style="background:#1f7a6e">First experience</div>
+    <div role="listitem" style="background:#0f7c74">Completed experiment</div>
+    <div role="listitem" style="background:#17513f">Paid subscription</div>
+    <div role="listitem" style="background:#0e3b2e">Repeat use</div>
+    <div role="listitem" style="background:#8f5600">Referral</div>
+  </div>
+  <table class="ch">
+    <thead><tr><th>Segment</th><th>Acquisition channels (proposed)</th><th>Initial offer</th></tr></thead>
+    <tbody>
+      <tr><td>Health optimisers</td><td>Wearable communities · wellness creators · fitness groups · user referrals</td><td>Free Gist → ₹399 Pro</td></tr>
+      <tr><td>Students</td><td>Campus ambassadors · hackathons · student clubs · referral campaigns</td><td>Free Gist → ₹99 Student</td></tr>
+      <tr><td>Coaches</td><td>Direct outreach · coach partnerships · professional referrals</td><td>Teams pilot</td></tr>
+    </tbody>
+  </table>
+  <div class="tac">
+    <div><b>Organic education</b>Short, useful content on testing habits fairly</div>
+    <div><b>Community partners</b>Quantified-self, running, sleep groups</div>
+    <div><b>Campus distribution</b>Ambassadors and club workshops</div>
+    <div><b>Referral programmes</b>Invite-a-friend; Free Gist as the hook</div>
+    <div><b>Founder-led B2B</b>Direct pilots with coaches</div>
+  </div>
+  <div style="margin-top:14px;font-size:16.5px;line-height:1.45"><span class="tag t-prop">Hypotheses to test</span> Channels and conversion are proposals. We have <b>no measured CAC or conversion data</b> yet and publish none. Free Gist = one full evidence loop; Student converts price-sensitive users; Pro monetises ongoing experimenters; Teams monetises professionals.</div>
+  <aside class="notes" hidden>
+    <h2>Slide 9 · How we find and convert customers</h2>
+    <p><b>Talk track:</b> “Six steps from discovery to referral. The Free Gist lets someone finish one complete evidence loop, which is our best sales tool. Channels differ by segment; every one of them is a hypothesis we will measure.”</p>
+    <p><b>Time:</b> ~25 s.</p>
+    <p><b>Emphasise:</b> “communities, not mass advertising”; “no invented CAC”.</p>
+    <p><b>Likely question:</b> “What’s your conversion rate?” → We have none and won’t make one up. The supplied model assumes a 35% trial-to-paid rate (slide 14); that is an assumption we test in M1–M6.</p>
+  </aside>
+</section>
+
+<!-- ======================= 10 ROADMAP ======================= -->
+<section class="slide" aria-label="12-month roadmap">
+  <header class="hd" style="margin-bottom:8px"><span class="kick">10 · 12-month go-to-market and expansion</span>
+  <h1 style="font-size:31px">Who, when, how, and what evidence moves us to the <em>next stage</em>.</h1></header>
+  <div class="tlr">
+    <div class="ph p1"><div class="dot">M1–3</div><div class="box"><h3>Find the beachhead</h3><div class="foc">Individuals and students</div>
+      <ul><li>30–40 customer interviews</li><li>100–150 beta users</li><li>Test onboarding and Apple Health import with real users</li><li>Test willingness to pay at ₹99 and ₹399</li><li>Launch Free Gist; introduce paid offers</li><li>Test citation checks and privacy scrubbing in real use</li></ul>
+      <div class="gate"><b>Validation targets</b>30–50 completed experiments; repeat use; import completion. <span class="tag t-target" style="margin-top:4px">Target, not traction</span></div></div></div>
+    <div class="ph"><div class="dot">M4–6</div><div class="box"><h3>Repeatable B2C acquisition</h3><div class="foc">Optimisers and students</div>
+      <ul><li>Campus ambassador programme</li><li>Wearable / fitness community partners</li><li>Education and consented, anonymised stories</li><li>Referral programme</li><li>CAC measured per segment</li><li>Build live wearable sync</li></ul>
+      <div class="gate"><b>Gate</b>2–3 affordable, repeatable channels. No paid scaling before retention and payback are measured.</div></div></div>
+    <div class="ph"><div class="dot">M7–9</div><div class="box"><h3>Validate B2B</h3><div class="foc">Coaches, small practices</div>
+      <ul><li>5–10 pilot partners</li><li>~100–200 client seats (seat = one client)</li><li>Permission-based client sharing</li><li>Track active seats, willingness to pay and renew</li><li>Reusable N-of-1 templates for coaches</li><li>Clinics only after privacy, consent, security, legal readiness</li></ul>
+      <div class="gate"><b>Gate</b>Active seat usage and renewal intent from pilots.</div></div></div>
+    <div class="ph p4"><div class="dot">M10–12</div><div class="box"><h3>Scale what works</h3><div class="foc">Proven channels only</div>
+      <ul><li>Expand best B2C channels</li><li>More campuses where economics work</li><li>Grow Pro subscriptions</li><li>Expand coach partnerships</li><li>Convert pilots to paying Teams</li><li>Improve working features from real-use data</li></ul>
+      <div class="gate"><b>Month-12 target</b>1,300 B2B seats (plus the customer mix on slide 16).</div></div></div>
+  </div>
+  <div class="ms" style="margin-top:8px;padding:8px 20px"><b>1,300</b><div style="font-size:16px;line-height:1.25">B2B seats at month 12<br><span style="font-size:13px;color:var(--sage)">Illustrative partner-volume scenarios, not signed deals</span></div>
+    <div class="sc">13 partners × 100 seats</div><div class="sc">26 partners × 50 seats</div><span class="tag t-target" style="margin-left:auto">Future target</span></div>
+  <div class="src">The six working features are improved, not rebuilt, in this plan. Targets are not traction; nothing here is validated with real users yet.</div>
+  <aside class="notes" hidden>
+<h2>Slide 10 · 12-month go-to-market and expansion roadmap</h2>
+    <p><b>Talk track:</b> “Four stages, each with a gate. The product already works, so the first quarter is about learning: interviews, a beta, and whether people finish experiments and pay. Then two or three repeatable channels; then coach pilots; then scale what worked.” Point at the gate under each column.</p>
+    <p><b>Time:</b> ~40 s.</p>
+    <p><b>Roadmap content:</b> nothing here schedules initial development of the six working features. Build items are improvements and new capability: live wearable sync (M4–6), reusable N-of-1 templates (M7–9), and hardening/validation of citation checks and privacy scrubbing from real-use data. The Teams seat/organisation/role/billing model does not exist in code yet; it is part of the M7–9 pilot work and should be sized by the engineers.</p>
+    <p><b>Emphasise:</b> 30–50 completed experiments, 1,300 seats and the 13×100 / 26×50 splits are targets and scenarios, not signed deals (13×100 = 26×50 = 1,300).</p>
+    <p><b>Likely question:</b> “How do you get 5–10 coach pilots?” → Founder-led outreach, referrals from early users who work with coaches, professional communities. None signed today.</p>
+  </aside>
+</section>
+
+<!-- ======================= 11 SCORECARD ======================= -->
+<section class="slide" aria-label="Customer acquisition scorecard">
+  <header class="hd" style="margin-bottom:10px"><span class="kick">11 · Customer acquisition scorecard</span>
+  <h1>We scale only when customers show us the <em>value is real</em>.</h1></header>
+  <div class="dash">
+    <div class="pn"><h3>B2C · 8 metrics</h3>
+      <div class="mt c2">
+        <div class="m"><b>Cost per acquired user</b><span>NOT YET MEASURED</span></div>
+        <div class="m"><b>Data-import completion</b><span>NOT YET MEASURED</span></div>
+        <div class="m"><b>First-experiment activation</b><span>NOT YET MEASURED</span></div>
+        <div class="m"><b>Experiment completion rate</b><span>NOT YET MEASURED</span></div>
+        <div class="m"><b>Repeat experiment rate</b><span>NOT YET MEASURED</span></div>
+        <div class="m"><b>Free-to-paid conversion</b><span>NOT YET MEASURED</span></div>
+        <div class="m"><b>Monthly churn</b><span>NOT YET MEASURED</span></div>
+        <div class="m"><b>CAC payback</b><span>NOT YET MEASURED</span></div>
+      </div></div>
+    <div class="pn"><h3>B2B · 6 metrics</h3>
+      <div class="mt c2">
+        <div class="m"><b>Partners approached</b><span>NOT YET MEASURED</span></div>
+        <div class="m"><b>Pilots activated</b><span>NOT YET MEASURED</span></div>
+        <div class="m"><b>Seats purchased</b><span>NOT YET MEASURED</span></div>
+        <div class="m"><b>Active seats</b><span>NOT YET MEASURED</span></div>
+        <div class="m"><b>Partner renewal</b><span>NOT YET MEASURED</span></div>
+        <div class="m"><b>Expansion seats / partner</b><span>NOT YET MEASURED</span></div>
+      </div></div>
+    <div class="pn"><h3>Finance + AI · 4</h3>
+      <div class="mt">
+        <div class="m"><b>Claude cost per user</b><span>NOT YET MEASURED</span></div>
+        <div class="m"><b>Infra cost per user</b><span>NOT YET MEASURED</span></div>
+        <div class="m"><b>Gross profit / subscription</b><span>NOT YET MEASURED</span></div>
+        <div class="m"><b>AI cost % of revenue</b><span>NOT YET MEASURED</span></div>
+      </div></div>
+  </div>
+  <div class="gate-bar" role="img" aria-label="Stage gate: sign-ups alone do not trigger expansion; repeat use, willingness to pay and sustainable acquisition economics do">
+    <div class="g stop">Sign-ups alone ≠ proof</div><span>+</span><div class="g">Repeat usage</div><span>+</span><div class="g">Willingness to pay</div><span>+</span><div class="g go">Sustainable acquisition economics → expand the segment</div>
+  </div>
+  <div class="src">Validation dashboard: every tile is empty today by design. RootTrace has no customer traction and nothing validated with real users yet.</div>
+  <aside class="notes" hidden>
+    <h2>Slide 11 · Customer acquisition scorecard</h2>
+    <p><b>Talk track:</b> “This is our operating dashboard, and it’s empty on purpose. These are the 18 numbers we will not spend heavily without. A thousand sign-ups mean nothing unless people repeat, pay, and cost less to win than they return.”</p>
+    <p><b>Time:</b> ~10 s. Keep brief.</p>
+    <p><b>Emphasise:</b> stage-gate rule: repeat use + willingness to pay + sustainable economics.</p>
+    <p><b>Likely question:</b> “What thresholds will you use?” → We set them after the M1–3 baseline. Pre-committing numbers we haven’t measured would be invented precision.</p>
+  </aside>
+</section>
+
+<!-- ======================= 12 TOKEN ECONOMICS ======================= -->
+<section class="slide" aria-label="AI cost measured">
+  <header class="hd" style="margin-bottom:8px"><span class="kick">12 · AI cost, measured on the running build</span>
+  <h1 style="font-size:32px">Each AI call costs <em>₹0.89</em> on Claude Sonnet 4.6 via AWS Bedrock (Sydney).</h1></header>
+  <div class="chips"><span>au.anthropic.claude-sonnet-4-6</span><span>ap-southeast-2</span><span>guardrail on every call</span><span>32 calls · synthetic data</span><span>cache tokens: 0</span></div>
+  <div style="display:grid;grid-template-columns:455px 1fr;gap:20px">
+    <div>
+      <table class="fin" style="font-size:15.5px;line-height:1.2">
+        <thead><tr><th>Per 1M tokens (AU)</th><th>USD</th><th>INR</th></tr></thead>
+        <tbody>
+          <tr><td>Input</td><td>$3.30</td><td>₹278.85</td></tr>
+          <tr><td>Output</td><td>$16.50</td><td>₹1,394.25</td></tr>
+          <tr><td>5-min cache write</td><td>$4.125</td><td>₹348.56</td></tr>
+          <tr><td>1-hour cache write</td><td>$6.60</td><td>₹557.70</td></tr>
+          <tr><td>Cache read</td><td>$0.33</td><td>₹27.89</td></tr>
+          <tr><td>Batch input</td><td>$1.65</td><td>₹139.43</td></tr>
+          <tr><td>Batch output</td><td>$8.25</td><td>₹697.13</td></tr>
+        </tbody>
+      </table>
+      <div class="mono muted" style="font-size:12px;margin:6px 0 8px">Supplied AU list prices (9 Nov 2026) · 1 USD = ₹84.50 · global Sonnet 4.6 is $3 / $15 · Haiku 4.5 AU is $1.10 / $5.50</div>
+      <div class="cav" style="font-size:14.5px;padding:9px 12px"><b>Reference rates, not an invoice.</b> Not yet reconciled with an AWS bill. Guardrails charges are not included.</div>
+    </div>
+    <div>
+      <div class="lever"><b>Python pre-processing</b><span class="tag t-built">Working</span><p>Python summarises the records first: about 3.5k characters (≈1.4k tokens) of evidence per Ask. The saving versus sending raw records was not measured, so none is claimed.</p></div>
+      <div class="lever"><b>Prompt caching</b><span class="tag t-prop">Planned</span><p>Not in today’s requests. The first-call prefix is ≈0.8k tokens (minimum is 1,024) and the tool list changes between calls. Reaching ₹41.07 would need a refactor and a ≥66% cache-hit rate.</p></div>
+      <div class="lever"><b>Batch digests</b><span class="tag t-prop">Planned</span><p>Ask is interactive, and batch cannot be combined with caching. No background digest calls the model yet, so no batch saving is counted.</p></div>
+    </div>
+  </div>
+  <div class="tri3">
+    <div><small>Earlier model, 55 calls</small><b>₹41.07</b><em>supplied estimate</em></div><span style="font-size:26px;color:var(--amber)">→</span>
+    <div class="hi"><small>Measured, 55 calls</small><b>₹49.08</b><em>+19.5% · 3 calls per Ask ≈ 18 Asks/month</em></div><span style="font:500 15px var(--mono);color:var(--sage)">vs</span>
+    <div><small>Haiku 4.5 AU, evaluated</small><b>₹16.68</b><em>−66% · quality not validated</em></div>
+  </div>
+  <div class="src">Measured 2 Dec 2026 by running the real Ask and branch-draft code against Bedrock on generated demo data (8 Asks, 4 drafts). Per call = one Bedrock Converse request. Real users’ evidence packets may add ≈ ₹2 per Pro month (est.).</div>
+  <aside class="notes" hidden>
+<h2>Slide 12 · AI cost, measured</h2>
+    <p><b>Talk track:</b> “We stopped relying on estimates and measured the real code against Bedrock. The build you’re seeing runs Claude Sonnet 4.6 in the Sydney region. One AI call costs about 89 paise; a Pro user’s 55 calls cost about ₹49. That is 19.5% above our earlier ₹41 estimate, and we’re showing you the measured number, not the nice one.”</p>
+    <p><b>Time:</b> ~20 s.</p>
+    <p><b>Three facts to keep separate.</b> (1) Running model: Sonnet 4.6, profile <code>au.anthropic.claude-sonnet-4-6</code>, region ap-southeast-2 (confirmed from the usage block of live Bedrock responses). (2) Intended default: the same. (3) Alternative evaluated: Haiku 4.5 (<code>au.anthropic.claude-haiku-4-5-20251001-v1:0</code>), measured on the same questions at ₹0.30 per call; its answers were not quality-checked. Older docs (CONTEXT.md, AGENTS.md, README) said Haiku and Mumbai; they have been corrected.</p>
+    <p><b>Method:</b> 8 Ask questions (3 Bedrock calls each) and 4 new-branch drafts (2 calls each) on generated demo data; total 32 calls, 63,651 input and 7,751 output tokens, 0 cache tokens, 0 retries. Mean ₹0.892 per call (p90 ₹1.86); mean ₹2.52 per Ask (p90 ₹2.81); mean ₹2.10 per draft. Small sample: treat as ±15%.</p>
+    <p><b>What “call” means:</b> the plan’s “55 calls” is read as 55 Bedrock requests ≈ 18 Asks. If it meant 55 Asks, Pro AI cost would be ≈ ₹139 and Student plans would lose money. Founder: confirm and set a fair-use cap.</p>
+    <p><b>Is ₹41.07 achievable?</b> Needs −16.3%. Caching ceiling on a 1,024-token prefix: 50% hits → ₹43.98; 66% → ₹41.09; 90% → ₹36.75; 100% → ₹34.95. Not implemented; not claimed. The earlier ₹65 “unoptimised” baseline and 36.8% saving cannot be reproduced and are retired.</p>
+    <p><b>Likely question:</b> “Why not Haiku?” → It is 66% cheaper in this test; we have not yet compared answer quality, citation drop rates or guardrail behaviour. That is a decision for the founders after an evaluation.</p>
+  </aside>
+</section>
+
+<!-- ======================= 13 FREE + STUDENT ======================= -->
+<section class="slide" aria-label="Free Gist and Student Pass">
+  <header class="hd" style="margin-bottom:12px"><span class="kick">13 · Free Gist and Student Pass</span>
+  <h1>One free loop to prove value. One <em>affordable plan</em> to build habit.</h1></header>
+  <div style="display:grid;grid-template-columns:1fr 1.25fr;gap:20px">
+    <div class="plan"><h3>Free Gist</h3>
+      <div class="price">₹0 <small>/ month · cost to us ≈ ₹5.46</small></div>
+      <dl class="kv"><dt>AI calls</dt><dd>5 / month ≈ 1 draft + 1 Ask</dd><dt>Claude cost <span class="tag t-exact">Measured</span></dt><dd>₹4.46</dd><dt>Infrastructure <span class="tag t-assume">Estimate</span></dt><dd>₹1.00</dd><dt style="font-weight:700;color:var(--forest)">Total COGS</dt><dd>₹5.46</dd></dl>
+      <div class="stk" style="margin-top:12px"><i class="i-cl" style="width:81.7%"></i><i class="i-in" style="width:18.3%"></i></div>
+      <div class="leg"><span class="c-cl">Claude ₹4.46</span><span class="c-in">Infra ₹1.00</span></div>
+      <p style="font-size:16.5px;margin-top:14px;color:var(--ink)"><b>Objective:</b> one complete evidence loop, so a user sees why RootTrace is useful.</p>
+      <p class="muted" style="font-size:14px;margin-top:6px">Earlier model: ₹4.68 COGS.</p></div>
+    <div class="plan" style="border-color:var(--amber);border-width:2.5px"><h3>Student Pass</h3>
+      <div class="price">₹99 <small>/ month</small></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 24px">
+        <dl class="kv"><dt>AI calls</dt><dd>31 / month</dd><dt>Claude <span class="tag t-exact">Measured</span></dt><dd>₹27.66</dd><dt>Infra <span class="tag t-assume">Est.</span></dt><dd>₹15.00</dd><dt>Gateway <span class="tag t-assume">Est.</span></dt><dd>₹4.00</dd></dl>
+        <dl class="kv"><dt style="font-weight:700;color:var(--forest)">COGS</dt><dd>₹46.66</dd><dt style="font-weight:700;color:var(--forest)">Gross profit</dt><dd>₹52.34</dd><dt>Gross margin</dt><dd>≈ 52.9%</dd><dt class="muted">Earlier model</dt><dd class="muted">₹61.56 · 62.2%</dd></dl></div>
+      <div class="stk" style="margin-top:12px"><i class="i-cl" style="width:27.94%"></i><i class="i-in" style="width:15.15%"></i><i class="i-gw" style="width:4.04%"></i><i class="i-gp" style="width:52.87%"></i></div>
+      <div class="leg"><span class="c-cl">Claude ₹27.66</span><span class="c-in">Infra ₹15</span><span class="c-gw">Gateway ₹4</span><span class="c-gp">Gross profit ₹52.34</span></div></div>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:18px">
+    <div class="card" style="padding:14px 18px;font-size:17px"><b style="color:var(--forest)">Why affordability-led?</b> Students are price-sensitive and carry word of mouth. 31 calls ≈ 10 Asks a month at ₹99.</div>
+    <div class="cav" style="font-size:16.5px;padding:14px 18px"><b>Implication:</b> ₹52.34 is about a sixth of Pro’s ₹306.92, so acquisition must be campus, club and referral-led. If Haiku 4.5 passes evaluation, Student gross profit would be ≈ ₹70.60 (71.3%).</div>
+  </div>
+  <div class="src">Claude cost = 31 or 5 calls × ₹0.892 measured mean per call (Sonnet 4.6 AU, no caching). Infrastructure and gateway are supplied estimates, not observed. Guardrails charges excluded.</div>
+  <aside class="notes" hidden>
+<h2>Slide 13 · Free Gist and Student Pass</h2>
+    <p><b>Talk track:</b> “Free Gist costs about ₹5.50 a user: one draft plus one Ask, a complete evidence loop. Student Pass is ₹99 and earns about ₹52 a month at today’s measured AI cost. Healthy percentage, small rupees, so students must arrive through campuses and referrals.”</p>
+    <p><b>Time:</b> ~15 s.</p>
+    <p><b>Arithmetic:</b> Free: 5 × 0.8920 = ₹4.46 + ₹1 = ₹5.46. Student: 31 × 0.8920 = ₹27.66; + 15 + 4 = ₹46.66; GP = 99 − 46.66 = ₹52.34 (52.87%). Earlier model: ₹37.44 COGS, ₹61.56 GP. Haiku (evaluated): Free ₹2.52, Student COGS ₹28.40 / GP ₹70.60.</p>
+    <p><b>Cost of the free tier at the M12 mix:</b> 30,000 × ₹5.46 ≈ ₹1.64 lakh a month, of which Claude is ₹1.34 lakh. Consider a hard cap on free calls.</p>
+    <p><b>Likely question:</b> “What stops a student using 200 calls?” → Nothing in the code today (no billing or plan limits exist yet). Fair-use caps are a founder decision.</p>
+  </aside>
+</section>
+
+<!-- ======================= 14 PRO + TRIAL ======================= -->
+<section class="slide" aria-label="Pro and trial economics">
+  <header class="hd" style="margin-bottom:10px"><span class="kick">14 · Pro and trial economics</span>
+  <h1 style="font-size:31px">Pro keeps <em>₹306.92</em> of every ₹399 at measured AI cost.</h1></header>
+  <div style="display:grid;grid-template-columns:1.1fr 1fr;gap:20px">
+    <div>
+      <div class="plan" style="padding:14px 18px"><h3>RootTrace Pro · ₹399 / month · 55 calls</h3>
+        <div class="stk" style="margin-top:10px"><i class="i-cl" style="width:12.30%"></i><i class="i-in" style="width:7.52%"></i><i class="i-gw" style="width:3.26%"></i><i class="i-gp" style="width:76.92%"></i></div>
+        <div class="leg"><span class="c-cl">Claude ₹49.08</span><span class="c-in">Infra ₹30</span><span class="c-gw">Gateway ₹13</span><span class="c-gp">GP ₹306.92</span></div>
+        <dl class="kv" style="font-size:17.5px"><dt>Claude, measured</dt><dd>₹49.08</dd><dt>Infra + gateway, estimates</dt><dd>₹43.00</dd><dt>COGS</dt><dd>₹92.08</dd><dt>Gross profit · margin</dt><dd>₹306.92 · 76.9%</dd></dl></div>
+      <div class="sup" style="margin-top:12px"><span class="tag t-supplied">Modelled · inputs unvalidated</span>
+        <dl class="kv" style="font-size:17px"><dt>Churn (assumption)</dt><dd>4.5% / month</dd><dt>CAC (supplied; parts unknown)</dt><dd>₹1,521</dd><dt>LTV = 306.92 ÷ 0.045</dt><dd>≈ ₹6,820</dd><dt>LTV : CAC</dt><dd>4.5×</dd><dt>CAC payback</dt><dd>5.0 months</dd></dl>
+        <div class="mono muted" style="font-size:12px;margin-top:4px">Earlier model: LTV ₹7,008 · 4.6× · 4.8 months at ₹84.07 COGS. CAC applies to Pro only.</div></div>
+    </div>
+    <div>
+      <div class="plan" style="padding:14px 18px"><h3>14-day capped trial</h3>
+        <dl class="kv" style="font-size:16.5px"><dt>Trial cost per trialist</dt><dd>₹35</dd><dt>First two paid months</dt><dd>₹199 / month</dd><dt>Price after the offer</dt><dd>₹399 <span class="tag t-assume">Assumed</span></dd><dt>Trial → paid</dt><dd>35% <span class="tag t-assume">Assumed</span></dd><dt>Monthly churn</dt><dd>4.5% <span class="tag t-assume">Assumed</span></dd></dl></div>
+      <div class="sup" style="margin-top:12px"><span class="tag t-supplied">Modelled</span>
+        <div style="font:600 34px/1.1 var(--display);color:var(--forest);margin-top:6px">≈ ₹2,215</div>
+        <div style="font-size:15.5px;line-height:1.35">expected gross profit per <b>trial started</b>: 0.35 × ₹6,429 per converted subscriber − ₹35. Not guaranteed profit.</div></div>
+      <div class="cav" style="margin-top:12px;font-size:14.5px"><b>₹2,282 is unverified.</b> It reproduces within 0.2% only with the earlier ₹84.07 COGS (₹2,278), so it is retired as a headline. At 20% conversion the same model gives ≈ ₹1,251; at 10%, ≈ ₹608.</div>
+    </div>
+  </div>
+  <div class="src">Per converted subscriber = (199 − 92.08) × (1 + 0.955) + (399 − 92.08) × 0.955² ÷ 0.045 ≈ ₹6,429. Conversion, churn and post-offer price are planning assumptions with no customer evidence.</div>
+  <aside class="notes" hidden>
+<h2>Slide 14 · Pro and trial economics</h2>
+    <p><b>Talk track:</b> “A Pro user pays ₹399; serving them costs about ₹92 at measured AI cost, so we keep about ₹307, 77%. With the supplied CAC and a 4.5% churn assumption that is roughly a 4.5× return on acquisition and five-month payback. The trial is capped at ₹35 a head.”</p>
+    <p><b>Time:</b> ~20 s.</p>
+    <p><b>What is measured vs estimated:</b> Claude ₹49.08 is measured (55 × ₹0.892). Infra ₹30 and gateway ₹13 are supplied estimates, not observed.</p>
+    <p><b>Unit economics:</b> simple LTV = GP ÷ churn = 306.92 ÷ 0.045 = ₹6,820 (no discounting; assumes 4.5% churn holds). LTV:CAC 6,820 ÷ 1,521 = 4.48. Payback 1,521 ÷ 306.92 = 4.96 months. Earlier: 314.93 ÷ 0.045 = ₹6,998 vs supplied ₹7,008 (likely unrounded inputs). <b>CAC ₹1,521 is a single supplied figure.</b> We do not know which spend it includes (organic excluded? trial costs? founder-led effort?). It must not be reused for Students or Teams. Missing: CAC by segment, student churn, Teams churn and CAC.</p>
+    <p><b>Trial formula (explicit):</b> GP month 1–2 = 199 − 92.08 = 106.92; later months 399 − 92.08 = 306.92; survival 0.955 per month. Per converted = 106.92 × (1 + 0.955) + 306.92 × 0.955² ÷ 0.045 = 209.0 + 6,220.4 = ₹6,429.4. Per trial = 0.35 × 6,429.4 − 35 = ₹2,215.3. Non-converters cost the ₹35 and nothing more (assumption). Haiku (evaluated): ≈ ₹2,467.</p>
+    <p><b>Likely question:</b> “Why did your numbers get worse?” → Because we measured real Bedrock usage instead of estimating. The business still works at 77% margin, and cheaper models are an option we can evaluate.</p>
+  </aside>
+</section>
+
+<!-- ======================= 15 ARPU + TEAMS ======================= -->
+<section class="slide" aria-label="Pro ARPU scenarios and Teams seats">
+  <header class="hd" style="margin-bottom:10px"><span class="kick">15 · Pro ARPU scenarios and RootTrace Teams</span>
+  <h1 style="font-size:31px">Plan on <em>₹399</em>. Treat ₹718.25 as upside to be earned.</h1></header>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">
+    <div class="plan" style="border-color:var(--teal);border-width:2.5px;padding:14px 20px"><h3>Pro revenue per subscriber</h3>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px">
+        <div class="ex" style="margin:0"><span class="tag t-exact">Conservative</span><div style="font:600 32px/1.1 var(--display);color:var(--forest);margin-top:6px">₹399</div><div style="font-size:15px">base subscription</div></div>
+        <div class="sup" style="margin:0"><span class="tag t-supplied">Upside · unvalidated</span><div style="font:600 32px/1.1 var(--display);color:var(--forest);margin-top:6px">₹718.25</div><div style="font-size:15px">blended ARPU</div></div></div>
+      <dl class="kv" style="font-size:16.5px"><dt>Gap per subscriber / month</dt><dd>₹319.25 (1.8×)</dd><dt>M12 revenue at ₹399</dt><dd>₹41,30,150</dd><dt>M12 revenue at ₹718.25</dt><dd>₹55,66,775</dd><dt>Revenue at stake</dt><dd>₹14,36,625</dd></dl>
+      <p style="font-size:15px;line-height:1.4;margin-top:8px"><b>To earn ₹718.25</b>, the average Pro subscriber must pay ₹319.25 more per month than the ₹399 plan. No add-on, tier or usage fee that produces this exists in the plan or code, so none is assumed. If validated, Pro GP ≈ ₹592 (82.5%).</p></div>
+    <div class="plan" style="border-color:var(--forest);border-width:2.5px;padding:14px 20px"><h3>RootTrace Teams · ₹1,605.50 per seat / month</h3>
+      <ul class="defl">
+        <li><b>One billable seat</b> = one client account managed by an organisation.</li>
+        <li><b>The organisation pays</b> one invoice (coach or practice), not the client.</li>
+        <li><b>Coach and admin accounts</b> are included, not billed as client seats, and not counted in the 1,300.</li>
+        <li><b>Add / remove, unused seats:</b> open founder decision. Pilot default: add any time, remove at next monthly cycle, contracted seats billed.</li>
+      </ul>
+      <dl class="kv" style="font-size:16px;margin-top:6px"><dt>COGS (supplied ₹144; AI share assumed 55 calls)</dt><dd>≈ ₹152.01</dd><dt>Gross profit per seat · margin</dt><dd>≈ ₹1,453.49 · 90.5%</dd></dl>
+      <div class="cav" style="margin-top:8px;font-size:14px;padding:7px 12px"><span class="tag t-prop">Planned</span> No seat, organisation, role or billing code exists yet. 13 orgs × 100 seats or 26 × 50 are scenarios, not deals.</div></div>
+  </div>
+  <aside class="notes" hidden>
+<h2>Slide 15 · Pro ARPU scenarios and Teams seats</h2>
+    <p><b>Talk track:</b> “We plan on ₹399. The ₹718.25 blended figure in our earlier model has no revenue breakdown behind it, so it is upside, not the base case. It is worth ₹14.4 lakh a month at month 12, which is exactly why we are showing you both.” Then Teams: “One seat is one client managed by a coach or practice, and the organisation pays.”</p>
+    <p><b>Time:</b> ~20 s.</p>
+    <p><b>ARPU:</b> 4,500 × ₹399 = ₹17,95,500 vs 4,500 × ₹718.25 = ₹32,32,125; difference ₹14,36,625. Gap 718.25 − 399 = ₹319.25 = 0.80 × 399. Nothing in the plan, schema or code explains it. Upside GP uses COGS ₹118 adjusted for measured AI (+₹8.01) = ₹126.01 → GP ₹592.24, 82.5%; LTV ≈ ₹13,161; 8.7× at the supplied CAC; payback 2.6 months. These are conditional on validating the ARPU.</p>
+    <p><b>Teams definition (recommended; validated against the repository):</b> the code has users with an is_demo flag, sessions and per-user data stores; it has no organisation, coach/client relationship, roles, seats, invoicing or payment integration. The recommended definition therefore stays a proposal for pilots. Unused-seat billing and add/remove mechanics are founder decisions; the pilot default shown is only a starting proposal.</p>
+    <p><b>Teams economics:</b> price 1,605.50; supplied COGS 144 (composition not supplied). Assuming its AI share is 55 calls at the earlier ₹41.07, replacing with ₹49.08 gives COGS ₹152.01, GP ₹1,453.49, GM 90.5%. The assumed seat usage (55 calls) is ours; set a real one from pilots.</p>
+    <p><b>Likely question:</b> “Who is the customer, the coach or the client?” → The organisation is invoiced; clients consent to share. Consent and access control must be built before pilots.</p>
+  </aside>
+</section>
+
+<!-- ======================= 16 YEAR 1 ======================= -->
+<section class="slide" aria-label="Year 1 financials">
+  <header class="hd" style="margin-bottom:8px"><span class="kick">16 · Year 1 financials and scale</span>
+  <h1 style="font-size:31px">Month 12: <em>₹41.3 lakh to ₹55.7 lakh</em> a month, depending on one assumption.</h1></header>
+  <div style="display:grid;grid-template-columns:560px 1fr;gap:20px">
+    <div class="card" style="padding:10px 12px 8px">
+      <div class="mono muted" style="font-size:12px;letter-spacing:.04em">MONTH-12 REVENUE vs GROSS PROFIT · AI COST MEASURED · ₹ / MONTH</div>
+      <svg viewBox="0 0 540 300" width="100%" role="img" aria-label="Month 12 revenue and gross profit under conservative and upside Pro pricing">
+        <g font-family="Segoe UI,sans-serif" font-size="13">
+          <line x1="14" y1="252" x2="526" y2="252" stroke="#cfdac9"/>
+          <rect x="60" y="103.6" width="70" height="148.4" fill="#0e3b2e"/><rect x="136" y="135.7" width="70" height="116.3" fill="#0f7c74"/>
+          <text x="95" y="96" text-anchor="middle" font-size="13" font-weight="700" fill="#0e3b2e">₹41,30,150</text>
+          <text x="171" y="128" text-anchor="middle" font-size="13" font-weight="700" fill="#0f7c74">₹32,37,660</text>
+          <rect x="310" y="52" width="70" height="200" fill="#0e3b2e"/><rect x="386" y="89.5" width="70" height="162.5" fill="#0f7c74"/>
+          <text x="345" y="44" text-anchor="middle" font-size="13" font-weight="700" fill="#0e3b2e">₹55,66,775</text>
+          <text x="421" y="82" text-anchor="middle" font-size="13" font-weight="700" fill="#0f7c74">₹45,21,600</text>
+          <text x="133" y="272" text-anchor="middle" font-weight="700" fill="#14261f">Conservative: Pro at ₹399</text>
+          <text x="383" y="272" text-anchor="middle" font-weight="700" fill="#14261f">Upside: ₹718.25 blended</text>
+          <text x="133" y="290" text-anchor="middle" font-size="12.5" fill="#4a5f56">GM 78.4%</text><text x="383" y="290" text-anchor="middle" font-size="12.5" fill="#4a5f56">GM 81.2%</text>
+          <rect x="14" y="8" width="11" height="11" fill="#0e3b2e"/><text x="30" y="18" font-size="12.5" fill="#14261f">Revenue</text><rect x="96" y="8" width="11" height="11" fill="#0f7c74"/><text x="112" y="18" font-size="12.5" fill="#14261f">Gross profit</text>
+        </g></svg>
+    </div>
+    <div>
+      <table class="fin rec">
+        <thead><tr><th>M12 customer mix</th><th>Count</th><th>ARPU</th><th>Revenue</th></tr></thead>
+        <tbody>
+          <tr><td>Free</td><td>30,000</td><td>₹0</td><td>₹0</td></tr>
+          <tr><td>Student</td><td>2,500</td><td>₹99</td><td>₹2,47,500</td></tr>
+          <tr><td>Pro (₹399 | ₹718.25)</td><td>4,500</td><td style="font-size:15px">₹399 | <b style="color:var(--amber-d)">₹718.25</b></td><td style="font-size:15px">₹17,95,500 | ₹32,32,125</td></tr>
+          <tr><td>Teams seats</td><td>1,300</td><td>₹1,605.50</td><td>₹20,87,150</td></tr>
+          <tr><td>Total</td><td></td><td></td><td style="font-size:15px">₹41,30,150 | ₹55,66,775</td></tr>
+        </tbody>
+      </table>
+      <div class="cav" style="margin-top:8px;font-size:14px"><b>M12 COGS:</b> ₹8,92,490 (conservative) / ₹10,45,175 (upside), with measured AI. AI alone is ≈ ₹4.88 lakh a month at the M12 mix (earlier model ≈ ₹3.95 lakh). Customer counts are supplied targets.</div>
+    </div>
+  </div>
+  <div class="y1">
+    <div class="a"><small>Year 1 revenue · supplied</small><b>₹2,07,43,810</b></div>
+    <div class="a"><small>Year 1 gross profit · recomputed</small><b>₹1,66,54,067</b></div>
+    <div><small>Gross margin</small><b>80.3%</b></div>
+    <div><small>Claude spend · scaled est.</small><b>₹19,49,084</b></div>
+    <div><small>Total COGS</small><b>₹40,89,743</b></div>
+  </div>
+  <div class="src">Year-1 revenue is cumulative and assumes blended ARPU; monthly user counts were not supplied, so a ₹399 Year-1 revenue cannot be computed. Year-1 Claude spend = supplied ₹15,77,495 × 1.235 (measured ÷ earlier AI cost at the M12 mix). Supplied M1/M6 (₹15,724 / ₹8,69,703 revenue) were not re-simulated.</div>
+  <aside class="notes" hidden>
+<h2>Slide 16 · Year 1 financials and scale</h2>
+    <p><b>Talk track:</b> “These are plan figures, not results. At month 12 the plan has 30,000 free users, 2,500 students, 4,500 Pro and 1,300 Teams seats. If Pro stays at ₹399, that is ₹41 lakh a month and 78% gross margin; if the blended ARPU is earned, ₹55.7 lakh and 81%. We plan on the first.”</p>
+    <p><b>Time:</b> ~35 s.</p>
+    <p><b>M12 arithmetic:</b> revenue (₹399): 2,47,500 + 17,95,500 + 20,87,150 = 41,30,150. Upside: 2,47,500 + 32,32,125 + 20,87,150 = 55,66,775 (supplied total; exact match). COGS (measured AI): Free 30,000 × 5.46 = 1,63,800 (rounded); Student 2,500 × 46.66 = 1,16,650; Pro conservative 4,500 × 92.08 = 4,14,360; Pro upside 4,500 × 126.01 = 5,67,045; Teams 1,300 × 152.01 = 1,97,613. Totals ₹8,92,490 and ₹10,45,175 (unrounded inputs). GP ₹32,37,660 (78.4%) and ₹45,21,600 (81.2%). The earlier plan-COGS sum was ₹9,52,200 vs supplied ₹9,50,372 (0.2% apart).</p>
+    <p><b>Year 1:</b> revenue ₹2,07,43,810 and GP ₹1,70,25,656 are supplied (82.1%, with the earlier AI cost). Recomputed: Claude spend scaled ×1.235 = ₹19,49,084; COGS ₹37,18,154 − 15,77,495 + 19,49,084 = ₹40,89,743; GP ₹1,66,54,067 (80.3%). Scaling is approximate because monthly counts were not supplied. Haiku scenario: Claude ₹6,62,476, GP ₹1,79,40,675 (86.5%). M1 and M6 supplied figures were not re-simulated (customer mix unknown).</p>
+    <p><b>Do not confuse</b> monthly M12 with cumulative Year 1.</p>
+    <p><b>Likely question:</b> “How do you get from 100–200 pilot seats to 1,300?” → That is the stretch. It depends on pilot conversion and partner size (13 × 100 or 26 × 50). Treat it as a target.</p>
+  </aside>
+</section>
+
+<!-- ======================= 17 RISKS ======================= -->
+<section class="slide" aria-label="Risks and assumptions">
+  <header class="hd" style="margin-bottom:10px"><span class="kick">17 · Risks, assumptions and what we must prove</span>
+  <h1 style="font-size:31px">Our plan is ambitious. Our assumptions must be <em>testable</em>.</h1></header>
+  <div class="lay">
+    <table class="rk" style="font-size:15.5px">
+      <thead><tr><th>Assumption</th><th>What must be proven</th><th></th></tr></thead>
+      <tbody>
+        <tr><td>Data-driven users will pay</td><td>Paid conversion and retention</td><td><span class="tag t-assume">Test</span></td></tr>
+        <tr><td>Free Gist creates demand</td><td>First experiment finished; repeat use</td><td><span class="tag t-assume">Test</span></td></tr>
+        <tr><td>Student channels are low-cost</td><td>CAC and referrals</td><td><span class="tag t-assume">Test</span></td></tr>
+        <tr><td>Pro is sustainable at ₹399</td><td>CAC by segment, churn, payback</td><td><span class="tag t-assume">Test</span></td></tr>
+        <tr><td>Blended Pro reaches ₹718.25</td><td>A defined, validated revenue source</td><td><span class="tag t-prop">Key risk</span></td></tr>
+        <tr><td>AI cost ≈ ₹0.89 per call holds</td><td>AWS invoice; real-user token use; caching and model choice</td><td><span class="tag t-prop">Key risk</span></td></tr>
+        <tr><td>55 calls ≈ 18 Asks per month is enough</td><td>Real usage per plan; fair-use caps</td><td><span class="tag t-assume">Test</span></td></tr>
+        <tr><td>Coaches need Teams; the seat model fits</td><td>Pilot seats, renewal, who pays</td><td><span class="tag t-assume">Test</span></td></tr>
+        <tr><td>1,300 B2B seats are attainable</td><td>Partner pipeline; seats per partner</td><td><span class="tag t-prop">Key risk</span></td></tr>
+        <tr><td>Working features hold up with real users</td><td>Independent tests of citations and privacy scrubbing</td><td><span class="tag t-assume">Test</span></td></tr>
+      </tbody>
+    </table>
+    <div class="trust"><h3>Pre-launch requirements</h3>
+      <ul>
+        <li>Clear user consent</li>
+        <li>Data minimisation and purpose limitation</li>
+        <li>Secure storage and transmission; access control</li>
+        <li>User export <span style="opacity:.75">(built)</span> and deletion <span style="opacity:.75">(planned)</span></li>
+        <li>Limited retention of sensitive records</li>
+        <li>No health content in application logs</li>
+        <li>Wellness insight kept apart from diagnosis</li>
+      </ul>
+      <p style="font-size:14.5px;line-height:1.4;color:var(--sage);margin-top:10px">RootTrace includes working privacy-scrubbing and is designed privacy-first. <b style="color:#fff">Formal legal review remains a pre-launch requirement.</b> We claim no compliance with India’s data-protection rules.</p></div>
+  </div>
+  <aside class="notes" hidden>
+<h2>Slide 17 · Risks, assumptions and what we must prove</h2>
+    <p><b>Talk track:</b> “Every row is something we have not yet proven, with the evidence that would prove it. Three we watch most: the ₹718.25 revenue, the real AWS cost per call, and getting from pilots to 1,300 seats.” Close on privacy: legal review is a pre-launch requirement, not something we have already achieved.</p>
+    <p><b>Time:</b> ~20 s.</p>
+    <p><b>Status of privacy items (verified in code, not legally):</b> consent screens, retention limits and access-control completeness were not audited here. Account export exists (<code>/export/account</code>); account deletion was not found. No logging statements exist in the AI, integrations or privacy code, but server access logs and AWS-side logging were not reviewed. The AI call fails closed without the local scrubber or the guardrail configuration. Note the AI region is Sydney (ap-southeast-2) via an AU inference profile, so scrubbed summaries are processed outside India; legal review should cover cross-border handling.</p>
+    <p><b>Regulatory context:</b> India’s DPDP Rules, 2025 were notified 13 Nov 2025 with phased commencement (reported main obligations ≈ 13 May 2027). We do not claim compliance or non-compliance.</p>
+    <p><b>Likely question:</b> “Where does the data go?” → Scrubbed summaries only, never raw records; the exact payload is stored as “What the AI saw”. Residency and retention policy need a decision with counsel.</p>
+  </aside>
+</section>
+
+<!-- ======================= 18 CLOSE ======================= -->
+<section class="slide dark s-close" aria-label="Closing">
+  <svg viewBox="0 0 1280 720" width="1280" height="720" style="position:absolute;left:0;top:0" aria-hidden="true">
+    <defs><linearGradient id="g2" x1="0" x2="1"><stop offset="0" stop-color="#6fcfc0"/><stop offset="1" stop-color="#e39a1b"/></linearGradient></defs>
+    <path d="M-10,560 C220,560 330,520 470,520 C640,520 700,470 860,470 L1290,470" fill="none" stroke="#2d6e5c" stroke-width="7" stroke-linecap="round"/>
+    <path d="M60,560 C230,560 320,520 470,520 C640,520 700,470 860,470 L1290,470" fill="none" stroke="url(#g2)" stroke-width="7" stroke-linecap="round" opacity=".0"/>
+    <path d="M300,540 C380,520 420,430 520,430 L700,430 C780,430 800,470 860,470" fill="none" stroke="#6fcfc0" stroke-width="4" stroke-linecap="round"/>
+    <path d="M520,520 C600,520 620,610 700,610 L930,610" fill="none" stroke="#a9c2a4" stroke-width="4" stroke-dasharray="3 11" stroke-linecap="round"/>
+    <circle cx="942" cy="610" r="10" fill="none" stroke="#a9c2a4" stroke-width="4"/>
+    <path d="M960,470 C1010,470 1020,390 1080,390 L1170,390" fill="none" stroke="#e39a1b" stroke-width="4" stroke-linecap="round"/>
+    <path d="M1182,378 l24,24 M1206,378 l-24,24" stroke="#e39a1b" stroke-width="4.5" stroke-linecap="round"/>
+    <circle cx="960" cy="470" r="9" fill="#06251c" stroke="#e39a1b" stroke-width="3"/>
+    <g fill="#06251c" stroke="#cfe9e2" stroke-width="3"><circle cx="300" cy="540" r="9"/><circle cx="470" cy="520" r="9"/></g>
+    <circle cx="860" cy="470" r="13" fill="#e39a1b" stroke="#06251c" stroke-width="3"/>
+    <circle cx="1180" cy="470" r="9" fill="#06251c" stroke="#6fcfc0" stroke-width="3"/>
+    <text x="1250" y="508" font-family="JetBrains Mono,Consolas,monospace" font-size="12.5" fill="#a9c2a4" letter-spacing="1" text-anchor="end">YOUR HISTORY, STILL GROWING →</text>
+  </svg>
+  <div class="ask"><h3>What we are asking for</h3><ul><li>100–150 early pilot users who already track their health</li><li>5–10 independent coaches or wellness practices to test Teams</li><li>Mentors on privacy, healthcare product boundaries and B2B distribution</li><li>AWS / cloud credits and guidance on reliable, low-cost deployment</li></ul></div>
+  <div style="position:relative;z-index:2;padding-top:30px">
+    <span class="kick" style="color:var(--sage)">18 · RootTrace</span>
+    <p class="big-q" style="max-width:700px">Your body has been keeping the history. <em>RootTrace helps you understand it.</em></p>
+    <p class="tri">Test honestly.<br>Keep the evidence.<br>Learn what works for you.</p>
+    <p class="sig">RootTrace — Git for Your Body</p>
+  </div>
+  <aside class="notes" hidden>
+<h2>Slide 18 · Closing and ask</h2>
+    <p><b>Talk track:</b> Slow down. Say the line once: “Your body has been keeping the history. RootTrace helps you understand it.” Then the three beats. Then the ask: “We are not raising a round today. We are looking for design partners: 100–150 early users, 5–10 coaches or wellness practices, mentors on privacy and healthcare product boundaries, and cloud credits and guidance.” In one sentence summarise the business: “We start with people who already track their health, turn their data into structured personal experiments, build affordable adoption through students, grow recurring revenue through Pro, and expand through coaches and wellness practices.”</p>
+    <p><b>Time:</b> ~20 s, then questions.</p>
+    <p><b>Honesty:</b> no funding amount, round or equity offer has been confirmed, so none is shown. If one is confirmed, add: amount, runway, use of funds, milestones funded, terms.</p>
+  </aside>
+</section>
+
+</div><!-- /stage -->
+</div><!-- /deck -->
+
+<div id="notes" role="region" aria-label="Presenter notes" aria-live="polite"></div>
+<div id="bar" role="toolbar" aria-label="Presentation controls">
+  <div class="grp"><button id="prev" aria-label="Previous slide">◀ Prev</button><span id="counter" aria-live="polite">1 / 18</span><button id="next" aria-label="Next slide">Next ▶</button></div>
+  <div class="grp" style="font-size:13px;opacity:.8"><span>← → space · Home End · O overview · N notes · F full screen</span></div>
+  <div class="grp"><button id="bOv" aria-pressed="false">Overview</button><button id="bNotes" aria-pressed="false">Notes</button><button id="bFs">Full screen</button><button id="bApp" title="Sources and financial assumptions">Appendix</button></div>
+</div>
+
+<script>
+(function(){
+  var deck=document.getElementById('deck'), stage=document.getElementById('stage');
+  var slides=[].slice.call(stage.querySelectorAll('.slide'));
+  var notesEl=document.getElementById('notes'), counter=document.getElementById('counter'), prog=document.getElementById('progress');
+  var cells=[], idx=0, N=slides.length, idleT;
+  slides.forEach(function(s,i){
+    var c=document.createElement('div'); c.className='cell'; c.setAttribute('role','group'); c.setAttribute('aria-roledescription','slide');
+    c.setAttribute('aria-label','Slide '+(i+1)+' of '+N+': '+(s.getAttribute('aria-label')||''));
+    stage.insertBefore(c,s); c.appendChild(s); cells.push(c);
+    c.addEventListener('click',function(){ if(deck.classList.contains('overview')){ go(i); toggleOverview(false); }});
+    c.addEventListener('keydown',function(e){ if(deck.classList.contains('overview')&&(e.key==='Enter'||e.key===' ')){ e.preventDefault(); go(i); toggleOverview(false); }});
+  });
+  function fit(){
+    if(deck.classList.contains('overview')){ stage.style.transform=''; return; }
+    var vw=window.innerWidth, vh=window.innerHeight-(document.fullscreenElement?0:46);
+    var s=Math.min(vw/1280,vh/720);
+    stage.style.transform='translate('+((vw-1280*s)/2)+'px,'+((vh-720*s)/2+(document.fullscreenElement?0:0))+'px) scale('+s+')';
+  }
+  function go(i){
+    idx=Math.max(0,Math.min(N-1,i));
+    cells.forEach(function(c,k){
+      var on=k===idx; c.classList.toggle('active',on);
+      if(on){c.removeAttribute('aria-hidden');c.removeAttribute('inert');} else if(!deck.classList.contains('overview')){c.setAttribute('aria-hidden','true');c.setAttribute('inert','');}
+    });
+    counter.textContent=(idx+1)+' / '+N; prog.style.width=((idx+1)/N*100)+'%';
+    var a=slides[idx].querySelector('aside.notes'); notesEl.innerHTML=a?a.innerHTML:'<p>No notes.</p>';
+    try{ history.replaceState(null,'','#'+(idx+1)); }catch(e){}
+  }
+  function toggleOverview(on){
+    on=(on===undefined)?!deck.classList.contains('overview'):on;
+    deck.classList.toggle('overview',on); document.getElementById('bOv').setAttribute('aria-pressed',on);
+    cells.forEach(function(c){ if(on){c.removeAttribute('aria-hidden');c.removeAttribute('inert');c.tabIndex=0;} else {c.removeAttribute('tabindex');} });
+    go(idx); fit();
+    if(on){ cells[idx].focus({preventScroll:false}); }
+  }
+  function toggleNotes(){ var on=notesEl.classList.toggle('on'); document.getElementById('bNotes').setAttribute('aria-pressed',on); }
+  function fs(){ if(document.fullscreenElement){document.exitFullscreen();} else if(document.documentElement.requestFullscreen){document.documentElement.requestFullscreen();} }
+  function wake(){ deck.classList.remove('idle'); clearTimeout(idleT); if(document.fullscreenElement){ idleT=setTimeout(function(){deck.classList.add('idle');},2600); } }
+  document.getElementById('prev').onclick=function(){go(idx-1)};
+  document.getElementById('next').onclick=function(){go(idx+1)};
+  document.getElementById('bOv').onclick=function(){toggleOverview()};
+  document.getElementById('bNotes').onclick=toggleNotes;
+  document.getElementById('bFs').onclick=fs;
+  document.getElementById('bApp').onclick=function(){ window.open('appendix.html','_blank','noopener'); };
+  document.addEventListener('keydown',function(e){
+    if(e.ctrlKey||e.metaKey||e.altKey) return;
+    var t=e.target, onBtn=t&&t.tagName==='BUTTON';
+    switch(e.key){
+      case 'ArrowRight': case 'PageDown': e.preventDefault(); go(idx+1); break;
+      case 'ArrowLeft': case 'PageUp': e.preventDefault(); go(idx-1); break;
+      case ' ': if(!onBtn&&!(t&&t.classList&&t.classList.contains('cell'))){ e.preventDefault(); go(idx+(e.shiftKey?-1:1)); } break;
+      case 'Home': e.preventDefault(); go(0); break;
+      case 'End': e.preventDefault(); go(N-1); break;
+      case 'o': case 'O': toggleOverview(); break;
+      case 'n': case 'N': toggleNotes(); break;
+      case 'f': case 'F': fs(); break;
+      case 'Escape': if(deck.classList.contains('overview')) toggleOverview(false); break;
+    }
+  });
+  window.addEventListener('resize',fit); document.addEventListener('fullscreenchange',function(){fit();wake();});
+  document.addEventListener('mousemove',wake);
+  var h=parseInt((location.hash||'').slice(1),10); fit(); go(isNaN(h)?0:h-1);
+  window.addEventListener('hashchange',function(){var n=parseInt(location.hash.slice(1),10); if(!isNaN(n)&&n-1!==idx) go(n-1);});
+  /* optional layout audit: open index.html?audit and read #audit */
+  if(/[?&]audit/.test(location.search)){
+    var out=[]; slides.forEach(function(s,i){
+      var sr=s.getBoundingClientRect(); var sc=sr.width/1280;
+      s.querySelectorAll('*').forEach(function(el){
+        if(el.closest('aside.notes')||el.closest('svg')&&el.tagName!=='svg') return;
+        var cs=getComputedStyle(el); if(cs.display==='none') return;
+        if(el.scrollWidth>el.clientWidth+2&&el.clientWidth>0&&cs.overflow!=='visible'||(el.scrollWidth>el.clientWidth+2&&el.children.length===0&&el.clientWidth>0))
+          out.push('S'+(i+1)+' h-overflow <'+el.tagName+'.'+el.className+'> '+(el.textContent||'').slice(0,40));
+        var r=el.getBoundingClientRect(); if(!r.width||!r.height) return;
+        var rl=(r.left-sr.left)/sc, rr=(r.right-sr.left)/sc, rt=(r.top-sr.top)/sc, rb=(r.bottom-sr.top)/sc;
+        if(rr>1281||rb>721||rl<-1||rt<-1) out.push('S'+(i+1)+' outside <'+el.tagName+'.'+el.className+'> '+Math.round(rr)+','+Math.round(rb)+' '+(el.textContent||'').slice(0,40));
+      });
+    });
+    var pre=document.createElement('pre'); pre.id='audit'; pre.textContent='AUDIT:'+(out.length?'\n'+out.join('\n'):' clean'); pre.style.cssText='position:fixed;left:0;top:0;z-index:99;background:#fff;color:#000;font:12px monospace;max-height:50vh;overflow:auto'; document.body.appendChild(pre);
+  }
+})();
+</script>
+</body>
+</html>

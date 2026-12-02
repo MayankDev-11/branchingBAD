@@ -343,9 +343,6 @@ const HabitConfigForm: React.FC<ConfigFormProps> = ({
           >
             <option value="telegram">Telegram (via n8n)</option>
             <option value="none">In-app only</option>
-            <option value="whatsapp" disabled>
-              WhatsApp (coming next)
-            </option>
           </select>
         </label>
         {channel === 'telegram' && (

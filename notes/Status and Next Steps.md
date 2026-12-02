@@ -1,8 +1,8 @@
 ---
 tags: [roottrace, status]
-updated: 2026-12-01
+updated: 2026-12-02
 ---
-# Status and next steps (1 Dec 2026)
+# Status and next steps (2 Dec 2026)
 
 Back to [[00 Home]]. Details of the newest work: [[Latest Changes]]. Current goal and priorities: [[Hackathon Plan]].
 
@@ -15,8 +15,15 @@ Back to [[00 Home]]. Details of the newest work: [[Latest Changes]]. Current goa
 - ElevenLabs voice (4 voices, multilingual), weekly report audio (cached in PostgreSQL), Obsidian ZIP.
 - Apple Health import (upload and command line): now imports 18 metrics (sleep, lights out, steps, water, caffeine, headache, active/resting energy, distance, exercise/stand time, flights climbed, heart rate, resting HR, HRV, environmental audio, VO2 Max, body weight) using fast `execute_values` bulk inserts.
 - Fitbit / Pixel Watch through the Google Health API (`sleep`, `activity_and_fitness`, `health_metrics_and_measurements` read-only scopes — importing sleep, lights out, steps, distance, active energy, exercise minutes, heart rate, resting HR, and HRV, with 14-day chunking for high-frequency rollups). **Judge Demo uses a built-in simulated Google** (no Google keys needed), labelled SIMULATED. Real accounts use real Google; disconnecting with `delete_data=true` deletes only Google rows and preserves Apple Health records in the same user schema.
+- **Habit Branch + Hypothesis Experiment Gating (`feat/universal-habit-parser-and-hypothesis-tracker`, 2 Dec):**
+  - `frontend/src/utils/habitIntentParser.ts` + `NewBranchModal.tsx` parse any typed/spoken NL habit (fitness or behavioral) into schedule, time, target, freeform unit (up to 32 chars in `habits.py`), and optional wearable verification.
+  - `HypothesisExperimentTracker.tsx` embeds per-hypothesis N=1 tracking inside every Hypothesis Card in `InvestigationPanel.tsx`; premature branch-level promotion is replaced with strict experiment-gated `Sprout Habit Branch →` (only on `supported` hypotheses, with active-habit deduplication via `App.tsx`).
 - **Dynamic graph layout engine (Satwik, merged in PR #18):** single-tier dynamic graph layout (`frontend/src/components/graph/layoutEngine.ts`) with exact AABB spacing, trunk collar stagger (`>= 56px`), `zIndex: -1` `Evidence Links` behind `zIndex: 2` cards, `BranchHubNode` title truncation (`max-w-[320px]`), `0.16` min wheel zoom, and ElevenLabs paid-voice fallback to premade defaults.
 - Checks on 1 Dec: backend PostgreSQL tests (including concurrent first-load DDL race check, Watch-only Insights `metric_series`, 19 Google Health vitals tests, 4 Habit + n8n tests, and Bedrock draft unit tests), 10/10 frontend tests (`layoutEngine.test.ts` + `evidenceMeta.test.ts`), `tsc -b`, `vite build`, and 24/24 `whackiest/tests` pass. Planned next: first-login onboarding page, natural-language manual logging, replacing Judge Demo data with Parikshit's custom dataset, and switching local PostgreSQL to Neon (direct URL + connection pool) for online deployment.
+
+## Brownie Challenge 3 and hosting
+
+Observability includes live request telemetry, server-sent events, and a Prometheus endpoint. A shared access check protects every endpoint, including Reset. Production telemetry uses route templates and hashed device labels. EC2 uses one Uvicorn worker and Caddy serves the frontend and proxies the API on the same origin. The first public test deployment uses a fresh PostgreSQL schema prefix. See [[Observability]] for configuration and verification.
 
 ## Demo questions
 Re-checked 1 Dec with the AI stubbed. See [[Mayank AI Integration]].
@@ -29,12 +36,12 @@ Re-checked 1 Dec with the AI stubbed. See [[Mayank AI Integration]].
 | **Noisy-sleep change detection (FIXED 2 Dec):** `change_detection.py` now excludes active same-direction run-flagged days from the rolling baseline window when ≥14 clean baseline days remain, verified with 70-min drop / 18-min noise regression tests. | analysis (done) |
 | `README.md` still says "+10 days" and doesn't mention presentation mode. | docs |
 | Real Google Health sign-in has **never been tested against real Google** (needs OAuth keys). | Parikshit |
-| AWS hosting and S3 are **not live** (Bedrock + Guardrails are wired locally when `.env` credentials/guardrail IDs are configured). Don't claim AWS hosting/S3 are live. | team |
+| Complete the external HTTPS smoke test and verify the Google OAuth callback in a real test-user session. | team |
 | `HistoryReplayView.tsx` still uses static layout coordinates (empty `Records cited:` header fixed 2 Dec). | frontend (Mayank / Satwik) |
 | **Ask real-user isolation (FIXED 2 Dec):** `POST /api/ask` now reads strictly `health_connection(user)` and the user's own `workspace_branches` for real accounts (zero demo data leakage across both Bedrock and Gemini paths); demo branch IDs (`br_0`, `br_1`) 404 for real users. | AI (done) |
 | **Evidence chip date/value resolution on real imports:** `evidenceMeta.ts` still derives dates from sequential ID integers (`_0070`), which mislabels dates/values when real imports have missing days. Needs Python `record_meta` from `GET /api/branches/{id}` once approved. | frontend + backend |
 | **Obsidian ZIP export & Minimal Dashboard UI redesign:** Assigned to Mayank (include `workspace_branches` in `/api/export/obsidian` + Section 3 minimal UI redesign). | Mayank |
-| **Neon PostgreSQL hosting, replace-on-reupload option, optional Health Connect ZIP / CSV, and Google OAuth credentials** still pending for online deployment. | Parikshit / team |
+| The universal importer accepts Apple Health, Health Connect and CSV. Production Google sign-in and real Google Health provider access still need a separate end-to-end check. | Parikshit / team |
 
 ## 2026-12-01 landing, Insights charts, and signup updates
 
@@ -75,3 +82,15 @@ Data & help shows prior Apple Health uploads after reload and offers a downloada
 ## Pre-pull UI restoration
 
 The pre-pull branch contains the restored UI for local review before merging.
+
+
+## 2026-12-02 Direct Claude Q&A, Branch Preflight & Context Persistence (`feat/direct-claude-qa`)
+- Added universal Python-grounded direct Q&A (`backend/ai/direct_qa.py`) across all 21 tracked metrics (Watch + lifestyle/symptom signals) supporting 6 direct question types (paired factor-vs-outcome comparison, readings/averages/totals/dates, extremes, trends, change events, account overview) plus honest missing-data answers with tailored suggested questions.
+- Added `POST /api/branches/preflight` and wired `+ New Branch` (`App.tsx` + `InvestigationPanel.tsx`) to intercept directly answerable or missing-data investigation questions and display the verified Claude/Python answer in the Ask drawer instead of spawning empty/dead branches (with a `"Create Branch anyway →"` escape hatch).
+- Persisted verified direct Claude answers into `workspace_knowledge` (`qa_<hash>` upsert, deduplicated per user+question) and updated `resolution_context()` (`LEFT JOIN` on `workspace_branches`) plus added a `prior_knowledge` tool in `evidence.py` so both future Bedrock branch drafts and Ask calls recall prior direct Q&As alongside resolved branches.
+- Verified: **39/39** backend integration tests (`test_direct_qa.py`, `test_knowledge.py`, `test_bedrock_drafts.py`, `test_features.py`), **33/33** frontend unit tests, `tsc -b`, and `vite build` pass.
+- **Additional polish & integrations (`feat/direct-claude-qa`):**
+  - Centered onboarding tour spotlights on exact target `(cx, cy)` with `ResizeObserver` + `Range` glyph-box measurement (`OnboardingTour.tsx`, `onboarding.css`), moved `Health Changes` right-aligned directly beneath `+ New Branch` / `Speak` (`GraphCanvas.tsx`), removed `Grid` button from `HistoryReplayView.tsx`, and animated only the 3 connected dots during Claude branch submission (`index.css`).
+  - Added universal health importer (`backend/data/import_universal.py`, `POST /api/import/health-data`) supporting Apple Health (`.xml`/`.zip`), Android Health Connect (`.zip` SQLite/CSV/JSON), and generic CSV (`.csv`) with smart `auto` continuation-vs-replacement detection (`mode=auto|merge|replace`), PII column stripping, and updated `SecondaryViews.tsx` / `OnboardingTour.tsx` (removed `"coming soon"`).
+  - Added PKCE Google Sign-In OAuth 2.0 (`backend/auth/google_oauth.py`, `/api/auth/google/*`, `"Continue with Google"` on `AuthPage.tsx`) without altering existing email/password/demo auth, and allowed `google_health.py` to fall back to `GOOGLE_AUTH_CLIENT_ID`/`SECRET`.
+  - Verified: `test_universal_import.py` (2/2), `test_google_signin.py` (4/4), `test_google_health.py` (15/15), `test_apple_health.py` + `test_insights_real_user.py` (25/25), frontend `tsc -b`, `vite build`, and 33/33 unit tests all pass.

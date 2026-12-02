@@ -5,7 +5,7 @@ Read `CONTEXT.md` first. It holds the product summary, the rules, folder ownersh
 ## For Codex (Mayank: AI, privacy, integrations)
 
 - Stay in the AI, privacy and integration code. Don't edit the frontend or Parikshit's data, analysis and route code; ask instead.
-- Model: Claude Haiku 4.5 on Amazon Bedrock via `boto3` `bedrock-runtime` `converse()`, region `ap-south-1`, model id from `.env` (`BEDROCK_MODEL_ID=in.anthropic.claude-haiku-4-5-20251001-v1:0`).
+- Model: Claude Sonnet 4.6 on Amazon Bedrock via `boto3` `bedrock-runtime` `converse()`, region `ap-southeast-2` (Sydney), model id from `.env` (`BEDROCK_MODEL_ID=au.anthropic.claude-sonnet-4-6`). Haiku 4.5 (`au.anthropic.claude-haiku-4-5-20251001-v1:0`) is the evaluated alternative.
 - The India inference profile doesn't support structured outputs. Force the answer format with a `submit_answer` tool whose input schema matches `contracts/sample_ask.json`.
 - The model only receives scrubbed text and tool results: never raw rows, names, phone numbers, Aadhaar or PAN. Save the exact text sent as `sent_to_ai`.
 - Drop any claim whose record IDs don't exist or whose numbers don't appear in a tool result from the same conversation (2% tolerance); count them in `dropped_claims`.

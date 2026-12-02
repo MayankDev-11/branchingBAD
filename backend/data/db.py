@@ -43,14 +43,39 @@ def schema_name(store: str) -> str:
     return name
 
 
+def _resolve_dsn() -> str:
+    """Resolve PostgreSQL DSN, preferring direct (unpooled) Neon connections for SET search_path & advisory locks."""
+    load_dotenv()
+    dsn = (
+        os.environ.get("ROOTTRACE_DATABASE_URL", "").strip()
+        or os.environ.get("DATABASE_URL_UNPOOLED", "").strip()
+        or os.environ.get("DATABASE_URL", "").strip()
+    )
+    if not dsn:
+        raise RuntimeError(
+            "Configure ROOTTRACE_DATABASE_URL (or Neon DATABASE_URL_UNPOOLED / DATABASE_URL) for PostgreSQL."
+        )
+    # Neon pooled (-pooler) endpoints use transaction pooling, which resets session search_path & temp tables.
+    # Automatically use the direct Neon endpoint when a -pooler Neon URL is passed without an unpooled override.
+    if "-pooler." in dsn and ".neon.tech" in dsn:
+        dsn = dsn.replace("-pooler.", ".", 1)
+    return dsn
+
+
 def connect(store: str | None = None) -> Connection:
     """With no store, use a session-private PostgreSQL temporary schema."""
-    load_dotenv()
-    dsn = os.environ.get("ROOTTRACE_DATABASE_URL")
-    if not dsn:
-        raise RuntimeError("Configure ROOTTRACE_DATABASE_URL for PostgreSQL.")
-    conn = psycopg2.connect(dsn, connection_factory=Connection, cursor_factory=DictCursor,
-                            connect_timeout=10)
+    dsn = _resolve_dsn()
+    conn = psycopg2.connect(
+        dsn,
+        connection_factory=Connection,
+        cursor_factory=DictCursor,
+        connect_timeout=15,
+        keepalives=1,
+        keepalives_idle=30,
+        keepalives_interval=10,
+        keepalives_count=5,
+        application_name="roottrace",
+    )
     try:
         if store is None:
             conn.execute("CREATE TEMP TABLE rt_session_marker (id integer) ON COMMIT DROP")

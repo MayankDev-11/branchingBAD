@@ -5,11 +5,13 @@ import sampleBranch from './contracts/sample_branch.json';
 import sampleRecord from './contracts/sample_record.json';
 import sampleAsk from './contracts/sample_ask.json';
 import sampleInsights from './contracts/sample_insights.json';
+import { withDeviceHeader } from './observability/deviceId';
 import type {
   AskResponse,
   BranchAction,
   BranchDetailResponse,
   BranchDraftContext,
+  BranchPreflightResponse,
   CreateBranchInput,
   ExperimentInfo,
   GraphBranch,
@@ -35,8 +37,16 @@ import type {
 export const USE_MOCK = false;
 const API_BASE = ''; // Proxied via Vite /api -> http://localhost:8000 for same-origin HttpOnly cookies
 
+function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  return fetch(input, {
+    credentials: 'include',
+    ...init,
+    headers: withDeviceHeader(init?.headers),
+  });
+}
+
 async function workspaceTestRequest<T>(branchId: string, path: string, fallback: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}/api/branches/${encodeURIComponent(branchId)}/tests${path}`, {
+  const response = await apiFetch(`${API_BASE}/api/branches/${encodeURIComponent(branchId)}/tests${path}`, {
     credentials: 'include',
     ...init,
   });
@@ -45,7 +55,7 @@ async function workspaceTestRequest<T>(branchId: string, path: string, fallback:
 }
 
 async function habitRequest<T>(branchId: string, path: string, fallback: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}/api/branches/${encodeURIComponent(branchId)}/habit${path}`, {
+  const response = await apiFetch(`${API_BASE}/api/branches/${encodeURIComponent(branchId)}/habit${path}`, {
     credentials: 'include',
     ...init,
   });
@@ -215,7 +225,7 @@ export const api = {
       base.branches = [...base.branches, ...customBranches];
       return base;
     }
-    const res = await fetch(`${API_BASE}/api/graph`, { credentials: 'include' });
+    const res = await apiFetch(`${API_BASE}/api/graph`, { credentials: 'include' });
     if (!res.ok) throw new Error(`GET /api/graph failed (${res.status})`);
     return res.json();
   },
@@ -236,7 +246,7 @@ export const api = {
       }
       return b;
     }
-    const res = await fetch(`${API_BASE}/api/branches/${encodeURIComponent(id)}`, { credentials: 'include' });
+    const res = await apiFetch(`${API_BASE}/api/branches/${encodeURIComponent(id)}`, { credentials: 'include' });
     if (!res.ok) throw new Error(`Investigation "${id}" not found (${res.status})`);
     return res.json();
   },
@@ -329,7 +339,7 @@ export const api = {
       return { branch: newBranch, detail };
     }
 
-    const res = await fetch(`${API_BASE}/api/branches`, {
+    const res = await apiFetch(`${API_BASE}/api/branches`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
@@ -340,14 +350,14 @@ export const api = {
   },
 
   async getBranchDraftContext(id: string): Promise<BranchDraftContext> {
-    const res = await fetch(`${API_BASE}/api/branches/${encodeURIComponent(id)}/drafts`, { credentials: 'include' });
+    const res = await apiFetch(`${API_BASE}/api/branches/${encodeURIComponent(id)}/drafts`, { credentials: 'include' });
     if (!res.ok) throw new Error('Could not load AI drafts.');
     return res.json();
   },
 
   async getBranchHistory(): Promise<WorkspaceHistoryEntry[]> {
     if (USE_MOCK) return [];
-    const res = await fetch(`${API_BASE}/api/branches/history`, { credentials: 'include' });
+    const res = await apiFetch(`${API_BASE}/api/branches/history`, { credentials: 'include' });
     if (!res.ok) throw new Error('Could not load workspace branch history.');
     return res.json();
   },
@@ -388,7 +398,7 @@ export const api = {
   async transitionBranch(id: string, action: BranchAction, resolution?: string): Promise<{
     graph: GraphResponse; detail: BranchDetailResponse; history: WorkspaceHistoryEntry[];
   }> {
-    const res = await fetch(`${API_BASE}/api/branches/${encodeURIComponent(id)}/transition`, {
+    const res = await apiFetch(`${API_BASE}/api/branches/${encodeURIComponent(id)}/transition`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
@@ -419,7 +429,7 @@ export const api = {
         default_language: 'en',
       };
     }
-    const res = await fetch(`${API_BASE}/api/voice/presets`, { credentials: 'include' });
+    const res = await apiFetch(`${API_BASE}/api/voice/presets`, { credentials: 'include' });
     if (!res.ok) {
       throw new Error(await errorDetail(res, 'Could not load voice presets.'));
     }
@@ -432,7 +442,7 @@ export const api = {
     if (languageCode && languageCode !== 'auto') {
       form.append('language_code', languageCode);
     }
-    const res = await fetch(`${API_BASE}/api/voice/transcribe`, {
+    const res = await apiFetch(`${API_BASE}/api/voice/transcribe`, {
       method: 'POST', credentials: 'include', body: form,
     });
     if (!res.ok) {
@@ -451,7 +461,7 @@ export const api = {
     if (USE_MOCK) {
       return MOCK_RECORDS[id] ?? { ...(sampleRecord as RecordDetailResponse), id };
     }
-    const res = await fetch(`${API_BASE}/api/records/${encodeURIComponent(id)}`, { credentials: 'include' });
+    const res = await apiFetch(`${API_BASE}/api/records/${encodeURIComponent(id)}`, { credentials: 'include' });
     if (!res.ok) throw new Error(`Record "${id}" not found (${res.status})`);
     return res.json();
   },
@@ -477,7 +487,7 @@ export const api = {
         ),
       };
     }
-    const res = await fetch(`${API_BASE}/api/ask`, {
+    const res = await apiFetch(`${API_BASE}/api/ask`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
@@ -485,6 +495,41 @@ export const api = {
     });
     if (!res.ok) {
       throw Object.assign(new Error(await errorDetail(res, `Ask failed (${res.status}).`)), { status: res.status });
+    }
+    return res.json();
+  },
+
+  async preflightBranch(
+    question: string,
+    branchType: 'investigation' | 'habit' = 'investigation'
+  ): Promise<BranchPreflightResponse> {
+    if (USE_MOCK) {
+      return {
+        mode: 'investigate',
+        kind: 'investigate',
+        reason: '',
+        answer: null,
+        available_metrics: [],
+        suggested_questions: [],
+        missing_metrics: [],
+      };
+    }
+    const res = await apiFetch(`${API_BASE}/api/branches/preflight`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question, branch_type: branchType }),
+    });
+    if (!res.ok) {
+      return {
+        mode: 'investigate',
+        kind: 'investigate',
+        reason: '',
+        answer: null,
+        available_metrics: [],
+        suggested_questions: [],
+        missing_metrics: [],
+      };
     }
     return res.json();
   },
@@ -509,7 +554,7 @@ export const api = {
         locked_at: new Date().toISOString(),
       };
     }
-    const res = await fetch(`${API_BASE}/api/experiments/${encodeURIComponent(experimentId)}/lock`, {
+    const res = await apiFetch(`${API_BASE}/api/experiments/${encodeURIComponent(experimentId)}/lock`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
@@ -526,29 +571,41 @@ export const api = {
     }
     // days = 0 is the Reset button: rebuild the demo from seed 42 and the 20 Nov clock.
     const res = days > 0
-      ? await fetch(`${API_BASE}/api/demo/advance`, {
+      ? await apiFetch(`${API_BASE}/api/demo/advance`, {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ days }),
         })
-      : await fetch(`${API_BASE}/api/demo/reset`, { method: 'POST', credentials: 'include' });
+      : await apiFetch(`${API_BASE}/api/demo/reset`, { method: 'POST', credentials: 'include' });
     if (!res.ok) throw new Error(`Demo advance failed (${res.status})`);
     return res.json();
   },
 
   async getInsights(): Promise<InsightsResponse> {
     if (USE_MOCK) return structuredClone(sampleInsights) as InsightsResponse;
-    const res = await fetch(`${API_BASE}/api/insights`, { credentials: 'include' });
+    const res = await apiFetch(`${API_BASE}/api/insights`, { credentials: 'include' });
     if (!res.ok) throw new Error(`GET /api/insights failed (${res.status})`);
     return res.json();
   },
 
   // Sends the raw file (not multipart) so a multi-hundred-MB export streams straight to disk.
-  async importAppleHealth(file: File): Promise<ImportSummary> {
+  async importAppleHealth(file: File, mode: 'auto' | 'merge' | 'replace' = 'auto'): Promise<ImportSummary> {
     if (USE_MOCK) throw new Error('Uploading needs the backend (USE_MOCK is on)');
-    const res = await fetch(
-      `${API_BASE}/api/import/apple-health?filename=${encodeURIComponent(file.name)}`,
+    const res = await apiFetch(
+      `${API_BASE}/api/import/apple-health?filename=${encodeURIComponent(file.name)}&mode=${encodeURIComponent(mode)}`,
+      { method: 'POST', credentials: 'include', body: file }
+    );
+    if (!res.ok) {
+      throw new Error(await errorDetail(res, `Upload failed (${res.status})`));
+    }
+    return res.json();
+  },
+
+  async uploadHealthData(file: File, mode: 'auto' | 'merge' | 'replace' = 'auto'): Promise<ImportSummary> {
+    if (USE_MOCK) throw new Error('Uploading needs the backend (USE_MOCK is on)');
+    const res = await apiFetch(
+      `${API_BASE}/api/import/health-data?filename=${encodeURIComponent(file.name)}&mode=${encodeURIComponent(mode)}`,
       { method: 'POST', credentials: 'include', body: file }
     );
     if (!res.ok) {
@@ -559,26 +616,26 @@ export const api = {
 
   // Fitbit / Pixel Watch through the Google Health API (backend/integrations/connect.py)
   async googleHealthStatus(): Promise<GoogleHealthStatus> {
-    const res = await fetch(`${API_BASE}/api/connect/google/status`, { credentials: 'include' });
+    const res = await apiFetch(`${API_BASE}/api/connect/google/status`, { credentials: 'include' });
     if (!res.ok) throw new Error(`Google Health status failed (${res.status})`);
     return res.json();
   },
 
   // Returns Google's sign-in page address; the caller sends the browser there.
   async googleHealthStart(): Promise<string> {
-    const res = await fetch(`${API_BASE}/api/connect/google/start`, { credentials: 'include' });
+    const res = await apiFetch(`${API_BASE}/api/connect/google/start`, { credentials: 'include' });
     if (!res.ok) throw new Error(await connectError(res));
     return (await res.json()).url;
   },
 
   async googleHealthSync(): Promise<GoogleHealthSync> {
-    const res = await fetch(`${API_BASE}/api/connect/google/sync`, { method: 'POST', credentials: 'include' });
+    const res = await apiFetch(`${API_BASE}/api/connect/google/sync`, { method: 'POST', credentials: 'include' });
     if (!res.ok) throw new Error(await connectError(res));
     return res.json();
   },
 
   async googleHealthDisconnect(deleteData: boolean): Promise<void> {
-    const res = await fetch(`${API_BASE}/api/connect/google/disconnect`, {
+    const res = await apiFetch(`${API_BASE}/api/connect/google/disconnect`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
@@ -626,7 +683,7 @@ export const api = {
 
   async deleteAccountData(): Promise<void> {
     if (USE_MOCK) return;
-    const res = await fetch(`${API_BASE}/api/account/data`, {
+    const res = await apiFetch(`${API_BASE}/api/account/data`, {
       method: 'DELETE',
       credentials: 'include',
     });
@@ -661,7 +718,7 @@ export async function synthesizeWithElevenLabs(
   const cached = ttsAudioCache.get(cacheKey);
   if (cached) return cached;
 
-  const res = await fetch(`${API_BASE}/api/voice/synthesize`, {
+  const res = await apiFetch(`${API_BASE}/api/voice/synthesize`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },

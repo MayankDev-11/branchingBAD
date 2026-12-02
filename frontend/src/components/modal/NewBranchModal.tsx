@@ -687,7 +687,7 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
               </div>
             </div>
             <p className="text-[11px] text-t3">
-              Recording uses ElevenLabs Scribe v3 across 90+ languages (Auto-detect, EN, हिन्दी, ಕನ್ನಡ). Use a demo sample or type to keep the input local.
+              Recording uses ElevenLabs Scribe v3 across 90+ languages (Auto-detect, EN, हिन्दी, ಕನ್ನಡ). Try an example or type to keep input local.
             </p>
 
             {/* Big Interactive Mic Button + Live Waveform */}
@@ -710,9 +710,9 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
               </button>
               {voiceStatus && <p role="status" className="mt-2.5 text-[11px] text-t2 text-center">{voiceStatus}</p>}
 
-              {/* Quick Demo Voice Samples */}
+              {/* Quick Voice Examples */}
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                <span className="font-mono text-[9.5px] text-t3">Quick demo samples:</span>
+                <span className="font-mono text-[9.5px] text-t3">Quick examples:</span>
                 {VOICE_PRESETS.map((p) => (
                   <button
                     key={p.label}
@@ -1116,9 +1116,6 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
                   >
                     <option value="telegram">Telegram (via n8n)</option>
                     <option value="none">In-app only</option>
-                    <option value="whatsapp" disabled>
-                      WhatsApp (coming next)
-                    </option>
                   </select>
                 </label>
 
@@ -1137,7 +1134,7 @@ export const NewBranchModal: React.FC<NewBranchModalProps> = ({
                       style={{ backgroundColor: 'var(--s1)', border: '1px solid var(--border-strong)' }}
                     />
                     <p className="text-[10.5px] text-t3">
-                      Stored encrypted (Fernet) in <span className="font-mono">rt_connections</span> for n8n reminders. Get your Chat ID from @userinfobot.
+                      Stored encrypted for Telegram reminders. Get your Chat ID from @userinfobot.
                     </p>
                   </div>
                 )}

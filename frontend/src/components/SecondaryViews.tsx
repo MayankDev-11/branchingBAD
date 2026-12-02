@@ -306,11 +306,12 @@ export const ConnectDataView: React.FC<{
   googleResult?: string | null;
 }> = ({ totalRecords, insights, isDataConnected, isDemo = false, onReloadDemo, onDataChanged, googleResult }) => {
   const [uploadState, setUploadState] = useState<'idle' | 'processing' | 'done' | 'error'>('idle');
+  const [importMode, setImportMode] = useState<'auto' | 'merge' | 'replace'>('auto');
   const [lastFile, setLastFile] = useState('');
   const [importResult, setImportResult] = useState<ImportSummary | null>(null);
   const [uploadError, setUploadError] = useState('');
 
-  // Runs the real Apple Health importer on the server (POST /api/import/apple-health).
+  // Runs the universal importer (Apple Health .xml/.zip, Android Health Connect .zip, or Generic .csv).
   const handleFile = async (file?: File) => {
     if (!file) return;
     setLastFile(file.name);
@@ -318,7 +319,7 @@ export const ConnectDataView: React.FC<{
     setImportResult(null);
     setUploadError('');
     try {
-      setImportResult(await api.importAppleHealth(file));
+      setImportResult(await api.uploadHealthData(file, importMode));
       await onDataChanged?.();
       setUploadState('done');
     } catch (err) {
@@ -391,7 +392,7 @@ export const ConnectDataView: React.FC<{
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: 'var(--sub-cyan)' }} />
-                {isDemo ? 'Manual check-ins + Screen Time' : 'Fitbit / Google Health + Manual'}
+                {isDemo ? 'Manual check-ins + Screen Time' : 'Fitbit, Health Connect, CSV & Manual'}
               </span>
             </div>
           </div>
@@ -521,13 +522,35 @@ export const ConnectDataView: React.FC<{
           style={{ backgroundColor: 'var(--s1)', border: '1px solid var(--border)' }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-[14.5px] font-semibold text-t1">Import your Apple Health export</h2>
+            <h2 className="text-[14.5px] font-semibold text-t1">Import health data (Apple Health, Health Connect, CSV)</h2>
             {importedAppleCount > 0 && (
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ok">
                 <CheckCircle2 className="w-4 h-4" />
-                Apple Health already imported · {importedAppleCount.toLocaleString()} readings
+                {importedAppleCount.toLocaleString()} readings stored
               </span>
             )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-t3 mr-1">Upload mode:</span>
+            {([
+              { id: 'auto', label: 'Auto (smart merge / replace)' },
+              { id: 'merge', label: 'Always merge' },
+              { id: 'replace', label: 'Replace existing' },
+            ] as const).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setImportMode(opt.id)}
+                className="px-2.5 py-1 rounded-full font-mono text-[10px] transition-colors"
+                style={{
+                  backgroundColor: importMode === opt.id ? 'var(--s2)' : 'transparent',
+                  color: importMode === opt.id ? 'var(--branch-open)' : 'var(--t3)',
+                  border: importMode === opt.id ? '1px solid var(--trunk)' : '1px solid var(--border)',
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
           <label
             data-onboarding-target="import"
@@ -536,17 +559,17 @@ export const ConnectDataView: React.FC<{
           >
             <FileUp className="w-7 h-7 text-branchOpen mb-2.5" />
             <span className="text-[13px] font-medium text-t1 text-center">
-              {importedAppleCount > 0 ? 'Upload another export' : 'Choose export.zip or export.xml'}
+              Choose Apple Health (.xml/.zip), Health Connect (.zip), or CSV (.csv)
             </span>
             <span className="mt-1 font-mono text-[10.5px] text-t3 text-center">
               {isDemo
                 ? 'Stream-parsed · saved to its own private schema, separate from the demo'
-                : 'Stream-parsed · saved directly to your account store in PostgreSQL'}
+                : 'Auto-detects continuations vs fresh datasets · strips profile/PII columns'}
             </span>
             <input
               type="file"
               className="hidden"
-              accept=".xml,.zip"
+              accept=".xml,.zip,.csv"
               disabled={uploadState === 'processing'}
               onChange={(e) => {
                 handleFile(e.target.files?.[0]);
@@ -588,14 +611,19 @@ export const ConnectDataView: React.FC<{
                 <span>
                   {importResult.source_file}: read {importResult.records_read.toLocaleString()} records, used{' '}
                   {importResult.records_used.toLocaleString()}
-                  {importResult.profile_skipped ? ' · profile details left out' : ''}
+                  {importResult.profile_skipped ? ' · profile/PII details left out' : ''}
                 </span>
               </div>
+              {importResult.import_reason && (
+                <div className="text-[11.5px] text-t1">
+                  {importResult.import_reason}
+                </div>
+              )}
               <div className="font-mono text-[10.5px] text-t2">
                 {Object.keys(importResult.observations).length === 0
                   ? importResult.already_present > 0
                     ? `Nothing new: all ${importResult.already_present} observations were already imported.`
-                    : 'No supported Apple Health metrics found in this file.'
+                    : 'No supported health metrics found in this file.'
                   : Object.entries(importResult.observations)
                       .map(([metric, n]) => `${metric}: ${n} days`)
                       .join(' · ')}
@@ -619,15 +647,15 @@ export const ConnectDataView: React.FC<{
           {[
             {
               title: 'iPhone / Apple Watch',
-              steps: 'Open Apple Health → tap Profile photo (top right) → scroll down → "Export All Health Data" → drop export.xml here.',
+              steps: 'Open Apple Health → tap Profile photo (top right) → scroll down → "Export All Health Data" → upload export.zip or export.xml above.',
             },
             {
-              title: 'Android / Samsung / WearOS',
-              steps: 'Health Connect ZIP import coming soon — Apple Health export.xml / export.zip and Google Health (Fitbit/Pixel Watch) are supported today.',
+              title: 'Android / Samsung / Health Connect',
+              steps: 'Open Android Settings → Health Connect → Manage data → Export data → upload the exported .zip above, or connect Fitbit / Pixel Watch directly via Google Health.',
             },
             {
-              title: 'Apple Health ZIP & Manual Logs',
-              steps: 'Upload export.zip or export.xml from Apple Health above, or use "New Branch" and "Speak (ElevenLabs)" on the Dashboard.',
+              title: 'Generic CSV & Manual Logs',
+              steps: 'Upload any .csv with a date column plus metrics like sleep_hours, steps, water_ml, hrv_ms, resting_hr, or headache — or use "+ New Branch" and "Speak (ElevenLabs)" on the Dashboard.',
             },
           ].map((g) => (
             <div
@@ -651,7 +679,7 @@ export const ConnectDataView: React.FC<{
 const PRIVACY_FAQS = [
   {
     q: 'What does Claude receive when I create an investigation?',
-    a: 'If Bedrock is enabled, Claude receives your redacted question, available metrics and, when relevant, summary counts and redacted notes from previous resolutions. RootTrace keeps the original Apple Health file out of the request and calculates pattern scores and evidence links in Python.',
+    a: 'If Bedrock is enabled, Claude receives your redacted question, available metrics and, when relevant, summary counts and redacted notes from previous resolutions. RootTrace keeps your raw health export files out of the request and calculates pattern scores and evidence links in Python.',
   },
   {
     q: 'How are personal identifiers protected?',
@@ -742,7 +770,7 @@ export const PrivacyView: React.FC<{
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {[
-            { step: '01', title: 'Health imports', desc: 'Keeps supported readings and source details. Skips Apple Health profile fields and GPS routes.' },
+            { step: '01', title: 'Health imports', desc: 'Keeps supported readings and source details. Strips profile/PII fields and GPS routes on import.' },
             { step: '02', title: 'Evidence summaries', desc: 'Sends selected metrics and summary statistics for Claude drafts. Original readings stay in RootTrace.' },
             { step: '03', title: 'Local redaction', desc: 'Local rules and Presidio replace detected identifiers in text sent to Bedrock.' },
             { step: '04', title: 'Bedrock Guardrails', desc: 'Bedrock Ask and investigation drafts use the configured guardrail.' },

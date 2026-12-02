@@ -140,8 +140,14 @@ def _settings() -> dict:
                 "redirect_uri": SIMULATED_REDIRECT}
     load_dotenv()
     return {
-        "client_id": os.environ.get("GOOGLE_HEALTH_CLIENT_ID", "").strip(),
-        "client_secret": os.environ.get("GOOGLE_HEALTH_CLIENT_SECRET", "").strip(),
+        "client_id": (
+            os.environ.get("GOOGLE_HEALTH_CLIENT_ID", "").strip()
+            or os.environ.get("GOOGLE_AUTH_CLIENT_ID", "").strip()
+        ),
+        "client_secret": (
+            os.environ.get("GOOGLE_HEALTH_CLIENT_SECRET", "").strip()
+            or os.environ.get("GOOGLE_AUTH_CLIENT_SECRET", "").strip()
+        ),
         "redirect_uri": os.environ.get("GOOGLE_HEALTH_REDIRECT_URI", "").strip() or DEFAULT_REDIRECT,
     }
 

@@ -1,0 +1,14 @@
+[Unit]
+Description=RootTrace API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/BranchingBAD
+EnvironmentFile=/home/ubuntu/BranchingBAD/.env
+ExecStart=/home/ubuntu/BranchingBAD/.venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

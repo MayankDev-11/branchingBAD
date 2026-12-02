@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { withDeviceHeader } from '../observability/deviceId';
 
 export interface AuthUser {
   id: string;
@@ -49,7 +50,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await fetch('/api/auth/me', {
         method: 'GET',
         credentials: 'include',
-        headers: { Accept: 'application/json' },
+        headers: withDeviceHeader({ Accept: 'application/json' }),
       });
       if (!res.ok) {
         setUser(null);
@@ -75,7 +76,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: withDeviceHeader({ 'Content-Type': 'application/json', Accept: 'application/json' }),
       body: JSON.stringify({ email, password }),
     });
     if (!res.ok) {
@@ -92,7 +93,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const res = await fetch('/api/auth/register', {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: withDeviceHeader({ 'Content-Type': 'application/json', Accept: 'application/json' }),
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
@@ -109,7 +110,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const res = await fetch('/api/auth/demo', {
       method: 'POST',
       credentials: 'include',
-      headers: { Accept: 'application/json' },
+      headers: withDeviceHeader({ Accept: 'application/json' }),
     });
     if (!res.ok) {
       const msg = await parseErrorMessage(res, 'Could not start demo session. Ensure the backend is running.');
@@ -126,6 +127,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await fetch('/api/auth/logout', {
         method: 'POST',
         credentials: 'include',
+        headers: withDeviceHeader(),
       });
     } finally {
       setUser(null);

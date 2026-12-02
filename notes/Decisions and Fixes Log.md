@@ -89,3 +89,19 @@ Keep dated change events outside the zoomable branch graph so the timeline stays
 ## Pre-pull UI restoration
 
 The investigation card prioritizes measured pattern scores and distinguishes Claude tracking priority from observed factor frequency.
+
+
+## 2026-12-02 Direct Q&A Preflight & `workspace_knowledge` Memory (`feat/direct-claude-qa`)
+- **Direct Q&A before creating branches (`direct_qa.py`, `routes.py`, `App.tsx`):** `POST /api/branches/preflight` classifies investigation questions into `direct_answer`, `missing_data`, or `investigate`. Direct factual/trend/extreme/comparison questions and unlogged-metric questions return a cited `Answer` in the Ask drawer instead of spawning empty branches, while open-ended `"Why..."` questions create branches normally.
+- **Direct Q&A persisted in `workspace_knowledge` (`knowledge_store.py`, `evidence.py`):** Verified cited answers for real accounts upsert into `workspace_knowledge` under deterministic `qa_<sha256[:12]>` IDs (deduplicating repeated questions) using metric-first topic resolution (`direct_qa_topic`). `resolution_context()` uses `LEFT JOIN workspace_branches` (top 3 per topic, 450-char scrubbed notes) so `bedrock_drafts.py` receives both resolved branches and prior direct answers, and `evidence.py` exposes `prior_knowledge` (top 5, topic-prioritized, scrubbed) to Bedrock Ask.
+
+## 2026-12-02 Deck economics use measured AI cost
+- Decision: the deck plans on the 399 INR Pro price; the 718.25 INR blended ARPU is shown as unvalidated upside. Retired the 65 INR baseline, the 36.8% saving and the 2,282 INR trial headline (not reproducible). Trial now modelled at about 2,215 INR with explicit assumptions.
+- Open: stay on Sonnet 4.6 or evaluate Haiku 4.5; definition of a "call"; caching refactor; Teams seat rules; CAC breakdown.
+
+## 2026-12-02 Observability is in-memory and single-worker
+- Decision: telemetry lives in a per-process ring buffer (2000 requests), not the database, so it adds no tables and no load. Cost: counters reset on restart and `--workers 1` is required.
+- Decision: the dashboard shows hashed identities only (`usr_`, `anon_`, `dev_` + 8 hex). No raw cookies, IPs, emails, client device headers, URL parameters, or health values. Unknown routes share one metric label.
+- Decision: the dashboard's own routes and `/metrics` are not counted, so it cannot inflate its own numbers.
+- Decision: `/api/observability/reset` and every other observability route use one shared gate (`require_observability_access`). Secrets stay in `.env` / host settings, not in notes.
+- Fixed: observability routes were public. They now need an admin session (`ROOTTRACE_ADMIN_EMAILS`) or a token (`ROOTTRACE_OBSERVABILITY_TOKEN`); the loopback fallback is limited to development when neither is configured. Production launches with a fresh database namespace and a separate operator onboarding step. See [[Observability]].

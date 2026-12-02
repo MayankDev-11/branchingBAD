@@ -116,9 +116,9 @@ export const GoogleHealthCard: React.FC<{
         <div className="space-y-1.5">
           <h2 className="text-[14.5px] font-semibold text-t1">Fitbit / Pixel Watch (Google Health)</h2>
           <p className="text-[12.5px] text-t2 leading-relaxed">
-            Read-only Google sign-in. RootTrace imports your sleep, activity (steps, distance, active energy, exercise)
-            and health metrics (heart rate, resting HR, HRV) from the last 90 days into your own database, never the
-            demo data. Sign-in tokens are stored encrypted; Disconnect revokes them.
+            Read-only Google sign-in. RootTrace imports your sleep, activity (steps, distance, active energy, exercise),
+            and health metrics (heart rate, resting HR, HRV) from the last 90 days into your isolated PostgreSQL
+            schema. Sign-in tokens are stored encrypted; Disconnect revokes them.
           </p>
           {simulated && (
             <p className="text-[12px] leading-relaxed" style={{ color: 'var(--change)' }}>
@@ -171,8 +171,9 @@ export const GoogleHealthCard: React.FC<{
 
       {status && !status.configured && !connected && (
         <p className="font-mono text-[11px] text-amb leading-relaxed">
-          Not set up on this computer yet: add GOOGLE_HEALTH_CLIENT_ID and GOOGLE_HEALTH_CLIENT_SECRET to .env and
-          restart the backend.
+          Ready to connect once OAuth keys are added: set GOOGLE_HEALTH_CLIENT_ID and GOOGLE_HEALTH_CLIENT_SECRET (or
+          GOOGLE_AUTH_CLIENT_ID/SECRET) in .env with redirect URI http://localhost:5173/api/connect/google/callback,
+          then restart the backend.
         </p>
       )}
 

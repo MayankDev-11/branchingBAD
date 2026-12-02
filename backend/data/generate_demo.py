@@ -24,6 +24,7 @@ from backend.data.db import Connection
 from datetime import date
 
 import numpy as np
+from psycopg2.extras import execute_values
 
 from backend.analysis.change_detection import refresh_change_events
 from backend.analysis.experiments import lock_experiment
@@ -82,6 +83,8 @@ class Writer:
         self.conn = conn
         self.rng = rng
         self.counters = {k: 0 for k in METRICS}
+        self._raw_rows: list[tuple] = []
+        self._obs_rows: list[tuple] = []
 
     def add(
         self,
@@ -99,18 +102,34 @@ class Writer:
         raw_value = str(int(value)) if float(value).is_integer() else str(value)
         src_id = hashlib.sha256(f"{m.source_id}|{recorded_at}|{m.raw_type}|{raw_value}".encode()).hexdigest()
         q_rng = quality_rng if quality_rng is not None else self.rng
-        self.conn.execute(
-            "INSERT INTO source_records (id, source_id, source_file, device, raw_type, raw_value, raw_unit,"
-            " recorded_at, imported_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (src_id, m.source_id, m.source_file, m.device, m.raw_type, raw_value, m.unit, recorded_at, IMPORTED_AT),
-        )
-        self.conn.execute(
-            "INSERT INTO observations (id, source_record_id, metric, value, unit, date, time, device, source_id,"
-            " source_file, data_quality, normalization) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (obs_id, src_id, metric, float(value), m.unit, iso(day), time, m.device, m.source_id, m.source_file,
-             round(float(q_rng.uniform(*quality)), 2), m.normalization),
-        )
+        self._raw_rows.append((
+            src_id, m.source_id, m.source_file, m.device, m.raw_type, raw_value, m.unit, recorded_at, IMPORTED_AT,
+        ))
+        self._obs_rows.append((
+            obs_id, src_id, metric, float(value), m.unit, iso(day), time, m.device, m.source_id, m.source_file,
+            round(float(q_rng.uniform(*quality)), 2), m.normalization,
+        ))
         return obs_id
+
+    def flush(self) -> None:
+        if self._raw_rows:
+            execute_values(
+                self.conn.cursor(),
+                "INSERT INTO source_records (id, source_id, source_file, device, raw_type, raw_value, raw_unit,"
+                " recorded_at, imported_at) VALUES %s",
+                self._raw_rows,
+                page_size=500,
+            )
+            self._raw_rows.clear()
+        if self._obs_rows:
+            execute_values(
+                self.conn.cursor(),
+                "INSERT INTO observations (id, source_record_id, metric, value, unit, date, time, device, source_id,"
+                " source_file, data_quality, normalization) VALUES %s",
+                self._obs_rows,
+                page_size=500,
+            )
+            self._obs_rows.clear()
 
 
 def generate_observations(conn: Connection, seed: int = SEED) -> None:
@@ -199,6 +218,7 @@ def generate_observations(conn: Connection, seed: int = SEED) -> None:
         w.add("heart_rate_bpm", d, heart_rate, "18:00:00", (0.88, 0.96), quality_rng=watch_rng)
         w.add("exercise_min", d, exercise_min, "23:55:00", (0.88, 0.96), quality_rng=watch_rng)
         w.add("distance_km", d, distance_km, "23:59:00", (0.90, 0.98), quality_rng=watch_rng)
+    w.flush()
 
 
 def add_branch(conn, branch: dict, hypotheses: list[dict], experiment: dict) -> None:

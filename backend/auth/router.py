@@ -241,3 +241,8 @@ def demo_login(response: Response) -> AuthResponse:
 
     _issue_session_cookie(response, demo_user.id)
     return AuthResponse(user=demo_user)
+
+
+from .google_oauth import router as google_oauth_router  # noqa: E402
+
+router.include_router(google_oauth_router)

@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RootTrace Deck Appendix</title>
+<style>
+:root{--forest:#0e3b2e;--teal:#0f7c74;--paper:#f6f8f2;--ink:#14261f;--muted:#4a5f56;--line:#cfdac9;--amber:#e39a1b;--amber-l:#fbefd5;--amber-d:#8f5600;--sage-l:#e8f0e4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 Inter,"Segoe UI",system-ui,sans-serif}
+main{max-width:1020px;margin:0 auto;padding:40px 24px 80px}
+h1{font:600 34px/1.15 Poppins,"Segoe UI",sans-serif;color:var(--forest);margin:0 0 6px}
+h2{font:600 22px/1.25 Poppins,"Segoe UI",sans-serif;color:var(--forest);margin:38px 0 10px;padding-top:14px;border-top:3px solid var(--line)}
+h3{font:600 17px Poppins,"Segoe UI",sans-serif;color:var(--teal);margin:20px 0 6px}
+p,li{max-width:84ch}
+a{color:var(--teal)}
+a:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.lead{color:var(--muted)}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:14.5px;background:#fff}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--forest);color:#fff;font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+code{font-family:"Cascadia Mono",Consolas,monospace;font-size:13px;background:var(--sage-l);padding:1px 4px;border-radius:4px}
+.box{background:var(--amber-l);border:1.5px solid var(--amber);border-radius:10px;padding:10px 14px;margin:12px 0}
+.ok{color:#1d6b3a;font-weight:600}.warn{color:var(--amber-d);font-weight:600}
+nav a{margin-right:14px;font-size:14px}
+@media print{body{background:#fff}main{max-width:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>RootTrace deck: audit, cost simulation and assumptions</h1>
+<p class="lead">Appendix to <a href="index.html">index.html</a> · revised 2 December 2026 after the founder clarifications. Source of truth: the repository and live Bedrock responses, not the earlier financial model. Not legal, medical or investment advice.</p>
+<nav aria-label="Sections"><a href="#audit">1 Audit</a><a href="#sim">2 Cost simulation</a><a href="#tiers">3 Plan economics</a><a href="#m12">4 M12 and Year 1</a><a href="#ue">5 LTV, CAC</a><a href="#trial">6 Trial</a><a href="#seat">7 Teams seat</a><a href="#priv">8 Privacy wording</a><a href="#open">9 Open decisions</a><a href="#src">10 Sources</a></nav>
+
+<h2 id="audit">1. What the repository actually does</h2>
+<p>Status vocabulary used in the deck: <b>Working</b> (runs in the current app) · <b>Planned</b> (not built) · <b>Modelled</b> (financial assumption) · <b>Validated</b> (tested with real users or independently; <i>nothing is validated yet</i>).</p>
+<table>
+<tr><th>Question</th><th>Finding (verified 2 Dec 2026)</th></tr>
+<tr><td>1. Model currently used by the running build</td><td><b>Claude Sonnet 4.6</b>, inference profile <code>au.anthropic.claude-sonnet-4-6</code>, region <code>ap-southeast-2</code> (Sydney). Evidence: <code>.env</code> sets <code>ROOTTRACE_AI_PROVIDER=bedrock</code>, <code>AWS_REGION=ap-southeast-2</code>, <code>BEDROCK_MODEL_ID=au.anthropic.claude-sonnet-4-6</code>; the code has no hard-coded fallback model (<code>backend/ai/ask.py</code>, <code>backend/integrations/bedrock_drafts.py</code>). The real Ask and branch-draft code, run with that config, produced Bedrock responses whose request model and client region matched (32 of 32 calls).</td></tr>
+<tr><td>2. Intended default</td><td>The same (<code>backend/integrations/README.md</code> names this profile as the Sydney example). Fallback: none; the call fails with “Bedrock model or guardrail configuration is incomplete”.</td></tr>
+<tr><td>3. Alternative evaluated</td><td><b>Haiku 4.5</b>, <code>au.anthropic.claude-haiku-4-5-20251001-v1:0</code>, available in this account on the AU profile; measured on the same questions. Answer quality was not compared.</td></tr>
+<tr><td>Stale documentation</td><td><code>CONTEXT.md</code>, <code>AGENTS.md</code> and <code>README.md</code> said “Haiku 4.5, ap-south-1 Mumbai” (the README also said “planned”). Corrected in this change. Tests use placeholder ids such as <code>mock-haiku</code>; they never call Bedrock. The <code>notes/</code> vault was not edited.</td></tr>
+<tr><td>Bedrock call sites</td><td>(a) <b>Ask</b>, <code>backend/ai/ask.py</code>: 3 Converse calls (evidence tool request, remaining-tool request, <code>submit_answer</code>), <code>maxTokens</code> 2,400, temperature 0, guardrail attached. (b) <b>New-branch drafts</b>, <code>bedrock_drafts.py</code>: 2 calls (interpret, rank), <code>maxTokens</code> 700, guardrail attached; ends after 1 call for clinical or unsupported questions. (c) <b>Translation</b>, <code>gemini.py</code>: 1 call per text (no guardrail; not benchmarked). Retries: <code>total_max_attempts: 2</code>; 0 retries observed.</td></tr>
+<tr><td>Prompt caching</td><td><b>Not implemented.</b> No <code>cachePoint</code> in any request; 0 cache read/write tokens observed. The tool list changes between the three Ask calls, which changes the prefix from the start.</td></tr>
+<tr><td>Batch processing</td><td><b>Not implemented</b> and no eligible workload: Ask is interactive; the weekly report calls no model. Bedrock batch inference cannot be combined with prompt caching.</td></tr>
+<tr><td>Python pre-processing</td><td><b>Working.</b> Python builds a scrubbed evidence packet (about 3,500 characters, ≈1.4k tokens in the demo path) that the model reads through tools. The counterfactual cost of sending raw records was not measured.</td></tr>
+<tr><td>Token-usage logging</td><td><b>None.</b> No log statements exist in <code>backend/ai</code>, <code>backend/integrations</code> or <code>backend/privacy</code>; the response <code>usage</code> block is discarded. Hence the synthetic benchmark below. Recommendation: record <code>usage</code> and <code>model</code> per request (no content).</td></tr>
+<tr><td>Billing, seats, organisations, roles</td><td><b>Not in the code.</b> The data model has users (with <code>is_demo</code>), sessions and per-user stores. No organisation, coach/client relationship, role, seat, plan, invoice or payment integration.</td></tr>
+<tr><td>Privacy, as implemented</td><td>Local Presidio scrubber runs on question text before any model call; the exact payload sent is stored as “What the AI saw”. Fail-closed: no AI call without the scrubber (<code>PrivacyUnavailable</code>) or guardrail configuration. Red-flag symptoms skip the AI. Account export exists (<code>/export/account</code>). Account deletion not found. Server access logs and AWS-side logging not reviewed.</td></tr>
+</table>
+
+<h2 id="sim">2. Cost simulation (measured, then modelled)</h2>
+<h3>Method</h3>
+<p>Because no usage logs exist, <code>evidence/bench.py</code> ran the real <code>ask()</code> function (8 questions) and the real branch-draft route (4 titles) against Bedrock, wrapping the client to record each response’s <code>usage</code> block. Data: the generated demo dataset only (seed 42; no real health data), in a throwaway test schema that was dropped afterwards. Raw results: <code>evidence/usage_sonnet.json</code>, <code>usage_haiku.json</code>. Reproduce the numbers with <code>python evidence/cost_model.py</code>.</p>
+<h3>Measured usage</h3>
+<table>
+<tr><th>Measure</th><th class="n">Sonnet 4.6 AU</th><th class="n">Haiku 4.5 AU</th></tr>
+<tr><td>Bedrock calls · Asks · drafts</td><td class="n">32 · 8 · 4</td><td class="n">28 · 8 · 2 completed (2 drafts ended after 1 call)</td></tr>
+<tr><td>Input / output tokens (total)</td><td class="n">63,651 / 7,751</td><td class="n">50,298 / 8,214</td></tr>
+<tr><td>Mean tokens per call (in / out)</td><td class="n">1,989 / 242</td><td class="n">1,796 / 293</td></tr>
+<tr><td>Cache read / write tokens · retries</td><td class="n">0 / 0 · 0</td><td class="n">0 / 0 · 0</td></tr>
+<tr><td>Guardrail attached · stop reason</td><td class="n">all calls · tool_use</td><td class="n">all calls · tool_use</td></tr>
+<tr><td>Rates used (USD per 1M: input / output)</td><td class="n">3.30 / 16.50</td><td class="n">1.10 / 5.50</td></tr>
+<tr><td><b>Cost per call</b>: mean · p90 (₹)</td><td class="n">0.892 · 1.86</td><td class="n">0.303 · 0.68</td></tr>
+<tr><td>Cost per Ask: mean · p90 (₹) · calls</td><td class="n">2.52 · 2.81 · 3</td><td class="n">0.92 · 0.98 · 3</td></tr>
+<tr><td>Cost per new-branch draft: mean (₹)</td><td class="n">2.10</td><td class="n">0.56</td></tr>
+</table>
+<p>Formula: cost = (input_tokens × input_rate + output_tokens × output_rate) ÷ 1,000,000 × 84.50. Sample is small (8 Asks, 4 drafts): treat results as ±15%. The Haiku run is not quality-checked.</p>
+<h3>Scenarios (as requested)</h3>
+<ul>
+<li><b>A. Actual implemented model and routing:</b> Sonnet 4.6, AU profile, no caching, no batch. Observed above.</li>
+<li><b>B. Sonnet 4.6 on the intended AU profile:</b> identical to A, because the running build already uses the intended profile. For reference, the same tokens at global cross-region rates ($3 / $15) would cost ₹0.811 per call (−9%).</li>
+<li><b>C. Haiku 4.5 on the AU profile:</b> measured above.</li>
+</ul>
+<h3>Monthly AI cost per user (a “call” = one Bedrock request)</h3>
+<table>
+<tr><th>Tier · calls</th><th class="n">Earlier model</th><th class="n">A / B: Sonnet 4.6 AU</th><th class="n">p90-Ask stress (A)</th><th class="n">C: Haiku 4.5 AU</th></tr>
+<tr><td>Free · 5</td><td class="n">₹3.68</td><td class="n">₹4.46</td><td class="n">₹4.68</td><td class="n">₹1.52</td></tr>
+<tr><td>Student · 31</td><td class="n">₹18.44</td><td class="n">₹27.66</td><td class="n">₹29.04</td><td class="n">₹9.40</td></tr>
+<tr><td>Pro · 55</td><td class="n">₹41.07</td><td class="n">₹49.08</td><td class="n">₹51.61</td><td class="n">₹16.68</td></tr>
+<tr><td>Teams seat · 55 (our assumption)</td><td class="n">not separate</td><td class="n">₹49.08</td><td class="n">₹51.61</td><td class="n">₹16.68</td></tr>
+</table>
+<p>Tier cost = calls × mean cost per call (benchmark mix: 75% Ask calls, 25% draft calls). p90 stress = (calls ÷ 3) × p90 cost per Ask. Mix sensitivity for Pro: all Asks ₹46.22; all drafts ₹57.65. Real-user evidence packets are larger than the demo packets (six recent summaries over 14 days: +≈1,070 characters ≈ +415 input tokens in the last Ask call): an Ask-only Pro month would rise from ₹46.22 to ≈ ₹48.35 (about +₹2.1). This is an estimate, not a measurement.</p>
+<p class="warn">Unit of “call”. The earlier plan’s 5 / 31 / 55 “calls” is read as Bedrock requests (≈ 1.7 / 10 / 18 Asks per month). If “call” meant one Ask, the cost per Pro user would be ≈ ₹138.67 (55 × ₹2.52) and the Student plan would lose money. Founders must confirm and set fair-use limits (none exist in code).</p>
+<h3>Is ₹41.07 achievable?</h3>
+<p><b>Not with the current build.</b> Observed ₹49.08 is 19.5% above ₹41.07; reaching ₹41.07 needs a 16.3% cut. The three levers:</p>
+<table>
+<tr><th>Lever</th><th>What the code does today</th><th>What it could do</th></tr>
+<tr><td>Python pre-processing</td><td>Working. Evidence is summarised before the model sees it.</td><td>Savings vs raw records not measured; none claimed.</td></tr>
+<tr><td>Prompt caching</td><td>None. First-call prefix ≈ 0.8k tokens (system prompt + one tool + question), below Sonnet 4.6’s 1,024-token minimum; the tool list differs in each Ask call.</td><td>After a refactor to a stable ≥1,024-token prefix on every call: Pro monthly AI cost at 0 / 50 / 66 / 90 / 100% hit rates = ₹53.01 / ₹43.98 / ₹41.09 / ₹36.75 / ₹34.95 (5-min writes at $4.125, reads at $0.33). Break-even for ₹41.07 ≈ 66% hits. Hit rate and prefix size are assumptions.</td></tr>
+<tr><td>Batch</td><td>None; no eligible workload.</td><td>Only a future background digest could use batch (50% off those tokens); it cannot be cached. Savings not counted.</td></tr>
+</table>
+<p>The earlier “₹65 unoptimised” baseline and the “36.8% saving” cannot be reproduced from the code and are retired. The comparison that can be stated is: earlier estimate ₹41.07, measured ₹49.08 (no caching or batch), Haiku-evaluated ₹16.68.</p>
+<p><b>Not included:</b> Bedrock Guardrails charges (every Ask and draft call is guarded; price per text unit not confirmed), CloudWatch or data-transfer costs, translation calls, Presidio hosting. <b>Observed vs estimated:</b> only the Claude token costs are observed; infrastructure ₹1 / ₹15 / ₹30 and gateway ₹4 / ₹13 are supplied estimates. Reference prices are the supplied 9 Nov 2026 AU list card; reconcile with the first AWS invoice.</p>
+
+<h2 id="tiers">3. Plan economics (₹ per user per month)</h2>
+<table>
+<tr><th>Plan</th><th class="n">Price</th><th class="n">COGS earlier</th><th class="n">COGS measured (Sonnet)</th><th class="n">GP measured</th><th class="n">GM</th><th class="n">GP if Haiku</th></tr>
+<tr><td>Free Gist</td><td class="n">0</td><td class="n">4.68</td><td class="n">5.46</td><td class="n">−5.46</td><td class="n">n/a</td><td class="n">−2.52</td></tr>
+<tr><td>Student</td><td class="n">99</td><td class="n">37.44</td><td class="n">46.66</td><td class="n">52.34</td><td class="n">52.9%</td><td class="n">70.60 (71.3%)</td></tr>
+<tr><td>Pro (₹399)</td><td class="n">399</td><td class="n">84.07</td><td class="n">92.08</td><td class="n">306.92</td><td class="n">76.9%</td><td class="n">339.32 (85.0%)</td></tr>
+<tr><td>Blended Pro (upside, unvalidated)</td><td class="n">718.25</td><td class="n">118</td><td class="n">126.01*</td><td class="n">592.24</td><td class="n">82.5%</td><td class="n">624.64 (87.0%)</td></tr>
+<tr><td>Teams seat</td><td class="n">1,605.50</td><td class="n">144</td><td class="n">152.01*</td><td class="n">1,453.49</td><td class="n">90.5%</td><td class="n">1,485.89 (92.5%)</td></tr>
+</table>
+<p>* Supplied COGS (₹118, ₹144) are not decomposed in the earlier model. We assume their AI share was 55 calls at ₹41.07 and add the measured difference (+₹8.01). That is an assumption; supply the breakdown to replace it.</p>
+
+<h2 id="m12">4. Month 12 and Year 1</h2>
+<table>
+<tr><th>M12 (supplied counts)</th><th class="n">Conservative: Pro ₹399</th><th class="n">Upside: ₹718.25</th></tr>
+<tr><td>Free 30,000 × ₹0 · Student 2,500 × ₹99</td><td class="n">₹0 · ₹2,47,500</td><td class="n">₹0 · ₹2,47,500</td></tr>
+<tr><td>Pro 4,500</td><td class="n">₹17,95,500</td><td class="n">₹32,32,125</td></tr>
+<tr><td>Teams 1,300 × ₹1,605.50</td><td class="n">₹20,87,150</td><td class="n">₹20,87,150</td></tr>
+<tr><td><b>Revenue</b></td><td class="n"><b>₹41,30,150</b></td><td class="n"><b>₹55,66,775</b> (supplied; exact match)</td></tr>
+<tr><td>COGS, measured AI (Free 30,000 × 5.46; Student 2,500 × 46.66; Pro 4,500 × 92.08 | 126.01; Teams 1,300 × 152.01)</td><td class="n">₹8,92,490</td><td class="n">₹10,45,175</td></tr>
+<tr><td><b>Gross profit · margin</b></td><td class="n"><b>₹32,37,660 · 78.4%</b></td><td class="n"><b>₹45,21,600 · 81.2%</b></td></tr>
+<tr><td>Difference in revenue</td><td class="n" colspan="2">₹14,36,625 (the cost of assuming blended ARPU)</td></tr>
+<tr><td>AI cost per month at M12 (earlier plan → measured Sonnet → Haiku)</td><td class="n" colspan="2">₹3,94,706 → ₹4,87,681 → ₹1,65,758 (Free 1,33,856 · Student 69,159 · Pro 2,20,862 · Teams 63,805 in the Sonnet case)</td></tr>
+</table>
+<p>Check: the earlier plan’s per-user COGS × M12 counts = ₹9,52,200, within 0.2% of the supplied M12 COGS ₹9,50,372.</p>
+<table>
+<tr><th>Year 1 (cumulative)</th><th class="n">Supplied (earlier AI cost)</th><th class="n">Recomputed: Sonnet measured</th><th class="n">Haiku evaluated</th></tr>
+<tr><td>Revenue (assumes blended ARPU)</td><td class="n">₹2,07,43,810</td><td class="n">₹2,07,43,810</td><td class="n">₹2,07,43,810</td></tr>
+<tr><td>Claude spend</td><td class="n">₹15,77,495</td><td class="n">₹19,49,084 (×1.235)</td><td class="n">₹6,62,476 (×0.420)</td></tr>
+<tr><td>Total COGS</td><td class="n">₹37,18,154</td><td class="n">₹40,89,743</td><td class="n">₹28,03,135</td></tr>
+<tr><td>Gross profit · margin</td><td class="n">₹1,70,25,656 · 82.1%</td><td class="n">₹1,66,54,067 · 80.3%</td><td class="n">₹1,79,40,675 · 86.5%</td></tr>
+</table>
+<p>Method: Year-1 Claude spend × (M12 AI cost under the new per-user costs ÷ M12 AI cost under the earlier per-user costs, same customer mix). Monthly user counts were not supplied, so this scaling is approximate. A ₹399 Year-1 revenue and GP cannot be computed without monthly Pro counts. Supplied M1 (₹15,724 revenue, ₹11,153 GP, 70.9%) and M6 (₹8,69,703, ₹6,99,970, 80.5%) were not re-simulated because their customer mix was not supplied. Year-1 non-Claude COGS stays ₹21,40,659 (supplied total COGS − supplied Claude spend; infrastructure, gateway and other items).</p>
+
+<h2 id="ue">5. LTV, CAC and payback</h2>
+<table>
+<tr><th>Item</th><th class="n">Earlier model</th><th class="n">Recalculated (Sonnet measured)</th><th class="n">Haiku</th></tr>
+<tr><td>Pro gross profit per month</td><td class="n">₹314.93</td><td class="n">₹306.92</td><td class="n">₹339.32</td></tr>
+<tr><td>Simple LTV = GP ÷ 0.045</td><td class="n">₹6,998 (supplied ₹7,008)</td><td class="n">₹6,820</td><td class="n">₹7,540</td></tr>
+<tr><td>LTV : CAC at ₹1,521</td><td class="n">4.6× (supplied)</td><td class="n">4.48×</td><td class="n">4.96×</td></tr>
+<tr><td>Payback = CAC ÷ GP</td><td class="n">4.83 months</td><td class="n">4.96 months</td><td class="n">4.48 months</td></tr>
+<tr><td>Blended Pro (upside): GP · LTV · LTV:CAC · payback</td><td class="n">₹600.25 · ₹13,339 (supplied ₹13,349) · 8.8× · 2.5</td><td class="n">₹592.24 · ₹13,161 · 8.65× · 2.57</td><td class="n">₹624.64 · ₹13,881 · 9.1× · 2.4</td></tr>
+</table>
+<p><b>The ₹7,008 and ₹13,349 supplied values</b> are 0.14% and 0.08% above the simple formula on the earlier displayed numbers, consistent with unrounded internal inputs. The underlying model was not available, so the supplied values are shown, not replaced.</p>
+<p class="warn">CAC ₹1,521 is a single supplied number. Its components are unknown: acquisition spend included, paying customers attributed, whether organic users are excluded, whether trial costs (₹35 per trialist) and founder-led effort are included. It is applied to Pro only. No CAC exists for Students, Blended, or Teams, so no LTV:CAC is shown for them. Student and Teams churn are also not supplied. All churn (4.5%) and CAC inputs are unvalidated planning assumptions.</p>
+
+<h2 id="trial">6. Trial: expected gross profit per trial started</h2>
+<p>Assumptions (all unvalidated): trial cost ₹35 per trialist (all trialists); conversion 35%; first two paid months ₹199; price after the offer ₹399; monthly churn 4.5% (survival 0.955 per month, starting after the first paid month); COGS ₹92.08 per paid month (measured AI + estimates); non-converters cost only the ₹35.</p>
+<table>
+<tr><th>Step</th><th class="n">Earlier COGS ₹84.07</th><th class="n">Measured ₹92.08</th><th class="n">Haiku ₹59.68</th></tr>
+<tr><td>GP months 1–2 (₹199 − COGS)</td><td class="n">114.93</td><td class="n">106.92</td><td class="n">139.32</td></tr>
+<tr><td>GP later months (₹399 − COGS)</td><td class="n">314.93</td><td class="n">306.92</td><td class="n">339.32</td></tr>
+<tr><td>Expected GP per converted = g₁(1 + 0.955) + g₂ × 0.955² ÷ 0.045</td><td class="n">6,607.44</td><td class="n">6,429.43</td><td class="n">7,149.40</td></tr>
+<tr><td><b>Per trial started = 0.35 × converted − 35</b></td><td class="n"><b>2,277.61</b></td><td class="n"><b>2,215.30</b></td><td class="n"><b>2,467.29</b></td></tr>
+</table>
+<p>The supplied ₹2,282 implies ₹6,620 per converted subscriber ((2,282 + 35) ÷ 0.35). It is within 0.2% of the earlier-COGS reconstruction (₹2,278), so a similar formula likely produced it, but the exact inputs are not available and the figure is <b>unverified and removed from the headline</b>. Conversion sensitivity (measured COGS): 10% → ₹608; 20% → ₹1,251; 35% → ₹2,215. These are modelled expectations, not guaranteed profit.</p>
+
+<h2 id="seat">7. What is a Teams seat?</h2>
+<p><b>Repository check:</b> there is no organisation, coach/client link, role, seat, plan or billing implementation. Teams is <b>Planned</b>, and the definition below is a proposal to validate with pilots.</p>
+<table>
+<tr><th>Question</th><th>Proposed answer</th></tr>
+<tr><td>What is one billable seat?</td><td>One client account managed by an organisation and licensed under it. Price ₹1,605.50 per seat per month.</td></tr>
+<tr><td>Who pays?</td><td>The organisation (coach or practice), on one invoice. The client does not pay for a managed seat.</td></tr>
+<tr><td>What does a seat include?</td><td>The client’s RootTrace account with permission-based sharing to the organisation, structured experiment history and evidence records. Exact feature set: to define.</td></tr>
+<tr><td>Coach and admin accounts?</td><td>Included with the organisation; not billed as client seats and <b>not counted in the 1,300 target</b>. Whether any professional account is separately billable is open.</td></tr>
+<tr><td>Unused seats; adding and removing</td><td><span class="warn">Open founder decision.</span> Starting proposal for pilots: add any time, remove effective at the next monthly cycle, contracted seats are billed.</td></tr>
+<tr><td>Target</td><td>1,300 billable client seats at month 12; illustrative: 13 organisations × 100 seats or 26 × 50 (both = 1,300). Not signed deals. Pilot sizing in M7–9: 5–10 organisations, ≈100–200 seats.</td></tr>
+<tr><td>Prerequisites to build</td><td>Organisation and role model, client consent and revocation, access control, invoicing and payments, seat management, audit trail.</td></tr>
+</table>
+
+<h2 id="priv">8. Legal and privacy wording</h2>
+<p>Use exactly: “RootTrace includes working privacy-scrubbing functionality and is being designed around privacy-first principles. Formal legal review remains a pre-launch requirement.” Do not say “compliant”, “certified” or “non-compliant”.</p>
+<table>
+<tr><th>Pre-launch requirement</th><th>Status found in the repository</th></tr>
+<tr><td>Clear user consent</td><td>Not audited here.</td></tr>
+<tr><td>Data minimisation, purpose limitation</td><td>Design intent: scrubbed summaries only, red-flag gate, no raw records to the AI. Not independently reviewed.</td></tr>
+<tr><td>Secure storage and transmission; access control</td><td>Per-user sessions and stores exist; not security-reviewed.</td></tr>
+<tr><td>User data export and deletion</td><td>Export: <b>built</b> (<code>/export/account</code>). Deletion: <b>not found; planned</b>.</td></tr>
+<tr><td>Limited retention of sensitive records</td><td>Not found as a policy or job; planned.</td></tr>
+<tr><td>No health content in application logs</td><td>No log statements in the AI, integrations or privacy code. Server access logs and AWS logging not reviewed.</td></tr>
+<tr><td>Wellness vs diagnosis separation</td><td>Working: medical-request and red-flag gates; no diagnoses, medicines or doses.</td></tr>
+<tr><td>Data location</td><td>Model processing is in <b>Australia</b> (AU inference profile from Sydney). Scrubbed summaries leave India. Ask counsel about cross-border handling under DPDP and about the guardrail’s PII handling.</td></tr>
+</table>
+<p>DPDP Rules, 2025 notified 13 Nov 2025; phased commencement (main obligations reported from 13 May 2027). Confirm with counsel.</p>
+<p><b>What “working” does not mean:</b> citation checks do not guarantee every claim or medical statement is correct; privacy scrubbing does not establish legal compliance; working workflows do not establish clinical effectiveness or causation.</p>
+
+<h2 id="open">9. Unresolved founder decisions</h2>
+<ol>
+<li><b>Model:</b> stay on Sonnet 4.6 (₹49.08 per Pro month, measured) or evaluate Haiku 4.5 (₹16.68; quality, citation-drop rate and guardrail behaviour untested).</li>
+<li><b>Definition of a “call” and usage caps:</b> 55 Bedrock requests ≈ 18 Asks. Confirm, and decide caps for Free, Student and Pro.</li>
+<li><b>AWS invoice reconciliation:</b> confirm the AU list prices and Guardrails charges; add usage logging (<code>usage</code>, model id, no content).</li>
+<li><b>Caching refactor:</b> decide whether to restructure prompts to a stable ≥1,024-token prefix (needs ≥66% hits to reach ₹41.07).</li>
+<li><b>Blended ARPU ₹718.25:</b> define the revenue source or drop it. Until then plan on ₹399.</li>
+<li><b>CAC:</b> composition of ₹1,521; CAC for Students and Teams; churn for each plan.</li>
+<li><b>Trial offer:</b> price after the offer, conversion target, churn timing, what the ₹35 includes.</li>
+<li><b>Teams seat:</b> unused-seat billing, add/remove rules, whether coaches pay for their own accounts, and who owns the data on exit.</li>
+<li><b>Infrastructure and gateway costs:</b> replace estimates (₹1 / ₹15 / ₹30; ₹4 / ₹13) and the Teams / blended COGS breakdown with observed values.</li>
+<li><b>Ask:</b> no funding amount is confirmed. The deck asks for design partners (100–150 pilot users; 5–10 coaches or practices; mentors; cloud credits and guidance). Add amount, runway, use of funds, milestones and terms if raising.</li>
+<li><b>Legal review:</b> consent, retention, deletion, cross-border processing, health-data handling.</li>
+<li><b>Independent validation</b> of citation checks and privacy scrubbing with defined acceptance criteria.</li>
+</ol>
+
+<h2 id="src">10. Sources</h2>
+<h3>Market facts (slide 3)</h3>
+<table>
+<tr><th>Statistic</th><th>Source, date, sample, meaning</th></tr>
+<tr><td>28.9M smartwatches shipped in India in 2025 (−17.6%); 114.2M wearables (−4.0%)</td><td>IDC India Monthly Wearable Device Tracker; press release 2 Mar 2026 (<a href="https://www.idc.com/resource-center/press-releases/india-wearables-market-fy2025/">idc.com</a>). Shipments, not active users.</td></tr>
+<tr><td>90% use health apps or wearables</td><td>PwC Voice of the Consumer 2026, India (<a href="https://www.pwc.in/assets/pdfs/voice-of-the-consumer-2026-india-perspective.pdf">pwc.in</a>); n=1,005, fieldwork Feb–Mar 2026 (as reported; check the PDF).</td></tr>
+<tr><td>~70% use digital health tools</td><td>BCG, Sept 2025, via <a href="https://www.tribuneindia.com/news/business/indians-lead-in-digital-health-adoption-with-70-using-tech-tools-bcg">Tribune India</a>; 9,350 people, 19 countries. A broader definition than wearables alone; do not merge with PwC’s figure.</td></tr>
+</table>
+<h3>Competitors (retrieved 2 Dec 2026; pages undated)</h3>
+<table>
+<tr><th>Product</th><th>Finding</th></tr>
+<tr><td><a href="https://www.apple.com/in/health/">Apple Health (India)</a></td><td>Charts and trend analysis, mood factors, Vitals (“wellness purposes only”). No user-defined experiments or correlation tool found.</td></tr>
+<tr><td>Bearable: <a href="https://bearable.app/support/howto/how-to-find-correlations/">correlations</a>, <a href="https://bearable.app/pricing">pricing</a></td><td>Factor vs non-factor days (≥3 each, ~30-day window). Free Comparison Graph; premium Factor Effect reports. $6.99/month or $34.99/year. No experiment or success-criteria feature found.</td></tr>
+<tr><td>Guava: <a href="https://guavahealth.com/symptom-tracker">symptom tracker</a>, <a href="https://guavahealth.com/faq">FAQ</a></td><td>“Compares days with and without each factor”, significance shown; free self-run correlations, Premium automatic. No experiment feature found. Premium price not retrieved.</td></tr>
+</table>
+<p>“Not found” means not found on these pages, not a claim of absence.</p>
+<h3>Pricing and regulation</h3>
+<ul>
+<li>Supplied AWS Bedrock AU list-price card, 9 Nov 2026 (Sonnet 4.6: $3.30 / $16.50, cache write $4.125 / $6.60, read $0.33, batch $1.65 / $8.25; Haiku 4.5: $1.10 / $5.50, $1.375 / $2.20, $0.11, $0.55 / $2.75). Not independently re-verified; reconcile with the invoice.</li>
+<li><a href="https://platform.claude.com/docs/en/about-claude/pricing">Anthropic pricing docs</a>: global Sonnet 4.6 $3 / $15; Bedrock and Vertex regional endpoints have their own pricing, with a 10% premium over global for Sonnet 4.5 and later.</li>
+<li>Bedrock model card for Sonnet 4.6 (prompt caching: 1,024-token minimum, up to four checkpoints, 5-minute and 1-hour TTL), as supplied. Batch inference does not support caching.</li>
+<li>India DPDP Rules, 2025: <a href="https://static.pib.gov.in/WriteReadData/specificdocs/documents/2025/nov/doc20251117695301.pdf">PIB</a>, <a href="https://www.scconline.com/blog/post/2025/12/26/digital-personal-data-protection-rules-2025-key-highlights/">SCC Online</a>.</li>
+</ul>
+
+<h2>Files</h2>
+<ul>
+<li><code>evidence/bench.py</code>: the synthetic benchmark (reads <code>.env</code>; prints no secrets).</li>
+<li><code>evidence/usage_sonnet.json</code>, <code>usage_haiku.json</code>: per-call token usage (no content).</li>
+<li><code>evidence/cost_model.py</code>, <code>model_output.json</code>: every number on slides 12–16.</li>
+</ul>
+</main>
+</body>
+</html>

@@ -28,7 +28,7 @@ const GUIDE = {
   import: {
     label: 'Import your data',
     title: 'Import your health data first.',
-    description: 'Choose an Apple Health export to add readings to your account. You can also come back to Data & help whenever your export is ready.',
+    description: 'Upload an Apple Health, Health Connect, or CSV export — or connect Fitbit / Pixel Watch in Data & help whenever you’re ready.',
   },
   branching: {
     label: 'Understand branching',
@@ -109,11 +109,11 @@ export function OnboardingTour({
     setConnecting('apple');
     setDataFeedback(null);
     try {
-      const result = await api.importAppleHealth(file);
+      const result = await api.uploadHealthData(file, 'auto');
       await onDataChanged();
-      const message = result.records_used > 0 ? 'Apple Health export imported.'
-        : result.already_present > 0 ? 'These Apple Health readings are already in your account.'
-        : 'This export had no supported Apple Health readings.';
+      const message = result.records_used > 0 ? (result.import_reason || 'Health data imported.')
+        : result.already_present > 0 ? 'These health readings are already in your account.'
+        : 'This file had no supported health readings.';
       setDataFeedback({ error: false, message });
     } catch (err) {
       setDataFeedback({ error: true, message: err instanceof Error ? err.message : 'Could not import this export.' });
@@ -136,27 +136,83 @@ export function OnboardingTour({
   useLayoutEffect(() => {
     let target: Element | null = null;
     let frame = 0;
-    const measure = () => {
+    let settleFrame = 0;
+    let cancelled = false;
+    let resizeObs: ResizeObserver | null = null;
+    const clearActive = () => {
+      target?.removeAttribute('data-onboarding-active');
+    };
+    const readBox = (el: Element | null): DOMRect | null => {
+      if (!el) return null;
+      if (step === 'insights') {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const textBox = range.getBoundingClientRect();
+        if (textBox.width > 0 && textBox.height > 0) return textBox;
+      }
+      const box = el.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 ? box : null;
+    };
+    const measure = (): DOMRect | null => {
       const next = guided ? document.querySelector(`[data-onboarding-target="${step}"]`) : null;
       if (next !== target) {
+        clearActive();
+        resizeObs?.disconnect();
+        resizeObs = null;
         target = next;
-        target?.scrollIntoView({ block: 'center', inline: 'nearest' });
+        if (target) {
+          target.setAttribute('data-onboarding-active', step);
+          target.scrollIntoView({ block: 'center', inline: 'nearest' });
+          if (typeof ResizeObserver !== 'undefined') {
+            resizeObs = new ResizeObserver(schedule);
+            resizeObs.observe(target);
+            if (target.parentElement) resizeObs.observe(target.parentElement);
+          }
+        }
       }
-      const box = target?.getBoundingClientRect();
-      setBounds(box && box.width && box.height ? box : null);
+      const box = readBox(target);
+      setBounds(box);
+      return box;
     };
     const schedule = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
+      frame = requestAnimationFrame(() => { measure(); });
     };
     const observer = new MutationObserver(schedule);
     observer.observe(document.querySelector('main') ?? document.body, { childList: true, subtree: true });
     window.addEventListener('resize', schedule);
     window.addEventListener('scroll', schedule, true);
-    measure();
+    document.fonts?.ready.then(() => { if (!cancelled) schedule(); });
+
+    // Track Framer Motion's 200ms PAGE_TRANSITION (y: 7 -> 0) until target stops moving.
+    const startedAt = performance.now();
+    let prevKey = '';
+    let stableFrames = 0;
+    const settle = () => {
+      if (cancelled) return;
+      const box = measure();
+      const key = box
+        ? `${Math.round(box.left * 2)},${Math.round(box.top * 2)},${Math.round(box.width * 2)},${Math.round(box.height * 2)}`
+        : '';
+      if (key && key === prevKey) {
+        stableFrames += 1;
+      } else {
+        prevKey = key;
+        stableFrames = 0;
+      }
+      if (performance.now() - startedAt < 500 && (stableFrames < 4 || performance.now() - startedAt < 260)) {
+        settleFrame = requestAnimationFrame(settle);
+      }
+    };
+    settle();
+
     return () => {
+      cancelled = true;
+      clearActive();
+      resizeObs?.disconnect();
       observer.disconnect();
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(settleFrame);
       window.removeEventListener('resize', schedule);
       window.removeEventListener('scroll', schedule, true);
     };
@@ -191,14 +247,61 @@ export function OnboardingTour({
     return () => window.removeEventListener('keydown', handleKey, true);
   }, [connecting, guided, onFinish, step]);
 
-  const padding = bounds && bounds.height > 80 ? 14 : 10;
-  const spot = guided && bounds ? {
-    left: Math.max(0, bounds.left - padding),
-    top: Math.max(0, bounds.top - padding),
-    right: Math.min(window.innerWidth, bounds.right + padding),
-    bottom: Math.min(window.innerHeight, bounds.bottom + padding),
-    radius: bounds.height <= 48 ? 999 : 24,
-  } : null;
+  const spot = guided && bounds ? (() => {
+    const cx = bounds.left + bounds.width / 2;
+    const cy = bounds.top + bounds.height / 2;
+    if (step === 'branching' || step === 'investigate') {
+      // Transparent cutout padded softly around the button so the button's own outline & glow shine cleanly.
+      const pad = 10;
+      const width = bounds.width + pad * 2;
+      const height = bounds.height + pad * 2;
+      return {
+        cx,
+        cy,
+        left: Math.max(0, cx - width / 2),
+        top: Math.max(0, cy - height / 2),
+        right: Math.min(window.innerWidth, cx + width / 2),
+        bottom: Math.min(window.innerHeight, cy + height / 2),
+        width,
+        height,
+        radius: 999,
+        centered: true,
+      };
+    }
+    if (step === 'insights') {
+      const width = bounds.width + 32;
+      const height = bounds.height + 16;
+      return {
+        cx,
+        cy,
+        left: Math.max(0, cx - width / 2),
+        top: Math.max(0, cy - height / 2),
+        right: Math.min(window.innerWidth, cx + width / 2),
+        bottom: Math.min(window.innerHeight, cy + height / 2),
+        width,
+        height,
+        radius: 16,
+        centered: true,
+      };
+    }
+    const padding = bounds.height > 80 ? 14 : 10;
+    const left = Math.max(0, bounds.left - padding);
+    const top = Math.max(0, bounds.top - padding);
+    const right = Math.min(window.innerWidth, bounds.right + padding);
+    const bottom = Math.min(window.innerHeight, bounds.bottom + padding);
+    return {
+      cx: (left + right) / 2,
+      cy: (top + bottom) / 2,
+      left,
+      top,
+      right,
+      bottom,
+      width: right - left,
+      height: bottom - top,
+      radius: bounds.height <= 48 ? 999 : 24,
+      centered: false,
+    };
+  })() : null;
   const nextLabel = step === 'import' && !hasData ? 'Do this later'
     : step === 'themes' ? 'Finish guided steps' : 'Next';
 
@@ -209,10 +312,25 @@ export function OnboardingTour({
         <div className="rt-tour-blocker" style={{ top: spot.top, left: 0, width: spot.left, height: spot.bottom - spot.top }} />
         <div className="rt-tour-blocker" style={{ top: spot.top, left: spot.right, right: 0, height: spot.bottom - spot.top }} />
         <div className="rt-tour-blocker" style={{ top: spot.bottom, right: 0, bottom: 0, left: 0 }} />
-        <div className="rt-tour-spotlight" key={step} style={{
-          left: spot.left, top: spot.top, width: spot.right - spot.left,
-          height: spot.bottom - spot.top, borderRadius: spot.radius,
-        }} />
+        <div
+          className="rt-tour-spotlight"
+          data-step={step}
+          key={step}
+          style={spot.centered ? {
+            left: spot.cx,
+            top: spot.cy,
+            width: spot.width,
+            height: spot.height,
+            transform: 'translate(-50%, -50%)',
+            borderRadius: spot.radius,
+          } : {
+            left: spot.left,
+            top: spot.top,
+            width: spot.width,
+            height: spot.height,
+            borderRadius: spot.radius,
+          }}
+        />
       </> : <div className="rt-tour-shade" style={{ inset: 0 }} />}
       <section
         ref={panel}
@@ -247,7 +365,7 @@ export function OnboardingTour({
         )}
         {step === 'import' && <button className="rt-tour-quiet" type="button" disabled={!spot}
           onClick={() => document.querySelector<HTMLInputElement>('[data-onboarding-target="import"] input')?.click()}>
-          <FileUp size={16} /> Choose an Apple Health export
+          <FileUp size={16} /> Choose a health data export
         </button>}
         {step === 'insights' && (
           <div className="rt-tour-preview">
@@ -277,14 +395,14 @@ export function OnboardingTour({
               <button type="button" className="rt-tour-data-action" disabled={connecting !== null}
                 onClick={() => appleFile.current?.click()}>
                 <FileUp size={18} />
-                <span><strong>Upload Apple Health</strong><small>Choose export.zip or export.xml</small></span>
+                <span><strong>Upload health export</strong><small>Apple Health, Health Connect, or CSV</small></span>
               </button>
               <button type="button" className="rt-tour-data-action" disabled={connecting !== null} onClick={connectGoogleHealth}>
                 <Watch size={18} />
                 <span><strong>Connect Google Health</strong><small>Sync Fitbit or Pixel Watch</small></span>
               </button>
             </div>
-            <input type="file" ref={appleFile} hidden accept=".zip,.xml" onChange={(event) => {
+            <input type="file" ref={appleFile} hidden accept=".zip,.xml,.csv" onChange={(event) => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = '';
               if (file) void importAppleExport(file);

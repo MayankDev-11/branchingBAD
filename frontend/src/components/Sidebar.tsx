@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Activity,
   ChevronLeft,
   ChevronRight,
   FlaskConical,
@@ -56,7 +57,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     navigate('/', { replace: true });
   };
 
-  const navItems: Array<{ id: NavView; label: string; icon: React.ReactNode; badge?: number }> = [
+  const navItems: Array<{ id: NavView; label: string; icon: React.ReactNode; badge?: number; liveDot?: boolean }> = [
     { id: 'dashboard', label: 'Dashboard', icon: <LayoutGrid className="w-4 h-4" /> },
     {
       id: 'investigations',
@@ -67,6 +68,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'insights', label: 'Insights', icon: <LineChart className="w-4 h-4" /> },
     { id: 'history', label: 'History', icon: <History className="w-4 h-4" /> },
     { id: 'profile', label: 'Profile', icon: <User className="w-4 h-4" /> },
+    { id: 'observability', label: 'Observability', icon: <Activity className="w-4 h-4" />, liveDot: true },
   ];
 
   return (
@@ -170,6 +172,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       {item.badge}
                     </span>
                   )}
+                  {item.liveDot && (
+                    <span
+                      aria-hidden="true"
+                      className={
+                        collapsed
+                          ? 'absolute top-2 right-2 flex h-2 w-2'
+                          : 'relative flex h-2 w-2 shrink-0'
+                      }
+                    >
+                      <span
+                        className="animate-ping absolute inline-flex h-full w-full rounded-full opacity-60"
+                        style={{ backgroundColor: 'var(--sub-emerald)' }}
+                      />
+                      <span
+                        className="relative inline-flex rounded-full h-2 w-2"
+                        style={{ backgroundColor: 'var(--sub-emerald)' }}
+                      />
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -194,10 +215,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('connect')}
-              className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-[12.5px] text-t3 hover:text-t2 transition-colors"
+              title={!hasActiveData ? 'No health data connected yet — click to import or connect' : 'Data & help'}
+              className="relative flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-[12.5px] transition-colors"
+              style={{
+                backgroundColor: activeView === 'connect' ? 'var(--s2)' : !hasActiveData ? 'rgba(245, 158, 11, 0.08)' : 'transparent',
+                color: activeView === 'connect' ? 'var(--branch-open)' : !hasActiveData ? 'var(--t1)' : 'var(--t3)',
+                border: !hasActiveData && activeView !== 'connect' ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid transparent',
+              }}
             >
-              <HelpCircle className="w-4 h-4 shrink-0" />
-              {!collapsed && <span>Data &amp; help</span>}
+              <span className="flex items-center gap-2.5">
+                <HelpCircle className="w-4 h-4 shrink-0" style={!hasActiveData ? { color: 'var(--amb)' } : undefined} />
+                {!collapsed && <span>Data &amp; help</span>}
+              </span>
+              {!hasActiveData && (
+                <span
+                  aria-label="Action needed: connect health data"
+                  className={
+                    collapsed
+                      ? 'absolute top-1 right-1 inline-flex h-3.5 w-3.5 items-center justify-center rounded-full font-mono text-[9px] font-bold leading-none'
+                      : 'inline-flex h-4 w-4 items-center justify-center rounded-full font-mono text-[10px] font-bold leading-none shrink-0'
+                  }
+                  style={{ backgroundColor: 'var(--amb)', color: '#111827' }}
+                >
+                  !
+                </span>
+              )}
             </button>
           </div>
         </div>

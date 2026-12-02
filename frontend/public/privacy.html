@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy | RootTrace</title>
+  <meta name="description" content="How RootTrace collects, uses, shares, and protects account and health data.">
+  <style>
+    :root { color-scheme: light dark; color: #1c2823; background: #faf9f5; font: 100%/1.65 system-ui, sans-serif; }
+    body { margin: 0; padding: 1.5rem 1.25rem 3rem; }
+    header, main, footer { max-width: 46rem; margin-inline: auto; }
+    header, footer { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; align-items: baseline; }
+    header { border-bottom: 1px solid #8886; padding-bottom: 1rem; }
+    footer { border-top: 1px solid #8886; padding-top: 1rem; margin-top: 3rem; }
+    h1, h2 { line-height: 1.2; }
+    h1 { font-size: clamp(2rem, 7vw, 3rem); margin: 2rem 0 0.5rem; }
+    h2 { font-size: 1.35rem; margin: 2rem 0 0.5rem; }
+    a { color: #005f4c; text-underline-offset: 0.16em; overflow-wrap: anywhere; }
+    li { margin-block: 0.55rem; }
+    .brand { font-weight: 700; }
+    @media (prefers-color-scheme: dark) {
+      :root { color: #e8ede8; background: #151c19; }
+      a { color: #8cdbc0; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">RootTrace</a>
+    <a href="/terms.html">Terms of Service</a>
+  </header>
+  <main>
+    <h1>Privacy Policy</h1>
+    <p>Effective <time datetime="2026-12-02">December 2, 2026</time></p>
+    <p>RootTrace is a personal wellness workspace operated by Parikshit Jangir. It helps you explore patterns in health and fitness records, track habits, and review personal experiments. This policy applies to the RootTrace website and its connected features.</p>
+
+    <h2>Information RootTrace collects</h2>
+    <ul>
+      <li><strong>Account and session information.</strong> We store your name, email address, account and session identifiers, and any data-source preference you choose. For email-and-password accounts, we store a password hash. We use a session cookie to keep you signed in.</li>
+      <li><strong>Health and workspace information.</strong> If you upload a supported Apple Health export, Android Health Connect export, or CSV, we process the file and store supported readings and source details, such as dates, units, and source labels. We also process questions, investigations, experiments, habits, check-ins, and other information you enter or create in your workspace.</li>
+      <li><strong>Voice, reminders, and support.</strong> We process recordings and resulting text when you use voice features. When you set up reminders, we process the delivery destination, schedule, habit details, and check-in responses. When you contact us, we receive the contact details and information in your message.</li>
+      <li><strong>Technical information.</strong> We use request and device information to run and protect the service, diagnose errors, and measure performance. Operational monitoring can record page or API paths, response status and timing, and pseudonymous session or device identifiers. The app can store a device identifier and preferences in your browser.</li>
+    </ul>
+
+    <h2>Google Sign-In</h2>
+    <p>When you choose to sign in with Google, RootTrace requests basic account information through the <code>openid</code>, <code>email</code>, and <code>profile</code> scopes. We use your verified email address to find or create your RootTrace account and your name to set up a new profile. The sign-in access token is used to retrieve this information during sign-in. RootTrace issues its own session afterward. Signing in grants access to basic profile information. Google Health requires a separate authorization.</p>
+
+    <h2>Google Health connection</h2>
+    <p>If you connect Fitbit or Pixel Watch through Google Health, RootTrace requests read-only permissions for sleep, activity and fitness, and health metrics and measurements. Depending on your permissions and available measurements, we import up to 90 days of sleep duration, steps, distance, active energy, exercise duration, heart rate, resting heart rate, and heart-rate variability. We store supported source records and observations in your account’s PostgreSQL workspace and use them for charts, trends, comparisons, and investigations. We store Google Health access and refresh tokens in encrypted form so you can sync again while connected.</p>
+    <p>If an enabled investigation or narration feature uses selected evidence or a summary derived from these readings, that information can be sent to the provider identified below to return that feature’s result. Google Health information, including derived and de-identified data, is subject to Google’s Limited Use rules. RootTrace will handle this data in accordance with the <a href="https://developers.google.com/health/policies/health-api-developer-user-data-policy">Google Health API Developer and User Data Policy</a>, including its Limited Use requirements, and the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>. This limits external transfers for product features to disclosed purposes with your consent.</p>
+
+    <h2>How we use and share information</h2>
+    <p>We use information to authenticate you, store and present your workspace, provide the features you choose, answer support requests, keep the service working, and meet legal obligations. We do not sell your personal data or use Google data for advertising, credit decisions, or lending.</p>
+    <ul>
+      <li><strong>Hosting and storage.</strong> Cloud infrastructure providers process information to serve RootTrace and store its database. These can include Amazon Web Services for application hosting and Neon for managed PostgreSQL, depending on the deployed configuration.</li>
+      <li><strong>AI assistance and translation.</strong> Amazon Bedrock can receive questions after redaction and selected evidence, summaries, or investigation context to generate answers and drafts. When configured, Google Gemini can process prepared synthetic demo evidence or redacted text for translation. Redaction removes detected identifiers and can miss information you enter. Where available, <em>What the AI saw</em> shows what RootTrace sent for an answer.</li>
+      <li><strong>Voice and report narration.</strong> ElevenLabs receives the audio you submit for transcription or the text used to generate voice playback and report narration. Audio can contain anything audible in your recording. RootTrace can cache generated report audio.</li>
+      <li><strong>Habit reminders.</strong> If you enable delivery, the configured n8n workflow and messaging service, such as Telegram, receive information needed to deliver reminders and receive check-ins. That can include your linked destination, the habit name and target, timing, and message details.</li>
+      <li><strong>Security and legal requirements.</strong> We may disclose information needed to investigate abuse, protect the service, or comply with applicable law. We apply Google’s additional restrictions to any information obtained through Google APIs.</li>
+    </ul>
+    <p>Providers may process data in countries other than where you live. Their processing and retention depend on the service and configuration used.</p>
+
+    <h2>Storage, retention, and your choices</h2>
+    <p>We use signed-in access controls and separate account workspaces for health records. We retain account and workspace information to provide the service while your account is active or as needed to handle requests and comply with applicable law. Removing data from your workspace does not immediately clear backups, cached narration, or provider records. Contact us if you want to request deletion beyond the data you can remove in the app.</p>
+    <ul>
+      <li><strong>Download your data.</strong> Use <em>Download my data</em> in RootTrace to export available account and workspace records.</li>
+      <li><strong>Disconnect Google Health.</strong> Choose <em>Disconnect</em> in the Google Health card. RootTrace removes its stored tokens and requests revocation from Google. Choose the option to also delete imported Google Health readings if you want them removed from RootTrace. You can also revoke access in your <a href="https://myaccount.google.com/connections">Google Account connections</a>. Deleting imported copies in RootTrace does not delete your original records at Google.</li>
+      <li><strong>Delete health and workspace data.</strong> The <em>Delete all my health data</em> control in the signed-in Privacy view clears imported readings and associated workspace data from active storage. Your RootTrace login remains available.</li>
+      <li><strong>Request account deletion or exercise your rights.</strong> Email the address below to request account deletion, correction, access, or other privacy rights that apply to you. Use your account email so we can verify the request. We will handle verified requests under applicable law.</li>
+    </ul>
+
+    <h2>Updates and contact</h2>
+    <p>We will post updates on this page. If we change how we use Google data, we will notify affected users and request renewed consent before using Google data for the new purpose.</p>
+    <p>For privacy questions or requests, contact Parikshit Jangir at <a href="mailto:parikshitj.1505@gmail.com">parikshitj.1505@gmail.com</a>.</p>
+  </main>
+  <footer>
+    <a href="/">RootTrace home</a>
+    <a href="/terms.html">Terms of Service</a>
+  </footer>
+</body>
+</html>

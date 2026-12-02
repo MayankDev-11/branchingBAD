@@ -6,7 +6,7 @@ RootTrace turns wearable and phone health logs into honest, testable experiments
 > **This is a hackathon demo (wHACKiest 2026), not a finished product.**
 > - **All health data in the demo is made up.** It is generated from a fixed random seed (`seed=42`) for one demo user over 90 days (25 Aug – 22 Nov 2026). No real person's data is in this repo.
 > - Device names such as "iPhone 15 Pro" and file names such as `apple_health_export.xml` are part of the generated story.
-> - It runs on your own computer only. There is one demo login and no cloud hosting.
+> - Run it locally for development, or use the Caddy and systemd configurations in [deploy/](deploy/) for the hosted demo.
 > - **Not medical advice.** RootTrace never diagnoses or suggests medicines. It shows personal patterns to test.
 
 ---
@@ -161,7 +161,7 @@ flowchart LR
     Q --> DB[(PostgreSQL<br/>9 tables + triggers)]
     Q --> AN[Analysis in pandas<br/>baselines · PELT change points<br/>pattern finder · experiments]
     AN --> DB
-    API -. planned .-> AI[AI layer<br/>Claude Haiku 4.5 on Bedrock, Mumbai<br/>scrubbed summaries + citation check]
+    API -. planned .-> AI[AI layer<br/>Claude Sonnet 4.6 on Bedrock, Sydney (ap-southeast-2)<br/>scrubbed summaries + citation check]
 ```
 
 | Layer | Tech |
@@ -169,7 +169,7 @@ flowchart LR
 | Frontend | React 18, Vite, TypeScript, `@xyflow/react` (graph), Tailwind, Framer Motion, `lucide-react` |
 | Backend | FastAPI, PostgreSQL via psycopg2, pandas, `ruptures` (PELT), `defusedxml` (Apple Health parsing), `argon2-cffi` |
 | Database | PostgreSQL: 9 health tables (`source_records`, `observations`, `notes`, `change_events`, `branches`, `hypotheses`, `experiments`, `evidence`, `knowledge`). Triggers block edits to raw records and to locked experiment rules. |
-| AI (planned) | Claude Haiku 4.5 on Amazon Bedrock (`ap-south-1`) with 6 read-only tools, Presidio scrubbing, Bedrock Guardrails |
+| AI | Claude Sonnet 4.6 on Amazon Bedrock (`ap-southeast-2`, profile `au.anthropic.claude-sonnet-4-6`) with 6 read-only tools, Presidio scrubbing, Bedrock Guardrails |
 | Voice (planned) | ElevenLabs text-to-speech |
 
 **Analysis, in short:**
