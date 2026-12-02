@@ -417,10 +417,10 @@ Backend tests mock Bedrock, Gemini, ElevenLabs and n8n, so they never call paid 
 
 ### Repository Snapshot
 - **Category Profile:** Web Application + Developer Tool & Automation + AI / Machine Learning
-- **Analyzed Footprint:** 207 tracked files across 8 top-level modules
-- **Languages:** Python (101), TypeScript (React) (30), TypeScript (19), JavaScript (2), SQL (1)
+- **Analyzed Footprint:** 208 tracked files across 8 top-level modules
+- **Languages:** Python (101), TypeScript (React) (31), TypeScript (19), JavaScript (2), SQL (1)
 - **API Surface:** 35 discovered HTTP endpoints
-- **Schema & Safeguards:** 23 tables, 9 database triggers
+- **Schema & Safeguards:** 25 tables, 9 database triggers
 - **AI & Voice Models:** `gemini-3.5-flash-lite`, `scribe_v3`, `eleven_v4_turbo`, `eleven_multilingual_v2`
 - **Verification & Guardrails:** Citation provenance verifier (drops uncited AI claims); Safety red-flag bypass gate; LLM guardrails; Statistical PELT change-point detection; PII scrubbing before external AI calls
 - **Automated Tests:** 33 test files
