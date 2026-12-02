@@ -1,3 +1,4 @@
+import os
 import re
 import secrets
 from typing import Tuple
@@ -29,10 +30,15 @@ except ImportError:
 
 
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+GOOGLE_VERIFIED_SESSION_PREFIX = "google."
 
 
 def normalize_email(email: str) -> str:
     return email.strip().lower()
+
+
+def configured_admin_emails() -> set[str]:
+    return {normalize_email(email) for email in os.getenv("ROOTTRACE_ADMIN_EMAILS", "").split(",") if email.strip()}
 
 
 def validate_email(email: str) -> bool:

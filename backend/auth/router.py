@@ -12,6 +12,8 @@ from .database import get_connection, utc_now_iso
 from .dependencies import SESSION_COOKIE_NAME, CurrentUser, get_current_user
 from .rate_limit import login_rate_limiter
 from .security import (
+    GOOGLE_VERIFIED_SESSION_PREFIX,
+    configured_admin_emails,
     generate_session_id,
     hash_password,
     normalize_email,
@@ -61,8 +63,10 @@ def _cookie_options() -> tuple[str, bool]:
     return samesite, secure
 
 
-def _issue_session_cookie(response: Response, user_id: str) -> str:
+def _issue_session_cookie(response: Response, user_id: str, *, google_verified: bool = False) -> str:
     session_id = generate_session_id()
+    if google_verified:
+        session_id = GOOGLE_VERIFIED_SESSION_PREFIX + session_id
     now = datetime.now(timezone.utc)
     expires_at = (now + timedelta(seconds=SESSION_MAX_AGE_SECONDS)).isoformat()
     with get_connection() as conn:
@@ -94,6 +98,7 @@ def register(payload: RegisterRequest, response: Response) -> AuthResponse:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Full name is required.")
     if not validate_email(email):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Please enter a valid email address.")
+    _require_password_account(email)
 
     ok, err_msg = validate_password_policy(payload.password)
     if not ok:
@@ -134,6 +139,7 @@ def register(payload: RegisterRequest, response: Response) -> AuthResponse:
 def login(payload: LoginRequest, request: Request, response: Response) -> AuthResponse:
     _set_no_store(response)
     email = normalize_email(payload.email)
+    _require_password_account(email)
     client_ip = request.client.host if request.client else "unknown"
 
     blocked, retry_after = login_rate_limiter.is_blocked(client_ip, email)
@@ -171,6 +177,14 @@ def login(payload: LoginRequest, request: Request, response: Response) -> AuthRe
             is_demo=bool(row["is_demo"]),
         )
     )
+
+
+def _require_password_account(email: str) -> None:
+    if email in configured_admin_emails():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Use Continue with Google for this email address.",
+        )
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

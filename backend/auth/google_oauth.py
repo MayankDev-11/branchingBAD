@@ -310,5 +310,5 @@ def google_auth_callback(
     )
     redirect = RedirectResponse(url=destination, status_code=status.HTTP_302_FOUND)
     _set_no_store(redirect)
-    _issue_session_cookie(redirect, user_id)
+    _issue_session_cookie(redirect, user_id, google_verified=True)
     return redirect

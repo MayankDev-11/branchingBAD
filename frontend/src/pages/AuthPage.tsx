@@ -47,7 +47,7 @@ export const AuthPage: React.FC = () => {
   const password = signingUp ? signUpPassword : signInPassword;
   const showPassword = signingUp ? showSignUpPw : showSignInPw;
   const showSignupDetails = signingUp && (signUpPassword.length > 0 || confirmPassword.length > 0);
-  const busy = submitting || demoLoading || googleLoading;
+  const busy = submitting || demoLoading;
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -118,14 +118,26 @@ export const AuthPage: React.FC = () => {
   };
 
   const handleGoogle = async () => {
-    if (busy) return;
+    if (busy || googleLoading) return;
     setError(null);
+    // Open during the click so the browser can treat the new tab as user-initiated.
+    const googleTab = window.open('', '_blank');
+    if (!googleTab) {
+      setError('Allow new tabs for Google sign-in, or continue with email and password.');
+      return;
+    }
+
     setGoogleLoading(true);
     try {
+      googleTab.opener = null;
       const authUrl = await startGoogleAuth(mode, signingUp ? dataSource || undefined : undefined);
-      window.location.assign(authUrl);
+      if (!googleTab.closed) googleTab.location.replace(authUrl);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to start Google sign-in.');
+      if (!googleTab.closed) {
+        googleTab.close();
+        setError(err instanceof Error ? err.message : 'Unable to start Google sign-in.');
+      }
+    } finally {
       setGoogleLoading(false);
     }
   };
@@ -238,7 +250,8 @@ export const AuthPage: React.FC = () => {
             type="button"
             className="rl-btn-ghost rt-auth-action"
             onClick={handleGoogle}
-            disabled={busy}
+            disabled={busy || googleLoading}
+            aria-label={googleLoading ? undefined : 'Continue with Google (opens in a new tab)'}
           >
             {googleLoading ? (
               <Loader2 size={16} className="animate-spin" aria-hidden="true" />
