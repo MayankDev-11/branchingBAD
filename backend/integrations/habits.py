@@ -1050,23 +1050,36 @@ def handle_habit_callback(body: N8nCallbackInput, response: Response) -> dict:
         requested_status = "done" if body.callback_data == notif["done_token"] else "skipped"
         source = f"n8n_{body.channel}"
 
-        inserted = conn.execute(
-            """
-            INSERT INTO workspace_habit_check_ins (
-                branch_id, date, user_id, status, source, evidence_record_id, logged_at
-            ) VALUES (%s, %s, %s, %s, %s, NULL, %s)
-            ON CONFLICT (branch_id, date) DO NOTHING RETURNING 1
-            """,
-            (
-                notif["branch_id"],
-                notif["scheduled_date"],
-                notif["user_id"],
-                requested_status,
-                source,
-                now_iso,
-            ),
+        existing = conn.execute(
+            "SELECT status FROM workspace_habit_check_ins WHERE branch_id = %s AND date = %s",
+            (notif["branch_id"], notif["scheduled_date"]),
         ).fetchone()
-        already_logged = not bool(inserted)
+        # The latest tap wins over an earlier manual or Telegram answer, the same as the website's
+        # own check-in route; a biometrically auto-verified day is never overwritten. Tapping the
+        # same button twice is a replay and changes nothing.
+        already_logged = existing is not None and existing["status"] in (requested_status, "auto_verified")
+        if not already_logged:
+            conn.execute(
+                """
+                INSERT INTO workspace_habit_check_ins (
+                    branch_id, date, user_id, status, source, evidence_record_id, logged_at
+                ) VALUES (%s, %s, %s, %s, %s, NULL, %s)
+                ON CONFLICT (branch_id, date) DO UPDATE SET
+                    status = excluded.status,
+                    source = excluded.source,
+                    evidence_record_id = NULL,
+                    logged_at = excluded.logged_at
+                WHERE workspace_habit_check_ins.status <> 'auto_verified'
+                """,
+                (
+                    notif["branch_id"],
+                    notif["scheduled_date"],
+                    notif["user_id"],
+                    requested_status,
+                    source,
+                    now_iso,
+                ),
+            )
 
         saved_ci = conn.execute(
             "SELECT status FROM workspace_habit_check_ins WHERE branch_id = %s AND date = %s",
