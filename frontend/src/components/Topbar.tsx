@@ -20,6 +20,7 @@ const VIEW_TITLES: Record<NavView, { title: string; subtitle: string }> = {
   insights: { title: 'INSIGHTS', subtitle: 'MULTI-SIGNAL CHARTS & PROVENANCE' },
   history: { title: 'HISTORY', subtitle: 'TIMELINE REPLAY · ARROW KEYS ← →' },
   profile: { title: 'PROFILE', subtitle: 'CONNECTED ACCOUNTS & THEMES' },
+  observability: { title: 'OBSERVABILITY', subtitle: 'LIVE TELEMETRY · RED METRICS · SSE STREAM' },
   privacy: { title: 'PRIVACY & SETTINGS', subtitle: 'DATA POLICY · PII GATE · FAQS' },
   connect: { title: 'DATA & HELP', subtitle: 'UPLOAD COVERAGE · SOURCES · GUIDES' },
 };
@@ -111,7 +112,7 @@ export const Topbar: React.FC<TopbarProps> = ({
           onClick={onOpenConnect}
           title={
             isDataConnected
-              ? 'Apple Health XML + Manual logs synced — click to manage or upload more'
+              ? 'Health data synced — click to manage sources or upload more'
               : 'Import Apple Health XML, Health Connect ZIP, CSV, or connect Google Health'
           }
           className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 h-8 rounded-lg text-[11.5px] sm:text-[12px] font-semibold transition-all hover:opacity-90 whitespace-nowrap shrink-0"
@@ -123,9 +124,9 @@ export const Topbar: React.FC<TopbarProps> = ({
                   color: 'var(--ok)',
                 }
               : {
-                  backgroundColor: 'var(--s1)',
-                  border: '1px solid var(--trunk)',
-                  color: 'var(--t1)',
+                  backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                  border: '1px solid rgba(245, 158, 11, 0.55)',
+                  color: 'var(--amb)',
                 }
           }
         >
@@ -140,7 +141,13 @@ export const Topbar: React.FC<TopbarProps> = ({
             </>
           ) : (
             <>
-              <PlugZap className="w-3.5 h-3.5 text-branchOpen" />
+              <span
+                aria-hidden="true"
+                className="relative inline-flex h-4 w-4 items-center justify-center rounded-full font-mono text-[10px] font-bold leading-none shrink-0"
+                style={{ backgroundColor: 'var(--amb)', color: '#111827' }}
+              >
+                !
+              </span>
               <span>Connect data</span>
             </>
           )}

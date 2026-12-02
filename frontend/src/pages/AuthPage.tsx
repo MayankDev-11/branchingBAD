@@ -2,12 +2,13 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
+import { getGoogleAuthErrorMessage, startGoogleAuth } from '../auth/googleAuth';
 import { RootTraceMark, RootTraceWordmark } from '../components/public/RootTraceMark';
 import '../styles/roottrace-public.css';
 
 type AuthMode = 'signin' | 'signup';
 
-const DATA_SOURCES = ['Apple Health', 'Fitbit', 'Garmin', 'Oura', 'Manual CSV'];
+const DATA_SOURCES = ['Apple Health', 'Health Connect', 'Fitbit / Pixel Watch', 'CSV'];
 
 export const AuthPage: React.FC = () => {
   const { user, login, register, loginDemo } = useAuth();
@@ -39,18 +40,20 @@ export const AuthPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
 
   const redirectTo = (location.state as { from?: string } | null)?.from || '/dashboard';
   const email = signingUp ? signUpEmail : signInEmail;
   const password = signingUp ? signUpPassword : signInPassword;
   const showPassword = signingUp ? showSignUpPw : showSignInPw;
   const showSignupDetails = signingUp && (signUpPassword.length > 0 || confirmPassword.length > 0);
-  const busy = submitting || demoLoading;
+  const busy = submitting || demoLoading || googleLoading;
 
   useEffect(() => {
     window.scrollTo(0, 0);
-    setError(null);
-  }, [mode]);
+    const oauthErr = getGoogleAuthErrorMessage(searchParams.get('auth_error'));
+    setError(oauthErr);
+  }, [mode, searchParams]);
 
   useEffect(() => {
     if (user && !busy) navigate(redirectTo, { replace: true });
@@ -111,6 +114,19 @@ export const AuthPage: React.FC = () => {
       setError(err instanceof Error ? err.message : 'Unable to start Judge Demo session.');
     } finally {
       setDemoLoading(false);
+    }
+  };
+
+  const handleGoogle = async () => {
+    if (busy) return;
+    setError(null);
+    setGoogleLoading(true);
+    try {
+      const authUrl = await startGoogleAuth(mode, signingUp ? dataSource || undefined : undefined);
+      window.location.assign(authUrl);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to start Google sign-in.');
+      setGoogleLoading(false);
     }
   };
 
@@ -218,6 +234,24 @@ export const AuthPage: React.FC = () => {
           </form>
 
           <div className="rt-auth-or" aria-hidden="true">or</div>
+          <button
+            type="button"
+            className="rl-btn-ghost rt-auth-action"
+            onClick={handleGoogle}
+            disabled={busy}
+          >
+            {googleLoading ? (
+              <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" />
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+              </svg>
+            )}
+            {googleLoading ? 'Connecting to Google…' : 'Continue with Google'}
+          </button>
           <button type="button" className="rl-btn-ghost rt-auth-action rt-auth-demo" onClick={handleDemo} disabled={busy}>
             {demoLoading && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
             {demoLoading ? 'Starting demo workspace…' : 'Explore Judge Demo'}

@@ -10,6 +10,7 @@ import { RecordModal } from './components/modal/RecordModal';
 import { NewBranchModal, type NewBranchPrefill } from './components/modal/NewBranchModal';
 import { InsightsView } from './components/InsightsView';
 import { HistoryReplayView } from './components/HistoryReplayView';
+import { ObservabilityView } from './observability/ObservabilityView';
 import { initialOnboardingStep, ONBOARDING_VIEWS, OnboardingTour, type OnboardingStep } from './components/OnboardingTour';
 import {
   ConnectDataView,
@@ -98,6 +99,12 @@ export const App: React.FC = () => {
 
   const [askResult, setAskResult] = useState<AskResponse | null>(null);
   const [askQuestion, setAskQuestion] = useState<string | null>(null);
+  const [askMeta, setAskMeta] = useState<{
+    mode?: 'direct_answer' | 'missing_data';
+    reason?: string;
+    suggestedQuestions?: string[];
+    pendingBranchInput?: CreateBranchInput | null;
+  } | null>(null);
   const [isAsking, setIsAsking] = useState(false);
 
   const [modalRecord, setModalRecord] = useState<RecordDetailResponse | null>(null);
@@ -296,6 +303,7 @@ export const App: React.FC = () => {
     );
     setIsAsking(true);
     setAskResult(null);
+    setAskMeta(null);
     setErrorMsg(null);
     setAskError(null);
     setAskQuestion(question);
@@ -321,7 +329,32 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(endGrowth);
   }, [growingBranchId]);
 
-  const handleCreateBranch = async (input: CreateBranchInput, onSaved: () => void, habitConfig?: HabitConfigInput) => {
+  const handleCreateBranch = async (
+    input: CreateBranchInput,
+    onSaved: () => void,
+    habitConfig?: HabitConfigInput,
+    skipPreflight = false,
+  ) => {
+    if (input.branch_type === 'investigation' && !skipPreflight && !USE_MOCK) {
+      const preflight = await api.preflightBranch(input.title, input.branch_type);
+      if ((preflight.mode === 'direct_answer' || preflight.mode === 'missing_data') && preflight.answer) {
+        onSaved();
+        setErrorMsg(null);
+        setAskError(null);
+        setAskQuestion(input.title);
+        setAskResult(preflight.answer);
+        setAskMeta({
+          mode: preflight.mode,
+          reason: preflight.reason,
+          suggestedQuestions: preflight.suggested_questions,
+          pendingBranchInput: input,
+        });
+        setActiveView((prev) =>
+          prev === 'dashboard' || prev === 'investigations' ? prev : 'dashboard'
+        );
+        return;
+      }
+    }
     const { branch, detail, draft_error } = await api.createBranch(input);
     let notice: string | null = null;
     if (habitConfig) {
@@ -360,6 +393,7 @@ export const App: React.FC = () => {
     setHypothesisFocus(null);
     setAskResult(null);
     setAskQuestion(null);
+    setAskMeta(null);
     setActiveView('investigations');
     void api.getBranchHistory().then(setWorkspaceHistory).catch(() => {
       setErrorMsg((previous) => previous ?? 'Branch saved. Refresh if it does not appear in History.');
@@ -637,6 +671,7 @@ export const App: React.FC = () => {
                           branch={selectedBranch}
                           askResult={askResult}
                           askQuestion={askQuestion}
+                          askMeta={askMeta}
                           rangeStart={graph?.range.start}
                           insightDays={insights?.days}
                           onClose={() => {
@@ -648,7 +683,19 @@ export const App: React.FC = () => {
                           onClearAsk={() => {
                             setAskResult(null);
                             setAskQuestion(null);
+                            setAskMeta(null);
                           }}
+                          onAskSuggestion={(q) => { void handleAskSubmit(q); }}
+                          onCreateBranchAnyway={
+                            askMeta?.pendingBranchInput
+                              ? () => {
+                                  const pending = askMeta.pendingBranchInput;
+                                  if (pending) {
+                                    void handleCreateBranch(pending, () => {}, undefined, true);
+                                  }
+                                }
+                              : undefined
+                          }
                           onOpenRecord={handleOpenRecord}
                           onOpenAskAudit={handleOpenAskAudit}
                           onLockExperiment={handleLockExperiment}
@@ -696,6 +743,10 @@ export const App: React.FC = () => {
                     onThemeChange={setTheme}
                     onGoConnect={() => setActiveView('connect')}
                   />
+                </div>
+              ) : activeView === 'observability' ? (
+                <div className="flex-1 min-w-0 h-full">
+                  <ObservabilityView />
                 </div>
               ) : activeView === 'connect' ? (
                 <div className="flex-1 min-w-0 h-full">

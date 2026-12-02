@@ -157,7 +157,7 @@ export const RecordModal: React.FC<RecordModalProps> = ({
         ) : (
           /* TAB 2: WHAT THE AI SAW */
           <div className="mt-5 space-y-4">
-            {audit.provider === 'Gemini' ? (
+            {audit.kind === 'gemini' ? (
               <>
                 <div>
                   <h4 className="text-sm font-semibold text-t1">Sent to Gemini</h4>
@@ -189,9 +189,9 @@ export const RecordModal: React.FC<RecordModalProps> = ({
                   </ul>
                 </div>
               </>
-            ) : audit.provider === 'Claude Haiku on Bedrock' ? (
+            ) : audit.kind === 'bedrock' ? (
               <div>
-                <h4 className="text-sm font-semibold text-t1">Sent to Claude Haiku on Bedrock</h4>
+                <h4 className="text-sm font-semibold text-t1">Sent to {audit.provider}</h4>
                 <p className="mt-1 text-[12px] leading-relaxed text-t2">
                   Bedrock received a locally scrubbed question and evidence summaries.
                 </p>
@@ -202,7 +202,7 @@ export const RecordModal: React.FC<RecordModalProps> = ({
                 {askContext?.red_flag
                   ? 'RootTrace stopped at the local safety check.'
                   : askContext?.hypotheses.length
-                  ? 'RootTrace computed this answer locally from demo records.'
+                  ? 'RootTrace computed this answer locally from tracked records.'
                   : 'Nothing has been sent to the AI yet. Submit an Ask question to inspect the request here.'}
               </p>
             ) : null}

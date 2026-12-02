@@ -27,6 +27,91 @@
   box-shadow: 0 0 0 3px var(--trunk-glow), 0 0 18px var(--trunk-glow);
   animation: rt-tour-spotlight-breathe 2s ease-in-out infinite;
 }
+/* For these 3 steps, the outline + glow live DIRECTLY on the target element itself
+   so there is never a separate floating ring or misalignment during transitions. */
+.rt-tour-spotlight[data-step="branching"]::after,
+.rt-tour-spotlight[data-step="insights"]::after,
+.rt-tour-spotlight[data-step="investigate"]::after {
+  display: none;
+}
+
+/* 1. Evidence Links button: thicken its own pill outline and glow subtly in the theme accent */
+[data-onboarding-active="branching"] {
+  --rt-spot-ring: color-mix(in srgb, var(--trunk) 70%, var(--branch-open));
+  --rt-spot-glow-tight: color-mix(in srgb, var(--trunk) 34%, transparent);
+  --rt-spot-glow-soft: color-mix(in srgb, var(--trunk) 52%, transparent);
+  --rt-spot-glow-peak: color-mix(in srgb, var(--trunk) 72%, transparent);
+  border-color: var(--rt-spot-ring) !important;
+  outline: 2px solid var(--rt-spot-ring);
+  outline-offset: -1px;
+  box-shadow: 0 0 0 2px var(--rt-spot-glow-tight), 0 0 16px var(--rt-spot-glow-soft);
+  animation: rt-tour-glow-breathe 2.2s ease-in-out infinite;
+}
+
+/* 2. Personal Health Insights & Evidence Charts heading: temporary glowing outline hugging the heading */
+[data-onboarding-active="insights"] {
+  --rt-spot-ring: color-mix(in srgb, var(--trunk) 72%, var(--branch-open));
+  --rt-spot-glow-tight: color-mix(in srgb, var(--trunk) 26%, transparent);
+  --rt-spot-glow-soft: color-mix(in srgb, var(--trunk) 44%, transparent);
+  --rt-spot-glow-peak: color-mix(in srgb, var(--trunk) 64%, transparent);
+  position: relative;
+  display: inline-block;
+}
+[data-onboarding-active="insights"]::after {
+  content: '';
+  position: absolute;
+  inset: -4px -12px -3px -12px;
+  border-radius: 12px;
+  border: 2px solid var(--rt-spot-ring);
+  box-shadow: 0 0 0 2px var(--rt-spot-glow-tight), 0 0 16px var(--rt-spot-glow-soft);
+  pointer-events: none;
+  animation: rt-tour-glow-breathe 2.4s ease-in-out infinite;
+}
+
+/* 3. + New Branch button: crisp contrasting outline fused directly onto the filled button with soft glow */
+[data-onboarding-active="investigate"] {
+  --rt-spot-ring: rgba(255, 255, 255, 0.96);
+  --rt-spot-glow-tight: rgba(255, 255, 255, 0.24);
+  --rt-spot-glow-soft: rgba(255, 255, 255, 0.48);
+  --rt-spot-glow-peak: rgba(255, 255, 255, 0.68);
+  outline: 2.5px solid var(--rt-spot-ring);
+  outline-offset: 0px;
+  box-shadow: 0 0 0 2px var(--rt-spot-glow-tight), 0 0 16px var(--rt-spot-glow-soft);
+  animation: rt-tour-glow-breathe 2.2s ease-in-out infinite;
+}
+
+:root[data-theme="warm-neuro"] [data-onboarding-active="investigate"] {
+  --rt-spot-ring: #fff9f0;
+  --rt-spot-glow-tight: rgba(255, 245, 232, 0.26);
+  --rt-spot-glow-soft: rgba(255, 240, 220, 0.50);
+  --rt-spot-glow-peak: rgba(255, 240, 220, 0.72);
+}
+:root[data-theme="lab-ivory"] [data-onboarding-active="branching"],
+:root[data-theme="lab-ivory"] [data-onboarding-active="insights"] {
+  --rt-spot-ring: var(--trunk);
+  --rt-spot-glow-tight: color-mix(in srgb, color-mix(in srgb, var(--trunk) 65%, #ffffff) 40%, transparent);
+  --rt-spot-glow-soft: color-mix(in srgb, color-mix(in srgb, var(--trunk) 55%, #ffffff) 62%, transparent);
+  --rt-spot-glow-peak: color-mix(in srgb, color-mix(in srgb, var(--trunk) 50%, #ffffff) 80%, transparent);
+}
+:root[data-theme="lab-ivory"] [data-onboarding-active="investigate"] {
+  --rt-spot-ring: #ffffff;
+  --rt-spot-glow-tight: rgba(255, 255, 255, 0.34);
+  --rt-spot-glow-soft: rgba(255, 255, 255, 0.60);
+  --rt-spot-glow-peak: rgba(255, 255, 255, 0.80);
+}
+:root[data-theme="ppt-light"] [data-onboarding-active="branching"],
+:root[data-theme="ppt-light"] [data-onboarding-active="insights"] {
+  --rt-spot-ring: var(--trunk);
+  --rt-spot-glow-tight: color-mix(in srgb, color-mix(in srgb, var(--trunk) 45%, #ffffff) 42%, transparent);
+  --rt-spot-glow-soft: color-mix(in srgb, color-mix(in srgb, var(--trunk) 40%, #ffffff) 64%, transparent);
+  --rt-spot-glow-peak: color-mix(in srgb, color-mix(in srgb, var(--trunk) 35%, #ffffff) 82%, transparent);
+}
+:root[data-theme="ppt-light"] [data-onboarding-active="investigate"] {
+  --rt-spot-ring: #fffdf8;
+  --rt-spot-glow-tight: rgba(255, 253, 248, 0.34);
+  --rt-spot-glow-soft: rgba(255, 253, 248, 0.62);
+  --rt-spot-glow-peak: rgba(255, 253, 248, 0.82);
+}
 .rt-tour-panel {
   position: relative;
   pointer-events: auto;
@@ -125,6 +210,10 @@
   0%, 100% { opacity: .7; }
   50% { opacity: 1; box-shadow: 0 0 0 5px var(--trunk-glow), 0 0 26px var(--trunk-glow); }
 }
+@keyframes rt-tour-glow-breathe {
+  0%, 100% { box-shadow: 0 0 0 2px var(--rt-spot-glow-tight), 0 0 15px var(--rt-spot-glow-soft); }
+  50% { box-shadow: 0 0 0 3.5px var(--rt-spot-glow-tight), 0 0 24px var(--rt-spot-glow-peak); }
+}
 @media (max-width: 600px) {
   .rt-tour { padding: 12px; justify-items: center; }
   .rt-tour-panel { max-height: calc(100dvh - 24px); }
@@ -133,5 +222,10 @@
   .rt-tour-data-actions { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .rt-tour-panel, .rt-tour-spotlight::after { animation: none; }
+  .rt-tour-panel,
+  .rt-tour-spotlight::after,
+  .rt-tour-spotlight[data-step]::after,
+  [data-onboarding-active="branching"],
+  [data-onboarding-active="insights"]::after,
+  [data-onboarding-active="investigate"] { animation: none; }
 }

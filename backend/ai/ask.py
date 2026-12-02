@@ -10,10 +10,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.ai.bedrock import new_bedrock_client
 from backend.ai.demo_questions import interpret_demo_question
+from backend.ai.direct_qa import build_direct_qa, build_missing_data_hypothesis, metric_coverage_map
 from backend.ai.evidence import TOOLS, UnknownBranch, collect_evidence, synthetic_hypotheses, user_gemini_evidence
 from backend.ai.gemini import select_ranks
-from backend.ai.knowledge_catalog import URINARY, URINARY_GUIDANCE, URINARY_LABEL, question_outcome
-from backend.data.store import store
+from backend.ai.knowledge_catalog import URINARY, URINARY_GUIDANCE, URINARY_LABEL, medical_request, question_outcome
+from backend.data.store import health_connection, store
 from backend.privacy.questions import is_red_flag, scrub_question
 
 SYSTEM = (
@@ -26,7 +27,10 @@ SYSTEM = (
     "Use submit_answer with empty hypotheses when the supplied evidence does not address the question. "
     "The server fills red_flag, dropped_claims, and sent_to_ai; submit false, 0, and an empty string."
 )
-SYSTEM_USER = SYSTEM.replace("synthetic RootTrace demo data", "their tracked RootTrace data")
+SYSTEM_USER = (
+    SYSTEM.replace("synthetic RootTrace demo data", "their tracked RootTrace data")
+    + " Prior knowledge entries provide background context only, never current evidence or citations."
+)
 NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
 EMPTY_SCHEMA = {"type": "object", "properties": {}, "additionalProperties": False}
 
@@ -103,6 +107,19 @@ def _new_client():
     return new_bedrock_client(read_timeout=35)
 
 
+def _missing_data_answer(question: str, user) -> Answer | None:
+    if user is None or getattr(user, "is_demo", False):
+        return None
+    with health_connection(user) as (conn, clock, _):
+        if not metric_coverage_map(conn, clock):
+            return None
+        _, _, missing = build_direct_qa(conn, clock, question)
+        if not missing:
+            return None
+        hyp = build_missing_data_hypothesis(missing, conn, clock)
+    return Answer(red_flag=False, hypotheses=[Hypothesis(**hyp)], dropped_claims=0, sent_to_ai="")
+
+
 def ask(question: str, branch_id: str | None, full_name: str = "", email: str = "", user=None) -> Answer:
     if is_red_flag(question):
         return Answer(red_flag=True, hypotheses=[], dropped_claims=0, sent_to_ai="")
@@ -110,6 +127,18 @@ def ask(question: str, branch_id: str | None, full_name: str = "", email: str = 
         return Answer(
             red_flag=False, hypotheses=[Hypothesis(rank=1, text=URINARY_LABEL, claims=[], test=URINARY_GUIDANCE)],
             dropped_claims=0, sent_to_ai="",
+        )
+    if medical_request(question):
+        return Answer(
+            red_flag=False,
+            hypotheses=[Hypothesis(
+                rank=1,
+                text="This question needs clinical advice",
+                claims=[],
+                test="RootTrace compares your tracked health patterns. Ask a healthcare professional about diagnoses, medicines, or dosages.",
+            )],
+            dropped_claims=0,
+            sent_to_ai="",
         )
     load_dotenv()
     provider = os.environ.get("ROOTTRACE_AI_PROVIDER", "bedrock").strip().lower()
@@ -121,6 +150,9 @@ def ask(question: str, branch_id: str | None, full_name: str = "", email: str = 
     clean = scrub_question(question, full_name, email)
     evidence, valid_ids = collect_evidence(branch_id, clean, user=user)
     if not evidence["branch_patterns"]:
+        missing_ans = _missing_data_answer(question, user)
+        if missing_ans is not None:
+            return missing_ans
         return Answer(red_flag=False, hypotheses=[], dropped_claims=0, sent_to_ai="")
 
     model_id = os.environ.get("BEDROCK_MODEL_ID")
@@ -185,7 +217,8 @@ def _ask_demo(question: str, branch_id: str | None, user=None) -> Answer:
     if user is not None and not getattr(user, "is_demo", False):
         intent, candidates, valid_ids = user_gemini_evidence(question, branch_id, user)
         if intent is None or not candidates:
-            return empty
+            missing_ans = _missing_data_answer(question, user)
+            return missing_ans if missing_ans is not None else empty
         if intent.kind == "patterns":
             topic = intent.topic.replace(" in the fictional demo", " in tracked logs")
             ranks, audit = select_ranks(topic, candidates)

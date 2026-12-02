@@ -7,12 +7,32 @@ type AuditHypothesis = {
 };
 
 type AskAudit =
-  | { provider: 'Gemini'; topic: string; hypotheses: AuditHypothesis[] }
-  | { provider: 'Claude Haiku on Bedrock'; question: string }
-  | { provider: null };
+  | { kind: 'gemini'; provider: 'Gemini'; topic: string; hypotheses: AuditHypothesis[] }
+  | { kind: 'bedrock'; provider: string; modelId: string; question: string }
+  | { kind: 'none'; provider: null };
+
+export function formatBedrockProvider(modelId: string): string {
+  const lower = modelId.toLowerCase();
+  const family = lower.includes('opus')
+    ? 'Opus'
+    : lower.includes('sonnet')
+      ? 'Sonnet'
+      : lower.includes('haiku')
+        ? 'Haiku'
+        : '';
+  const versionMatch = lower.match(/(?:opus|sonnet|haiku)-(\d+)(?:[-.](\d+))?/);
+  const version = versionMatch
+    ? versionMatch[2]
+      ? `${versionMatch[1]}.${versionMatch[2]}`
+      : versionMatch[1]
+    : '';
+  if (family && version) return `Claude ${family} ${version} on Bedrock`;
+  if (family) return `Claude ${family} on Bedrock`;
+  return 'Claude on Bedrock';
+}
 
 export function readAskAudit(raw: string): AskAudit {
-  if (!raw) return { provider: null };
+  if (!raw) return { kind: 'none', provider: null };
 
   try {
     // Bedrock records one request per line. Gemini sends a single request.
@@ -20,7 +40,9 @@ export function readAskAudit(raw: string): AskAudit {
     if (typeof firstRequest?.modelId === 'string') {
       const question = firstRequest.messages?.[0]?.content?.[0]?.text;
       return {
-        provider: 'Claude Haiku on Bedrock',
+        kind: 'bedrock',
+        provider: formatBedrockProvider(firstRequest.modelId),
+        modelId: firstRequest.modelId,
         question: typeof question === 'string' ? question : '',
       };
     }
@@ -42,11 +64,11 @@ export function readAskAudit(raw: string): AskAudit {
           );
           hypotheses.push({ rank: item.rank, text: item.text, claims });
         }
-        return { provider: 'Gemini', topic: evidence.topic, hypotheses };
+        return { kind: 'gemini', provider: 'Gemini', topic: evidence.topic, hypotheses };
       }
     }
   } catch {
     // Older responses may contain plain text. The exact request stays available.
   }
-  return { provider: null };
+  return { kind: 'none', provider: null };
 }

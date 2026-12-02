@@ -15,7 +15,6 @@ import {
   Calendar,
   CheckCircle2,
   FlaskConical,
-  Grid3X3,
   HelpCircle,
   Keyboard,
   Lock,
@@ -192,7 +191,7 @@ const buildMilestones = (d: HistoryData): HistoryMilestone[] => {
       dateLabel: longLabel(shift.date),
       tag: 'CHANGE EVENT DETECTED',
       tone: 'var(--change)',
-      title: `PELT alert: sleep dropped ${Math.abs(shift.delta_min)} min`,
+      title: `Shift detected: sleep dropped ${Math.abs(shift.delta_min)} min`,
       branchId: br1?.id,
       whyCreated: `Change detection found nights well below your ${hm(shift.before_median_min)} normal starting ${shortDate(
         shift.date
@@ -356,7 +355,6 @@ const HistoryReplayInner: React.FC<HistoryReplayViewProps> = ({
   }, [historyStart, historyEnd]);
   const [stepIdx, setStepIdx] = useState(0);
   const [autoPlay, setAutoPlay] = useState(false);
-  const [showGrid, setShowGrid] = useState(true);
   const flowContainerRef = useRef<HTMLDivElement | null>(null);
   const activeStepButton = useRef<HTMLButtonElement>(null);
 
@@ -964,19 +962,6 @@ const HistoryReplayInner: React.FC<HistoryReplayViewProps> = ({
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* Progressive Growing Graph Canvas */}
         <div ref={flowContainerRef} className="relative flex-1 min-w-0 h-full">
-          <button
-            type="button"
-            onClick={() => setShowGrid((v) => !v)}
-            className="absolute top-3 left-4 z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-mono text-[10px] font-medium"
-            style={{
-              backgroundColor: showGrid ? 'var(--s2)' : 'var(--s1)',
-              color: showGrid ? 'var(--branch-open)' : 'var(--t3)',
-              border: showGrid ? '1px solid var(--border-strong)' : '1px solid var(--border)',
-            }}
-          >
-            <Grid3X3 className="w-3 h-3" />
-            <span>Grid</span>
-          </button>
           <div
             className="pointer-events-none absolute inset-x-0 top-[44%] h-72 rounded-full blur-3xl"
             style={{ background: 'radial-gradient(ellipse at center, var(--ambient-glow), transparent 72%)' }}
@@ -998,14 +983,12 @@ const HistoryReplayInner: React.FC<HistoryReplayViewProps> = ({
             nodesConnectable={false}
             proOptions={{ hideAttribution: true }}
           >
-            {showGrid && (
-              <Background
-                variant={BackgroundVariant.Dots}
-                gap={26}
-                size={1.35}
-                color="var(--grid-dot)"
-              />
-            )}
+            <Background
+              variant={BackgroundVariant.Dots}
+              gap={26}
+              size={1.35}
+              color="var(--grid-dot)"
+            />
           </ReactFlow>
 
           <SmoothZoomControls containerRef={flowContainerRef} />

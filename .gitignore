@@ -37,3 +37,4 @@ dist/
 
 # Encryption key for stored sign-in tokens (Google Health); generated on first use
 data/secrets/
+.neon

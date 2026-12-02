@@ -6,7 +6,8 @@ from functools import lru_cache
 
 from backend.analysis.baselines import get_baseline
 from backend.ai.demo_questions import DemoQuestion, interpret_demo_question
-from backend.ai.knowledge_catalog import question_outcome
+from backend.ai.direct_qa import build_direct_qa, direct_qa_topic, extract_metrics, metric_coverage_map
+from backend.ai.knowledge_catalog import medical_request, question_outcome
 from backend.analysis.patterns import compare_periods, fmt, summarize_metric
 from backend.analysis.series import days, load_series
 from backend.analysis.state import refresh_state
@@ -15,14 +16,16 @@ from backend.data.db import connect, loads
 from backend.data.metrics import METRICS
 from backend.data.queries import build_branch
 from backend.data.store import health_connection, store
+from backend.privacy.questions import is_red_flag, scrub_question
 
 TOOLS = {
     "branch_patterns": "Ranked candidate hypotheses, exact claim text, citations and experiment proposals.",
-    "recent_summary": "Aggregate recent sleep, hydration and late screen time.",
-    "personal_baseline": "Personal sleep baseline.",
-    "period_comparison": "Compare the last two weeks of sleep.",
+    "recent_summary": "Aggregate recent readings for the user's tracked metrics.",
+    "personal_baseline": "Personal 30-day rolling baseline for the primary tracked metric.",
+    "period_comparison": "Compare the last two 7-day periods for the primary tracked metric.",
     "change_events": "Observed shifts in the tracked timeline.",
     "experiment_status": "Python-computed experiment status and adherence.",
+    "prior_knowledge": "Scrubbed notes from previously resolved branches and prior direct answers (context only, not current evidence).",
 }
 SAFE_TESTS = {
     "sleep_min": "Keep a consistent bedtime and log sleep and symptoms each morning.",
@@ -258,6 +261,12 @@ def _user_branch_hypotheses(
         _, hypotheses = _branch_hypotheses(conn, branch_id, clock, metric=metric)
         return hypotheses
 
+    direct_kind, direct_candidates, direct_missing = build_direct_qa(conn, clock, question)
+    if direct_candidates:
+        return _normalize_user_candidates(direct_candidates, metric=metric)
+    if direct_missing:
+        return []
+
     intent = interpret_demo_question(question, None, clock)
     if intent and intent.kind == "reading":
         reading = _user_reading(conn, intent, clock)
@@ -315,6 +324,12 @@ def user_gemini_evidence(question: str, branch_id: str | None, user) -> tuple[De
         if not branch_id.startswith("br_custom_") or workspace_branch(user.id, branch_id) is None:
             raise UnknownBranch(branch_id)
     with health_connection(user) as (conn, clock, _):
+        direct_kind, direct_candidates, direct_missing = build_direct_qa(conn, clock, question)
+        if direct_candidates and branch_id is None:
+            norm = _normalize_user_candidates(direct_candidates)
+            return DemoQuestion("reading", "user"), norm, _valid_record_ids(conn, clock, norm)
+        if direct_missing and branch_id is None:
+            return DemoQuestion("reading", "user"), [], set()
         intent = interpret_demo_question(question, None, clock)
         if intent is None:
             return None, [], set()
@@ -331,19 +346,52 @@ def user_gemini_evidence(question: str, branch_id: str | None, user) -> tuple[De
     return intent, candidates, valid
 
 
+def _prior_knowledge_for_user(user, question: str) -> list[dict]:
+    from backend.integrations.branches import _connect
+    from backend.integrations.knowledge_store import recent_knowledge_context
+
+    topic = direct_qa_topic(question)
+    try:
+        with closing(_connect()) as wconn:
+            raw = recent_knowledge_context(wconn, user.id, topic=topic, limit=5)
+    except Exception:
+        return []
+    out = []
+    full_name = getattr(user, "full_name", "") or ""
+    email = getattr(user, "email", "") or ""
+    for item in raw:
+        note = item.get("note", "")
+        title = item.get("title", "")
+        if medical_request(note) or is_red_flag(note) or medical_request(title) or is_red_flag(title):
+            continue
+        out.append({
+            "topic": item.get("topic"),
+            "date": item.get("date"),
+            "source": item.get("source"),
+            "prior_question": scrub_question(title[:200], full_name, email),
+            "note": scrub_question(note[:450], full_name, email),
+        })
+    return out
+
+
 def collect_evidence(branch_id: str | None, question: str, user=None) -> tuple[dict, set[str]]:
     if _is_real_user(user):
         with health_connection(user) as (conn, clock, _):
             hypotheses = _user_branch_hypotheses(conn, branch_id, clock, question, user)
+            coverage = metric_coverage_map(conn, clock)
+            mentioned = [m for m in extract_metrics(question) if coverage.get(m, 0) > 0]
+            top_tracked = [m for m in coverage if m not in mentioned]
+            summary_metrics = (mentioned + top_tracked)[:6] or ["sleep_min", "water_ml", "screen_late_min"]
+            primary_metric = summary_metrics[0]
             evidence = {
                 "branch_patterns": hypotheses,
                 "recent_summary": [
-                    summarize_metric(conn, metric, clock - days(6), clock)
-                    for metric in ("sleep_min", "water_ml", "screen_late_min")
+                    summarize_metric(conn, metric, clock - days(13), clock)
+                    for metric in summary_metrics
                 ],
-                "personal_baseline": get_baseline(conn, "sleep_min", clock + days(1), clock=clock),
+                "personal_baseline": get_baseline(conn, primary_metric, clock + days(1), clock=clock),
                 "period_comparison": compare_periods(
-                    conn, "sleep_min", (clock - days(13), clock - days(7)), (clock - days(6), clock)
+                    conn, primary_metric, (clock - days(13), clock - days(7)), (clock - days(6), clock)
                 ),
                 "change_events": [
                     {"metric": row["metric"], "date": row["date"], "delta": row["delta"],
@@ -355,6 +403,7 @@ def collect_evidence(branch_id: str | None, question: str, user=None) -> tuple[d
                     )
                 ],
                 "experiment_status": None,
+                "prior_knowledge": _prior_knowledge_for_user(user, question),
             }
             valid = _valid_record_ids(conn, clock, hypotheses)
         return evidence, valid
@@ -394,6 +443,7 @@ def collect_evidence(branch_id: str | None, question: str, user=None) -> tuple[d
                 key: experiment[key]
                 for key in ("status", "locked", "duration_days", "days_elapsed", "adherence_pct")
             } if experiment else None,
+            "prior_knowledge": [],
         }
         valid = _valid_record_ids(conn, clock, hypotheses)
     return evidence, valid

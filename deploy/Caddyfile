@@ -1,0 +1,17 @@
+www.roottrace.xyz {
+    redir https://roottrace.xyz{uri} permanent
+}
+
+roottrace.xyz {
+    @backend path /api/* /health /metrics
+    handle @backend {
+        reverse_proxy 127.0.0.1:8000
+    }
+
+    handle {
+        encode gzip zstd
+        root * /home/ubuntu/BranchingBAD/frontend/dist
+        try_files {path} /index.html
+        file_server
+    }
+}

@@ -45,10 +45,17 @@ interface InvestigationPanelProps {
   branch: BranchDetailResponse | null;
   askResult: AskResponse | null;
   askQuestion: string | null;
+  askMeta?: {
+    mode?: 'direct_answer' | 'missing_data';
+    reason?: string;
+    suggestedQuestions?: string[];
+  } | null;
   rangeStart?: string;
   insightDays?: InsightsDay[];
   onClose: () => void;
   onClearAsk: () => void;
+  onAskSuggestion?: (question: string) => void;
+  onCreateBranchAnyway?: () => void;
   onOpenRecord: (recordId: string, tab?: 'raw' | 'ai') => void;
   onOpenAskAudit?: () => void;
   onLockExperiment: (expId: string) => void;
@@ -661,10 +668,13 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
   branch,
   askResult,
   askQuestion,
+  askMeta,
   rangeStart,
   insightDays,
   onClose,
   onClearAsk,
+  onAskSuggestion,
+  onCreateBranchAnyway,
   onOpenRecord,
   onOpenAskAudit,
   onLockExperiment,
@@ -918,6 +928,33 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
             </div>
           )}
 
+          {askMeta?.reason && (
+            <div
+              className="rounded-xl px-3.5 py-2.5 flex items-start gap-2.5 text-[11.5px]"
+              style={{
+                backgroundColor:
+                  askMeta.mode === 'missing_data'
+                    ? 'rgba(245, 158, 11, 0.10)'
+                    : 'rgba(20, 184, 166, 0.10)',
+                border:
+                  askMeta.mode === 'missing_data'
+                    ? '1px solid rgba(245, 158, 11, 0.35)'
+                    : '1px solid rgba(20, 184, 166, 0.35)',
+                color: askMeta.mode === 'missing_data' ? 'var(--amb)' : 'var(--branch-open)',
+              }}
+            >
+              <Sparkles className="w-4 h-4 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-semibold">
+                  {askMeta.mode === 'missing_data'
+                    ? 'Answered directly — missing tracked signals'
+                    : 'Answered directly from your data — no extra branch created'}
+                </div>
+                <p className="mt-0.5 text-t2">{askMeta.reason}</p>
+              </div>
+            </div>
+          )}
+
           {hasEvidence ? (
             <div className="flex items-center justify-between gap-2">
               <div className="font-mono text-[9.5px] uppercase tracking-wider text-t3">{isDemo ? 'Answer from demo evidence' : 'Answer from your data'}</div>
@@ -939,8 +976,9 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
             <div className="rounded-xl border border-border p-4">
               <h3 className="text-sm font-semibold text-t1">{isDemo ? 'No matching demo evidence' : 'No matching readings yet'}</h3>
               <p className="mt-2 text-[12px] leading-relaxed text-t2">
-                Try asking “How much did I sleep last week?”, “What does water intake have to do with headaches?”,
-                or “What should I do next?” on a demo investigation.
+                {isDemo
+                  ? 'Try asking “How much did I sleep last week?”, “What does water intake have to do with headaches?”, or “What should I do next?” on a demo investigation.'
+                  : 'Try asking “What was my average HRV last month?”, “What was my highest step day?”, “Is my resting heart rate trending up or down?”, or “What health changes were detected?”.'}
               </p>
             </div>
           )}
@@ -958,6 +996,41 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
               onOpenRecord={(rid) => onOpenRecord(rid, 'raw')}
             />
           ))}
+
+          {askMeta?.suggestedQuestions && askMeta.suggestedQuestions.length > 0 && onAskSuggestion && (
+            <div className="rounded-xl p-3 space-y-2" style={{ backgroundColor: 'var(--s2)', border: '1px solid var(--border)' }}>
+              <div className="font-mono text-[9.5px] uppercase tracking-wider text-t3">
+                Questions your data can answer right now
+              </div>
+              <div className="flex flex-col gap-1.5">
+                {askMeta.suggestedQuestions.map((sq) => (
+                  <button
+                    key={sq}
+                    type="button"
+                    onClick={() => onAskSuggestion(sq)}
+                    className="text-left px-2.5 py-1.5 rounded-lg text-[11.5px] text-t1 hover:opacity-90 transition-opacity"
+                    style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--border-strong)' }}
+                  >
+                    {sq}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {onCreateBranchAnyway && (
+            <div className="pt-1 flex items-center justify-between gap-2">
+              <span className="text-[11px] text-t3">Want an ongoing experiment instead?</span>
+              <button
+                type="button"
+                onClick={onCreateBranchAnyway}
+                className="px-2.5 py-1 rounded-lg font-mono text-[10.5px] font-semibold text-branchOpen hover:opacity-90"
+                style={{ backgroundColor: 'var(--s2)', border: '1px solid var(--border-strong)' }}
+              >
+                Create Branch anyway →
+              </button>
+            </div>
+          )}
 
           {hasEvidence && (
             <p className="pt-2 font-mono text-[10px] text-t3 leading-relaxed">
@@ -1229,7 +1302,7 @@ export const InvestigationPanel: React.FC<InvestigationPanelProps> = ({
             <div>
               <div className="text-[11.5px] font-semibold text-change">Triggered by change event</div>
               <div className="text-[10.5px] text-t3 mt-0.5">
-                {branch.change_event.label} · detected by PELT
+                {branch.change_event.label} · Python analytics (PELT + MAD)
               </div>
             </div>
           </div>

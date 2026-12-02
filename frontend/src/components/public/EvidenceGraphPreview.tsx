@@ -80,7 +80,7 @@ const PREVIEW_NODES: PreviewNode[] = [
     x: 468,
     y: 214,
     timestamp: 'On request',
-    source: 'Claude Haiku 4.5 on Bedrock, read-only tools',
+    source: 'Claude on Bedrock, read-only tools',
     rule: 'Every claim must cite real record IDs, e.g. [sl_0071, hd_0071]',
     summary: 'Explains the verified counts in plain language; uncited claims are dropped.',
   },

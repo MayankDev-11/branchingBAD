@@ -1,5 +1,7 @@
 """Signed-in API routes for RootTrace AI and integrations."""
 
+from contextlib import closing
+from datetime import date
 import re
 from typing import Annotated
 
@@ -11,14 +13,23 @@ from starlette.background import BackgroundTask
 
 from backend.ai.ask import Answer, Hypothesis, ModelUnavailable, ask
 from backend.ai.demo_questions import MEDICAL, interpret_demo_question
+from backend.ai.direct_qa import (
+    build_direct_qa,
+    build_missing_data_hypothesis,
+    detect_direct_kind,
+    direct_qa_topic,
+    extract_metrics,
+    preflight_branch_question,
+)
 from backend.ai.evidence import UnknownBranch
 from backend.ai.gemini import GeminiUnavailable
-from backend.ai.knowledge_catalog import DEMO_OUTCOMES, TOPICS, URINARY, off_topic_question, question_outcome
+from backend.ai.knowledge_catalog import DEMO_OUTCOMES, TOPICS, URINARY, medical_request, off_topic_question, question_outcome
 from backend.auth.dependencies import CurrentUser, get_current_user
 from backend.data.store import health_connection, store
 from backend.integrations.account_export import build_account_export
 from backend.integrations.branch_evidence import workspace_hypotheses
-from backend.integrations.branches import _detail, workspace_branch
+from backend.integrations.branches import _connect as _workspace_connect, _detail, workspace_branch
+from backend.integrations.knowledge_store import remember_direct_answer
 from backend.integrations.weekly import AudioUnavailable, cached_audio, weekly_report
 from backend.privacy.questions import PrivacyUnavailable, is_red_flag
 
@@ -45,6 +56,28 @@ class AskRequest(BaseModel):
         return value.strip()
 
 
+def _persist_direct_qa_knowledge(user: CurrentUser, question: str, answer: Answer, clock: date) -> None:
+    """Save verified direct Q&A answers in workspace_knowledge so future Claude calls recall them."""
+    if user.is_demo or answer.red_flag or not answer.hypotheses:
+        return
+    if is_red_flag(question) or medical_request(question):
+        return
+    cited_hyps = [h for h in answer.hypotheses if h.claims]
+    if not cited_hyps:
+        return
+    top = cited_hyps[0]
+    note = f"{top.text}: {top.claims[0].text}".strip()
+    if not note:
+        return
+    topic = direct_qa_topic(question)
+    try:
+        with closing(_workspace_connect()) as wconn, wconn:
+            remember_direct_answer(wconn, user.id, question, note, clock.isoformat(), topic=topic)
+    except Exception:
+        # Never block returning an answer if knowledge persistence encounters a transient error.
+        pass
+
+
 @router.post("/ask", response_model=Answer)
 def ask_route(body: AskRequest, user: User, response: Response) -> Answer:
     response.headers["Cache-Control"] = "no-store"
@@ -69,10 +102,16 @@ def ask_route(body: AskRequest, user: User, response: Response) -> Answer:
             with health_connection(user) as (_, clock, _):
                 pass
         intent = interpret_demo_question(body.question, None if workspace else body.branch_id, clock)
-        if outcome == "untracked" and intent is None and not (
+        direct_metrics = extract_metrics(body.question)
+        direct_kind = detect_direct_kind(body.question, direct_metrics)
+        if outcome == "untracked" and intent is None and direct_kind is None and not direct_metrics and not (
             workspace and BRANCH_FOLLOW_UP.search(body.question)
         ):
-            raise HTTPException(422, "There is no matching outcome in the available logs. Try asking about tracked sleep, headaches, activity, or the evidence for a branch.")
+            raise HTTPException(422, "There is no matching outcome in the available logs. Try asking about tracked sleep, headaches, activity, HRV, resting HR, or the evidence for a branch.")
+        if not user.is_demo and not workspace and (direct_kind is not None or direct_metrics):
+            ans = ask(body.question, None, user.full_name, user.email, user=user)
+            _persist_direct_qa_knowledge(user, body.question, ans, clock)
+            return ans
         if workspace or (body.branch_id in (None, *DEMO_OUTCOMES.values()) and outcome not in DEMO_OUTCOMES):
             if (workspace and not MEDICAL.search(body.question.casefold())
                     and (intent and intent.kind == "next" or outcome == "untracked" and BRANCH_FOLLOW_UP.search(body.question))):
@@ -128,6 +167,69 @@ def _local_answer(factors: list[dict]) -> Answer:
         hypotheses=[Hypothesis(rank=item["rank"], text=item["label"], claims=item["claims"], test=item["test"][:500])
                     for item in factors[:3]],
     )
+
+
+class PreflightRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+    branch_type: str = Field(default="investigation", max_length=32)
+
+    @field_validator("question")
+    @classmethod
+    def reject_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Enter a question.")
+        return value.strip()
+
+
+@router.post("/branches/preflight")
+def branch_preflight_route(body: PreflightRequest, user: User, response: Response) -> dict:
+    """Check whether a question can be answered directly via Claude + Python before creating a branch."""
+    response.headers["Cache-Control"] = "no-store"
+    if body.branch_type != "investigation":
+        return {
+            "mode": "investigate",
+            "kind": "habit",
+            "reason": "Habit branches are created directly.",
+            "answer": None,
+            "available_metrics": [],
+            "suggested_questions": [],
+            "missing_metrics": [],
+        }
+
+    with health_connection(user) as (conn, clock, _):
+        result = preflight_branch_question(conn, clock, body.question)
+        mode = result["mode"]
+        if mode == "investigate":
+            return {**result, "answer": None}
+
+        if mode == "missing_data":
+            hyp = build_missing_data_hypothesis(result["missing_metrics"], conn, clock)
+            answer = Answer(red_flag=False, hypotheses=[Hypothesis(**hyp)], dropped_claims=0, sent_to_ai="")
+            return {**result, "answer": answer.model_dump()}
+
+        # mode == "direct_answer": try full Claude / Ask pipeline first, fall back to verified Python direct QA.
+        fallback_cands = []
+        if result["kind"] not in {"red_flag", "guidance"}:
+            _, fallback_cands, _ = build_direct_qa(conn, clock, body.question)
+
+    try:
+        answer = ask(body.question, None, user.full_name, user.email, user=user)
+        if answer.red_flag or answer.hypotheses:
+            _persist_direct_qa_knowledge(user, body.question, answer, clock)
+            return {**result, "answer": answer.model_dump()}
+    except Exception:
+        pass
+
+    if fallback_cands:
+        answer = Answer(
+            red_flag=False,
+            dropped_claims=0,
+            sent_to_ai="",
+            hypotheses=[Hypothesis.model_validate(item) for item in fallback_cands[:3]],
+        )
+        _persist_direct_qa_knowledge(user, body.question, answer, clock)
+        return {**result, "answer": answer.model_dump()}
+    return {**result, "mode": "investigate", "answer": None}
 
 
 @router.get("/report/weekly")
