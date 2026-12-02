@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -54,6 +54,10 @@ const WEEKDAY_PILLS: Array<{ id: HabitScheduleDay; label: string }> = [
   { id: 'sat', label: 'Sat' },
   { id: 'sun', label: 'Sun' },
 ];
+
+// How often an open panel quietly re-reads the habit, so a Done / Skip tapped in Telegram shows up
+// without a manual refresh.
+const HABIT_SYNC_INTERVAL_MS = 10_000;
 
 const UNIT_OPTIONS = ['minutes', 'sessions', 'steps', 'pages', 'ml', 'hours', 'reps', 'cups', 'km', 'cutoff'];
 
@@ -457,6 +461,53 @@ export const HabitPanel: React.FC<HabitPanelProps> = ({
     setEditOpen(false);
     loadHabit();
   }, [loadHabit]);
+
+  // Keep the latest response in a ref so the background sync can compare against it.
+  const dataRef = useRef<HabitDashboardResponse | null>(null);
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
+
+  // Background sync: re-read the habit every few seconds while the tab is visible, and as soon as the
+  // tab regains focus. Paused while a request or the edit form is open so it never overwrites them.
+  useEffect(() => {
+    if (loading || busyAction || editOpen) return undefined;
+    let cancelled = false;
+
+    const syncQuietly = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const res = await api.getHabit(branchId);
+        const before = dataRef.current;
+        if (cancelled || JSON.stringify(before) === JSON.stringify(res)) return;
+        setData(res);
+        if (before?.configured && res.configured) {
+          const previous = new Map(before.check_ins_14d.map((day) => [day.date, day.status]));
+          const changed = res.check_ins_14d.find(
+            (day) => previous.get(day.date) !== day.status && day.source?.startsWith('n8n_'),
+          );
+          if (changed) {
+            setFeedback({
+              tone: 'ok',
+              text: `${formatShortDate(changed.date)} marked ${changed.status.replace('_', ' ')} from Telegram.`,
+            });
+          }
+        }
+      } catch {
+        // Stay quiet: the Refresh button still reports errors, and the next tick retries.
+      }
+    };
+
+    const timer = window.setInterval(syncQuietly, HABIT_SYNC_INTERVAL_MS);
+    window.addEventListener('focus', syncQuietly);
+    document.addEventListener('visibilitychange', syncQuietly);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', syncQuietly);
+      document.removeEventListener('visibilitychange', syncQuietly);
+    };
+  }, [branchId, loading, busyAction, editOpen]);
 
   const handleSaveConfig = async (input: HabitConfigInput) => {
     const updated = await api.saveHabit(branchId, input);

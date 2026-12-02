@@ -186,11 +186,19 @@ export const App: React.FC = () => {
     setHabitConfigsMap(next);
   }, []);
 
+  // Only the newest load may write state. Without this, a slow load that started before an upload or a
+  // Google sync can finish after it and put the old "0 records" insights back, so the Connect data "!"
+  // never clears even though the data is connected.
+  const loadSeq = useRef(0);
   const loadInitialData = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    const isLatest = () => seq === loadSeq.current;
     try {
       setErrorMsg(null);
       // Insights and workspace history load on their own so the graph always renders.
-      const insightsRequest = api.getInsights().then(setInsights);
+      const insightsRequest = api.getInsights().then((ins) => {
+        if (isLatest()) setInsights(ins);
+      });
       const historyRequest = api.getBranchHistory().then(async (history) => {
         setWorkspaceHistory(history);
         const workspaceDetails = await Promise.allSettled(history.map(({ id }) => api.getBranch(id)));
@@ -202,6 +210,10 @@ export const App: React.FC = () => {
         }));
       });
       const g = await api.getGraph();
+      if (!isLatest()) {
+        await insightsRequest; // a newer load owns the screen; just let this one's insights settle
+        return;
+      }
       applyGraph(g);
       const branchIds = g.branches.map((b) => b.id);
       if (branchIds.length > 0) {
