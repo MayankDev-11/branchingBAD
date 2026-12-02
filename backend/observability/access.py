@@ -5,7 +5,7 @@ so it is never public. A request is allowed when any of these holds:
 
 1. It carries ``Authorization: Bearer <token>`` or ``X-Observability-Token``
    equal to ``ROOTTRACE_OBSERVABILITY_TOKEN`` (for Prometheus or scripts).
-2. It has a valid Google-verified session whose email is listed in
+2. It has a valid email-verified session whose email is listed in
    ``ROOTTRACE_ADMIN_EMAILS`` (comma separated, case-insensitive).
 3. ENV is development, neither variable is set, and the request comes from
    loopback without proxy headers. Production always requires credentials.
@@ -19,7 +19,7 @@ import os
 from fastapi import HTTPException, Request, status
 
 from backend.auth.dependencies import SESSION_COOKIE_NAME, get_current_user
-from backend.auth.security import GOOGLE_VERIFIED_SESSION_PREFIX, configured_admin_emails, normalize_email
+from backend.auth.security import EMAIL_VERIFIED_SESSION_PREFIXES, configured_admin_emails, normalize_email
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 _PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "forwarded")
@@ -47,7 +47,7 @@ def require_observability_access(request: Request) -> None:
 
     admins = configured_admin_emails()
     session_id = request.cookies.get(SESSION_COOKIE_NAME, "")
-    if session_id.startswith(GOOGLE_VERIFIED_SESSION_PREFIX):
+    if session_id.startswith(EMAIL_VERIFIED_SESSION_PREFIXES):
         try:
             user = get_current_user(session_id)
         except HTTPException:

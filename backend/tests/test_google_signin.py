@@ -98,7 +98,7 @@ def test_google_signin_new_user_and_existing_user_linking(monkeypatch):
         assert client.get("/api/auth/me").json()["user"]["id"] == user1["id"]
 
 
-def test_google_signin_preserves_existing_email_password_account(monkeypatch):
+def test_google_requires_explicit_link_for_new_password_account(monkeypatch):
     monkeypatch.setattr(google_oauth, "load_dotenv", lambda: None)
     _set_google_env(monkeypatch, configured=True)
     email = f"pwuser_{uuid.uuid4().hex[:8]}@example.test"
@@ -123,7 +123,17 @@ def test_google_signin_preserves_existing_email_password_account(monkeypatch):
 
         state = parse_qs(urlparse(client.get("/api/auth/google/start").json()["auth_url"]).query)["state"][0]
         cb = client.get(f"/api/auth/google/callback?code=ok&state={state}", follow_redirects=False)
-        assert cb.status_code == 302
+        assert "auth_error=link_required" in cb.headers["location"]
+        assert client.get("/api/auth/me").status_code == 401
+        assert client.get("/api/auth/google/start?mode=link").status_code == 401
+
+        assert client.post("/api/auth/login", json={"email": email, "password": password}).status_code == 200
+        assert client.get("/api/auth/methods").json() == {
+            "google_linked": False, "can_set_password": False, "has_password": True,
+        }
+        state = parse_qs(urlparse(client.get("/api/auth/google/start?mode=link").json()["auth_url"]).query)["state"][0]
+        cb = client.get(f"/api/auth/google/callback?code=ok&state={state}", follow_redirects=False)
+        assert cb.headers["location"].endswith("/dashboard?account_google=linked")
         assert client.get("/api/auth/me").json()["user"]["id"] == orig_id
 
         # Original email/password login still works untouched
@@ -131,6 +141,10 @@ def test_google_signin_preserves_existing_email_password_account(monkeypatch):
         login = client.post("/api/auth/login", json={"email": email, "password": password})
         assert login.status_code == 200
         assert login.json()["user"]["id"] == orig_id
+        client.cookies.clear()
+        state = parse_qs(urlparse(client.get("/api/auth/google/start").json()["auth_url"]).query)["state"][0]
+        client.get(f"/api/auth/google/callback?code=ok&state={state}", follow_redirects=False)
+        assert client.get("/api/auth/me").json()["user"]["id"] == orig_id
 
 
 def test_google_signin_rejects_unverified_email_and_cancel(monkeypatch):

@@ -21,13 +21,14 @@ from urllib.parse import urlencode
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, Cookie, HTTPException, Response, status
 from fastapi.responses import RedirectResponse
 
 from backend.data.db import initialize
 
 from .database import get_connection, utc_now_iso
-from .security import hash_password, normalize_email, validate_email
+from .dependencies import SESSION_COOKIE_NAME, get_current_user
+from .security import GOOGLE_VERIFIED_SESSION_PREFIX, hash_password, normalize_email, validate_email
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -48,6 +49,10 @@ CREATE TABLE IF NOT EXISTS google_auth_states (
     created_at DOUBLE PRECISION NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_google_auth_states_created_at ON google_auth_states(created_at);
+CREATE TABLE IF NOT EXISTS google_auth_link_requests (
+    state TEXT PRIMARY KEY REFERENCES google_auth_states(state) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE
+);
 """
 
 router = APIRouter(prefix="/google", tags=["auth"])
@@ -85,7 +90,7 @@ def is_configured() -> bool:
 
 
 def _ensure_state_table(conn) -> None:
-    initialize(conn, "google_auth_states", GOOGLE_AUTH_STATE_SCHEMA)
+    initialize(conn, "google_auth_link_requests", GOOGLE_AUTH_STATE_SCHEMA)
 
 
 def _pkce_challenge(verifier: str) -> str:
@@ -96,8 +101,11 @@ def _pkce_challenge(verifier: str) -> str:
 def _auth_error_redirect(frontend_url: str, error_code: str, mode: str = "signin") -> RedirectResponse:
     from .router import _set_no_store
 
-    safe_mode = "signup" if mode == "signup" else "signin"
-    url = f"{frontend_url}/auth?{urlencode({'mode': safe_mode, 'auth_error': error_code})}"
+    if mode == "link":
+        url = f"{frontend_url}/dashboard?{urlencode({'account_google': error_code})}"
+    else:
+        safe_mode = "signup" if mode == "signup" else "signin"
+        url = f"{frontend_url}/auth?{urlencode({'mode': safe_mode, 'auth_error': error_code})}"
     resp = RedirectResponse(url=url, status_code=status.HTTP_302_FOUND)
     _set_no_store(resp)
     return resp
@@ -116,6 +124,7 @@ def google_auth_start(
     response: Response,
     mode: str = "signin",
     data_source: Optional[str] = None,
+    roottrace_session: Optional[str] = Cookie(default=None, alias=SESSION_COOKIE_NAME),
 ) -> dict[str, str]:
     from .router import _set_no_store
 
@@ -130,8 +139,13 @@ def google_auth_start(
             ),
         )
 
-    safe_mode = "signup" if mode == "signup" else "signin"
+    safe_mode = mode if mode in {"signup", "link"} else "signin"
     cleaned_source = data_source.strip()[:80] if data_source and data_source.strip() else None
+    link_user = None
+    if safe_mode == "link":
+        link_user = get_current_user(roottrace_session)
+        if link_user.is_demo or roottrace_session.startswith(GOOGLE_VERIFIED_SESSION_PREFIX):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Link Google from an email and password session.")
 
     state = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)
@@ -151,6 +165,10 @@ def google_auth_start(
             """,
             (state, verifier, safe_mode, cleaned_source, now),
         )
+        if link_user is not None:
+            conn.execute(
+                "INSERT INTO google_auth_link_requests (state, user_id) VALUES (%s, %s)", (state, link_user.id)
+            )
 
     auth_url = f"{GOOGLE_AUTH_URL}?{urlencode({
         'client_id': s['client_id'],
@@ -170,6 +188,7 @@ def google_auth_callback(
     code: Optional[str] = None,
     state: Optional[str] = None,
     error: Optional[str] = None,
+    roottrace_session: Optional[str] = Cookie(default=None, alias=SESSION_COOKIE_NAME),
 ) -> RedirectResponse:
     from .router import _issue_session_cookie, _set_no_store
 
@@ -185,7 +204,7 @@ def google_auth_callback(
                     "DELETE FROM google_auth_states WHERE state = %s RETURNING mode",
                     (state,),
                 ).fetchone()
-                if row and row["mode"] in {"signin", "signup"}:
+                if row and row["mode"] in {"signin", "signup", "link"}:
                     fallback_mode = row["mode"]
         return _auth_error_redirect(frontend_url, "cancelled", fallback_mode)
 
@@ -202,6 +221,7 @@ def google_auth_callback(
             "DELETE FROM google_auth_states WHERE created_at < %s",
             (now - STATE_TTL_SECONDS,),
         )
+        link_row = conn.execute("SELECT user_id FROM google_auth_link_requests WHERE state = %s", (state,)).fetchone()
         state_row = conn.execute(
             """
             DELETE FROM google_auth_states
@@ -214,8 +234,19 @@ def google_auth_callback(
     if state_row is None or (now - float(state_row["created_at"])) > STATE_TTL_SECONDS:
         return _auth_error_redirect(frontend_url, "expired")
 
-    mode = state_row["mode"] if state_row["mode"] in {"signin", "signup"} else "signin"
+    mode = state_row["mode"] if state_row["mode"] in {"signin", "signup", "link"} else "signin"
     data_source = state_row["data_source"]
+    link_user = None
+    if mode == "link":
+        try:
+            link_user = get_current_user(roottrace_session)
+        except HTTPException:
+            return _auth_error_redirect(frontend_url, "expired", mode)
+        if (
+            link_row is None or link_user.id != link_row["user_id"] or link_user.is_demo
+            or roottrace_session.startswith(GOOGLE_VERIFIED_SESSION_PREFIX)
+        ):
+            return _auth_error_redirect(frontend_url, "expired", mode)
 
     try:
         token_resp = httpx.post(
@@ -274,6 +305,8 @@ def google_auth_callback(
     email = normalize_email(raw_email)
     if not validate_email(email):
         return _auth_error_redirect(frontend_url, "unverified", mode)
+    if link_user is not None and email != link_user.email:
+        return _auth_error_redirect(frontend_url, "email_mismatch", mode)
 
     raw_name = userinfo.get("name")
     full_name = (
@@ -286,12 +319,22 @@ def google_auth_callback(
     with get_connection() as conn:
         conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (email,))
         existing = conn.execute(
-            "SELECT id FROM users WHERE email = %s",
+            """
+            SELECT u.id, u.is_demo, m.google_linked
+            FROM users u LEFT JOIN account_signin_methods m ON m.user_id = u.id
+            WHERE u.email = %s FOR UPDATE OF u
+            """,
             (email,),
         ).fetchone()
         if existing is not None:
             user_id = existing["id"]
+            if existing["is_demo"] or (link_user is not None and user_id != link_user.id):
+                return _auth_error_redirect(frontend_url, "email_mismatch", mode)
+            if link_user is None and not existing["google_linked"]:
+                return _auth_error_redirect(frontend_url, "link_required", mode)
         else:
+            if link_user is not None:
+                return _auth_error_redirect(frontend_url, "expired", mode)
             is_new_user = True
             user_id = str(uuid.uuid4())
             pw_hash = hash_password(secrets.token_urlsafe(32))
@@ -302,13 +345,22 @@ def google_auth_callback(
                 """,
                 (user_id, full_name, email, pw_hash, data_source, utc_now_iso()),
             )
+        conn.execute(
+            """
+            INSERT INTO account_signin_methods (user_id, google_linked, password_verified)
+            VALUES (%s, TRUE, %s) ON CONFLICT (user_id) DO UPDATE
+            SET google_linked = TRUE,
+                password_verified = account_signin_methods.password_verified OR EXCLUDED.password_verified
+            """,
+            (user_id, link_user is not None),
+        )
 
-    destination = (
-        f"{frontend_url}/dashboard?onboarding=1"
-        if is_new_user
-        else f"{frontend_url}/dashboard"
-    )
+    destination = f"{frontend_url}/dashboard"
+    if is_new_user:
+        destination += "?onboarding=1"
+    elif link_user is not None:
+        destination += "?account_google=linked"
     redirect = RedirectResponse(url=destination, status_code=status.HTTP_302_FOUND)
     _set_no_store(redirect)
-    _issue_session_cookie(redirect, user_id, google_verified=True)
+    _issue_session_cookie(redirect, user_id, prefix=GOOGLE_VERIFIED_SESSION_PREFIX)
     return redirect

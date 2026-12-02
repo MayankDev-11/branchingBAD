@@ -26,11 +26,23 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
 """
 
+METHODS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS account_signin_methods (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    google_linked BOOLEAN NOT NULL DEFAULT FALSE,
+    password_verified BOOLEAN NOT NULL DEFAULT FALSE
+);
+INSERT INTO account_signin_methods (user_id, google_linked)
+SELECT DISTINCT user_id, TRUE FROM sessions WHERE starts_with(session_id, 'google.')
+ON CONFLICT (user_id) DO NOTHING;
+"""
+
 @contextmanager
 def get_connection() -> Iterator[Connection]:
     conn = connect("auth")
     try:
         initialize(conn, "users", SCHEMA)
+        initialize(conn, "account_signin_methods", METHODS_SCHEMA)
         with conn:
             yield conn
     finally:

@@ -31,6 +31,8 @@ except ImportError:
 
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 GOOGLE_VERIFIED_SESSION_PREFIX = "google."
+VERIFIED_PASSWORD_SESSION_PREFIX = "verified."
+EMAIL_VERIFIED_SESSION_PREFIXES = (GOOGLE_VERIFIED_SESSION_PREFIX, VERIFIED_PASSWORD_SESSION_PREFIX)
 
 
 def normalize_email(email: str) -> str:
